@@ -8,14 +8,15 @@
 
 /**
  * Whether the Filters sidebar starts open: this browser's last choice
- * (`nexus.inbox.filters`, "open" | "closed") wins; otherwise folded for a
- * staff member — My queue's chips already hold their views — and open for an
- * admin, as it always was.
+ * (`nexus.inbox.filters`, "open" | "closed") wins; otherwise folded — for a
+ * staff member My queue's chips hold their views, and since 30 Nov 2026 an
+ * admin's chip row holds every folder (compact admin inbox, piece 1).
+ * `isStaff` is kept so a caller says whose inbox it is.
+ * Spec: docs/superpowers/specs/2026-11-30-admin-inbox-compact-design.md §4
  */
 export function filtersStartOpen(isStaff: boolean, stored: string | null): boolean {
-  if (stored === "open") return true;
-  if (stored === "closed") return false;
-  return !isStaff;
+  void isStaff;
+  return stored === "open";
 }
 
 /**

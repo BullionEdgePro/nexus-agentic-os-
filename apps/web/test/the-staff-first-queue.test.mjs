@@ -14,11 +14,12 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 
 // ---- Task 1: the rules ---------------------------------------------------------------------------
 
-test("Filters start folded for staff, open for an admin; a stored choice wins", () => {
+test("Filters start folded for staff (and, since 30 Nov 2026, an admin); a stored choice wins", () => {
   const { filtersStartOpen } = layout;
   assert.equal(typeof filtersStartOpen, "function", "lib/inbox-layout exports no filtersStartOpen");
   assert.equal(filtersStartOpen(true, null), false);
-  assert.equal(filtersStartOpen(false, null), true);
+  // Compact admin inbox piece 1: the admin's chip row holds every folder, so they start folded too.
+  assert.equal(filtersStartOpen(false, null), false);
   assert.equal(filtersStartOpen(true, "open"), true);
   assert.equal(filtersStartOpen(false, "closed"), false);
   assert.equal(filtersStartOpen(true, "junk"), false);
@@ -58,7 +59,9 @@ test("staff start with Filters folded; the button says how many are on", () => {
 
 test("a staff member's own row leaves out the line that names them, on the page", () => {
   const page = read("app/inbox/page.tsx");
-  assert.match(page, /\{showsAssignee\(conversation, myEmployeeId\) \? \(\s*<span className="ibx-convo-sub">/);
+  // Since 30 Nov 2026 (compact admin inbox) the assignee is initials on the meta line, still
+  // left out on a staff member's own chat.
+  assert.match(page, /\{showsAssignee\(conversation, myEmployeeId\) \? \(\s*conversation\.assignedEmployeeName \? \(\s*<span\s+className="ibx-row-who"/);
 });
 
 test("folded is folded at every width, and the chips keep one row on a phone", () => {

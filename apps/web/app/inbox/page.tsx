@@ -247,6 +247,23 @@ const QUEUE_CHIPS: [FolderKey, string][] = [
 ];
 const QUEUE_KEYS: FolderKey[] = QUEUE_CHIPS.map(([key]) => key);
 
+/**
+ * The admin's folder chips (30 Nov 2026, compact admin inbox piece 1): every
+ * folder one tap away in a single sideways row, so the panel can stay folded.
+ */
+const ADMIN_CHIPS: [FolderKey, string][] = [
+  ["open", "Open"],
+  ["awaiting", "Waiting"],
+  ["unread", "Unread"],
+  ["late", "Late"],
+  ["followup", "Follow-up"],
+  ["unassigned", "Unassigned"],
+  ["human", "Human-held"],
+  ["snoozed", "Snoozed"],
+  ["resolved", "Closed"],
+  ["all", "All"],
+];
+
 const FOLDER_TITLE: Record<FolderKey, string> = {
   mine: "My chats",
   all: "All chats",
@@ -805,7 +822,7 @@ export default function InboxPage() {
 
   return (
     <div
-      className={`ibx${detailsOpen ? "" : " no-details"}${activeConversation ? " has-thread" : ""}${filtersOpen ? "" : " side-folded"}`}
+      className={`ibx${detailsOpen && activeConversation ? "" : " no-details"}${activeConversation ? " has-thread" : ""}${filtersOpen ? "" : " side-folded"}`}
     >
       {/* Live feed down and retrying. Only for "closed" — "off" (no socket
           configured) and "connecting" are not faults to announce. */}
@@ -818,6 +835,22 @@ export default function InboxPage() {
 
       {/* ---- the stage bar: the business's pipeline, with counts ---- */}
       <nav className="ibx-stagebar" aria-label="Pipeline stage">
+        {/* The business picks whose pipeline this bar shows (30 Nov 2026: moved here
+            from the folded panel, so an admin always sees and can change it). */}
+        {known && businesses.length > 1 ? (
+          <select
+            className="ibx-stage-biz"
+            value={selectedOrg}
+            onChange={(e) => setSelectedOrg(e.target.value as typeof selectedOrg)}
+            aria-label="Business"
+          >
+            {businesses.map((option) => (
+              <option key={option.slug} value={option.slug}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <div className="ibx-stagebar-track" role="tablist">
           <button
             type="button"
@@ -862,30 +895,13 @@ export default function InboxPage() {
           </button>
         </div>
 
-        {known ? (
-          businesses.length > 1 ? (
-            <label className="ibx-biz">
-              <span className="ibx-biz-k">Business</span>
-              <select
-                className="ibx-biz-sel"
-                value={selectedOrg}
-                onChange={(e) => setSelectedOrg(e.target.value as typeof selectedOrg)}
-                aria-label="Business"
-              >
-                {businesses.map((option) => (
-                  <option key={option.slug} value={option.slug}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <p className="ibx-biz-one">{businessName}</p>
-          )
-        ) : null}
+        {/* One business: its name. More than one: the picker is in the stage bar. */}
+        {known && businesses.length === 1 ? <p className="ibx-biz-one">{businessName}</p> : null}
 
-        {/* The folders. Nothing until the role is known. */}
-        {known ? (
+        {/* The folders — a staff member's, beyond My queue's chips. An admin's chip
+            row holds every folder (30 Nov 2026), so their panel leaves this out.
+            Nothing until the role is known. */}
+        {known && myEmployeeId ? (
           <div className="ibx-folders" role="tablist" aria-label="Filter conversations">
             <button
               type="button"
@@ -1068,10 +1084,16 @@ export default function InboxPage() {
           </button>
         </header>
 
-        {/* MY QUEUE's views, one tap each (24 Oct 2026, Focus workspace). */}
-        {myEmployeeId ? (
-          <div className="ibx-chips" role="tablist" aria-label="My queue">
-            {QUEUE_CHIPS.map(([key, label]) => (
+        {/* MY QUEUE's views, one tap each (24 Oct 2026, Focus workspace); an admin's
+            row holds every folder and scrolls sideways (30 Nov 2026). */}
+        {known ? (
+          <div
+            className={`ibx-chips${myEmployeeId ? "" : " ibx-chips-row"}`}
+            role="tablist"
+            aria-label={myEmployeeId ? "My queue" : "Folders"}
+            onWheel={myEmployeeId ? undefined : wheelSideways}
+          >
+            {(myEmployeeId ? QUEUE_CHIPS : ADMIN_CHIPS).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -1220,29 +1242,33 @@ export default function InboxPage() {
                               <Icon name="timer" />
                             </span>
                           ) : null}
+                          <span className="ibx-convo-time">{rowTime(conversation.lastMessageAt, now)}</span>
                           {unread ? (
                             <span className="ibx-unread" aria-label={`${unread} unread`}>
                               {unread > 99 ? "99+" : unread}
                             </span>
                           ) : null}
                         </span>
-                        {/* Left out on a staff member's own chat: it would only name them (26 Nov 2026). */}
-                        {showsAssignee(conversation, myEmployeeId) ? (
-                          <span className="ibx-convo-sub">
-                            <Icon name="broadcast" />
-                            <span>
-                              {conversation.assignedEmployeeName
-                                ? conversation.assignedEmployeeName
-                                : `Unassigned · ${channelLabel(conversation.channel)}`}
-                            </span>
-                          </span>
-                        ) : null}
                         <span className="ibx-convo-mid">
                           {conversation.lastMessageDirection === "outbound" ? (
                             <span className="ibx-convo-ticks" aria-hidden="true">✓✓</span>
                           ) : null}
                           <span className="ibx-preview">{conversation.lastMessagePreview ?? "No messages yet"}</span>
-                          <span className="ibx-convo-time">{rowTime(conversation.lastMessageAt, now)}</span>
+                          {/* Who has it, as initials at the end of the preview line (30 Nov 2026:
+                              was a line of its own). Left out on a staff member's own chat. */}
+                          {showsAssignee(conversation, myEmployeeId) ? (
+                            conversation.assignedEmployeeName ? (
+                              <span
+                                className="ibx-row-who"
+                                title={`Assigned to ${conversation.assignedEmployeeName}`}
+                                aria-label={`Assigned to ${conversation.assignedEmployeeName}`}
+                              >
+                                {initials(conversation.assignedEmployeeName)}
+                              </span>
+                            ) : (
+                              <span className="ibx-row-who none">Unassigned</span>
+                            )
+                          ) : null}
                         </span>
                         {(conversation.leadCategory && REASON[conversation.leadCategory]) ||
                         conversation.isHumanHandoff ||
@@ -1259,13 +1285,13 @@ export default function InboxPage() {
                             {conversation.leadStage ? (
                               <span className="ibx-row-stage">{conversation.leadStage}</span>
                             ) : null}
-                            {conversation.tags.slice(0, 2).map((t) => (
+                            {conversation.tags.slice(0, 1).map((t) => (
                               <span key={t} className="ibx-row-tag">
                                 {t}
                               </span>
                             ))}
-                            {conversation.tags.length > 2 ? (
-                              <span className="ibx-row-tag ibx-row-tag-more">+{conversation.tags.length - 2}</span>
+                            {conversation.tags.length > 1 ? (
+                              <span className="ibx-row-tag ibx-row-tag-more">+{conversation.tags.length - 1}</span>
                             ) : null}
                             {conversation.isHumanHandoff && <span className="ibx-flag">Human</span>}
                             {isResolvedStatus(conversation) ? (
@@ -1756,6 +1782,17 @@ function FilterChip({ label, onClear }: { label: string; onClear: () => void }) 
 }
 
 /** A face for a customer: initials on a fixed soft tint, the channel as a badge. */
+/**
+ * A plain mouse wheel over a sideways row moves it sideways (30 Nov 2026, the
+ * admin's chip row): it has no scrollbar to grab, and a trackpad's own sideways
+ * swipe is left alone.
+ */
+function wheelSideways(e: React.WheelEvent<HTMLElement>) {
+  const row = e.currentTarget;
+  if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  row.scrollLeft += e.deltaY;
+}
+
 function Avatar({ name, channel, size }: { name: string; channel: string; size?: "lg" }) {
   return (
     <span className={`ibx-av t${tintOf(name)}${size === "lg" ? " lg" : ""}`} aria-hidden="true">

@@ -176,9 +176,31 @@
 .ibx-iconbtn:disabled { opacity: .5; cursor: default; }
 .ibx-iconbtn .ibx-ic { width: 18px; height: 18px; }
 
-.ibx-biz { display: flex; flex-direction: column; gap: 4px; }
-.ibx-biz-k { font-size: 11.5px; font-weight: 600; color: var(--mist); }
-.ibx-biz-sel,
+/* The business picker at the start of the stage bar (30 Nov 2026, compact admin
+   inbox piece 1): it picks whose pipeline the bar shows. */
+.ibx-stage-biz {
+  flex: 0 1 auto;
+  max-width: 170px;
+  margin-right: 6px;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 5px 26px 5px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%2344678a' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center,
+    var(--sky-soft);
+  color: var(--signal-deep);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.ibx-stage-biz:hover,
+.ibx-stage-biz:focus-visible { border-color: var(--sky); outline: none; }
 .ibx-filter-sel {
   width: 100%;
   appearance: none;
@@ -195,8 +217,6 @@
   cursor: pointer;
   transition: border-color .16s, box-shadow .16s;
 }
-.ibx-biz-sel { font-weight: 700; background-color: var(--sky-soft); border-color: transparent; color: var(--signal-deep); }
-.ibx-biz-sel:hover,
 .ibx-filter-sel:hover { border-color: var(--sky); }
 .ibx-biz-one { font-size: 13px; font-weight: 700; color: var(--signal-deep); padding: 7px 11px; border-radius: var(--r-sm); background: var(--sky-soft); }
 
@@ -321,15 +341,15 @@
 .ibx-fchip:hover span { opacity: 1; }
 
 .ibx-list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; scrollbar-width: thin; }
-.ibx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ibx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 
 .ibx-convo {
   position: relative;
   width: 100%;
   display: flex;
   align-items: flex-start;
-  gap: 11px;
-  padding: 11px 11px 11px 12px;
+  gap: 10px;
+  padding: 9px 10px 9px 11px;
   border: 1px solid transparent;
   border-radius: var(--r);
   background: transparent;
@@ -374,16 +394,20 @@
   font-variant-numeric: tabular-nums;
   animation: nx-pulse-ring 1.8s ease-out 2;
 }
-.ibx-convo-sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--mist);
-  min-width: 0;
+/* Who has the chat, as initials on the meta line (30 Nov 2026: was a line of its own). */
+.ibx-row-who {
+  flex: 0 0 auto;
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--pebble);
+  color: var(--slate);
+  line-height: 1.4;
 }
-.ibx-convo-sub .ibx-ic { width: 13px; height: 13px; }
-.ibx-convo-sub span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibx-row-who.none { background: var(--warn-soft); color: var(--warn); letter-spacing: 0; }
 .ibx-convo-mid { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ibx-convo-ticks { font-size: 11px; letter-spacing: -.2em; color: var(--sky-deep); padding-right: 2px; }
 .ibx-preview {
@@ -399,7 +423,9 @@
 .ibx-convo.unread .ibx-preview { color: var(--ink); font-weight: 600; }
 .ibx-convo-time { flex: 0 0 auto; font-size: 11px; color: var(--mist); font-variant-numeric: tabular-nums; }
 .ibx-convo.unread .ibx-convo-time { color: var(--signal-text); font-weight: 700; }
-.ibx-convo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+/* One line at most (30 Nov 2026): a row is name, preview, and this. */
+.ibx-convo-meta { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; margin-top: 2px; min-width: 0; overflow: hidden; }
+.ibx-convo-meta > * { flex: 0 0 auto; }
 .ibx-row-stage,
 .ibx-row-tag,
 .ibx-flag {
@@ -1825,6 +1851,13 @@
 .ibx-chip span { color: var(--slate); font-weight: 600; margin-left: 2px; }
 .ibx-chip.on { background: var(--ink); border-color: var(--ink); color: var(--marble); font-weight: 600; }
 .ibx-chip.on span { color: var(--marble); }
+/* The admin's folder chips (30 Nov 2026): one row that scrolls sideways inside
+   itself, never the page; like the stage bar, a soft fade says there is more
+   (a mouse wheel moves it — wheelSideways in page.tsx). */
+.ibx-chips.ibx-chips-row { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; mask-image: linear-gradient(90deg, #fff 90%, transparent); padding: 8px 12px 8px; border-bottom: 1px solid var(--hairline); }
+.ibx-chips.ibx-chips-row::-webkit-scrollbar { display: none; }
+.ibx-chips-row .ibx-chip { flex: 0 0 auto; padding: 4px 10px; font-size: 12px; }
+.ibx-chips-row .ibx-chip span { margin-left: 3px; }
 
 /* Why a chat matters. */
 .ibx-reason { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: var(--r-pill); background: var(--pebble); color: var(--slate); }
