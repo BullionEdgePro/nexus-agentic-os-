@@ -440,6 +440,17 @@ export function ConsoleShell({
             indistinguishable from a quiet one unless something says so on every
             page. See ViewAsStaff. */}
         {role === "operator" ? <ViewAsStaff /> : null}
+        {/* The admin's phone (30 Nov 2026): the Menu with every page, View as staff
+            and light/dark and mute on one row, as staff have — the dock steps aside
+            for the tabs at the bottom. Shown only at phone width. */}
+        {role === "operator" ? (
+          <div className="shell-phone-tools shell-phone-tools-admin">
+            <PhoneMenu items={visibleNav("operator", null)} />
+            <ViewAsStaff />
+            <ThemeToggle compact />
+            <SoundToggle />
+          </div>
+        ) : null}
         {/* A staff phone hides the dock for its four tabs (mobile-tabs.tsx), so
             light/dark and mute come along here instead — staff are the ones
             the pings are for. Shown only at phone width. */}
@@ -467,8 +478,9 @@ export function ConsoleShell({
       {/* "New chat for you" — wherever a staff member is in the product. */}
       {/* Team chat's unread count and @mention alerts, both roles. */}
       <TeamChatAlerts employeeId={role === "employee" ? (me?.employeeId ?? null) : null} />
-      {/* A staff member's phone: Queue, Team, Follow-ups, Me at the bottom. */}
-      {role === "employee" ? <MobileTabs /> : null}
+      {/* A phone's tabs at the bottom: staff's Queue, Team, Follow-ups, Today; the
+          admin's Inbox, Team, Attention, Overview (30 Nov 2026). */}
+      <MobileTabs role={role} />
       {role === "employee" && me ? (
         <AssignmentAlerts employeeId={me.employeeId} organizationSlug={me.organizationSlug} />
       ) : null}

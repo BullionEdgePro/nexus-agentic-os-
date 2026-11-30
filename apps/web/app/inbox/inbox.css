@@ -687,6 +687,10 @@
 .ibx-handoff input:focus-visible + .ibx-switch { box-shadow: 0 0 0 3px var(--sky-wash); }
 .ibx-handoff-label { font-size: 12px; font-weight: 700; color: var(--slate); min-width: 38px; }
 
+/* A laptop with a chat open (30 Nov 2026): the floating Ask sits above the message
+   box, never on its Send button — page.tsx measures the box as it grows. */
+body:has(.ibx.has-thread) .as-open { bottom: max(22px, var(--ibx-composer-space, 22px)); }
+
 .ibx-thread-tags { padding: 6px 14px; background: var(--paper); border-bottom: 1px solid var(--hairline); }
 .ibx-thread-tags .ibx-tags { margin: 0; }
 
@@ -1583,6 +1587,10 @@
   .ibx.has-thread .ibx-side,
   .ibx.has-thread .ibx-listcol { display: none; }
   .ibx.has-thread .ibx-thread { display: flex; }
+  /* An open chat is the whole screen: the tabs, Ask and the Menu row step aside, as
+     in team chat (30 Nov 2026 — the tabs and Ask sat on the message box, the Menu
+     row over the header); Back returns to the list. */
+  body:has(.ibx.has-thread) :is(.mtabs, .as-open, .shell-phone-tools) { display: none; }
   .ibx-back { display: inline-grid; }
   /* The open chat's header on a phone is one row (piece 3, 26 Nov 2026): back, the
      customer, Call, Resolve, the AI / Human switch and ⋯. ⋯ shows the rest and the

@@ -550,6 +550,26 @@ export default function InboxPage() {
   useEffect(() => {
     setMoreOpen(false);
   }, [activeConversation?.id]);
+  // The floating Ask sits above the message box, never on its Send button (30 Nov
+  // 2026, compact admin inbox piece 3): the room under the box's top edge, kept as
+  // the box grows, for inbox.css to lift Ask by. A phone hides Ask in a chat.
+  const composeWrapRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const box = composeWrapRef.current;
+    if (!box) return;
+    const root = document.documentElement;
+    const sync = () =>
+      root.style.setProperty("--ibx-composer-space", `${Math.round(window.innerHeight - box.getBoundingClientRect().top) + 12}px`);
+    sync();
+    const watch = new ResizeObserver(sync);
+    watch.observe(box);
+    window.addEventListener("resize", sync);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", sync);
+      root.style.removeProperty("--ibx-composer-space");
+    };
+  }, [activeConversation?.id]);
   const messages = selectedConversationId ? messagesByConversation[selectedConversationId] ?? [] : [];
   const timeline = selectedConversationId ? timelineByConversation[selectedConversationId] ?? [] : [];
   const sla = inboxSettings.slaMinutes;
@@ -1563,7 +1583,7 @@ export default function InboxPage() {
               </p>
             ) : null}
 
-            <div className="ibx-compose-wrap">
+            <div className="ibx-compose-wrap" ref={composeWrapRef}>
               {sendError ? (
                 /*
                  * A SEND THAT FAILED SAID NOTHING AT ALL. Meta refusing a message

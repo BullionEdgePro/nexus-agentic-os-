@@ -486,6 +486,23 @@ html[data-rail="icons"] .deck-root.shell .shell-rail a:not(.rail-brand):is(:hove
     padding: 10px 14px 0;
     color: var(--ink);
   }
+  /* The admin's phone (30 Nov 2026): View as staff joins the Menu row instead of
+     a row of its own (the main copy is hidden below, after its own rules); while
+     viewing as staff, the banner stays where it was. */
+  .deck-root.shell .shell-phone-tools .vas-banner { display: none; }
+  .deck-root.shell .shell-phone-tools-admin { flex-wrap: wrap; }
+  .deck-root.shell .shell-phone-tools .vas-open {
+    margin: 0 4px 0 auto;
+    padding: 6px 11px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--r-pill);
+    background: var(--paper);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    text-decoration: none;
+  }
+  .deck-root.shell .shell-phone-tools .vas-pick { flex: 1 1 100%; order: 9; margin: 8px 0 0; }
 }
 
 /* ============================================================
@@ -522,6 +539,11 @@ html[data-rail="icons"] .deck-root.shell .shell-rail a:not(.rail-brand):is(:hove
 }
 .deck-root.shell .shell-main > .vas-open:hover { background: var(--pebble); color: var(--ink); }
 .deck-root.shell .shell-main > .vas-pick { margin: 14px 24px; justify-content: flex-end; }
+/* On a phone the admin's View as staff is in the Menu row (30 Nov 2026), so this
+   copy steps aside — after the rules above, which would otherwise win. */
+@media (max-width: 759px) {
+  .deck-root.shell .shell-main > :is(.vas-open, .vas-pick) { display: none; }
+}
 
 /* ---------- Install Nexus as an app (spec 2026-10-09) ---------- */
 .deck-root .install-banner {

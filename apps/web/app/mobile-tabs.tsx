@@ -23,11 +23,27 @@ const TABS = [
   { href: "/", label: "Today", d: "M4 11 12 4l8 7M6 10v9a1 1 0 0 0 1 1h3.5v-5.5h3V20H17a1 1 0 0 0 1-1v-9" },
 ];
 
-export function MobileTabs() {
+/**
+ * The admin's phone (30 Nov 2026, compact admin inbox piece 3): the same four
+ * tabs in place of the whole dock, which ran off the screen — the inbox, the
+ * team, what needs attention, and the overview. The Menu has every other page.
+ */
+const ADMIN_TABS = [
+  { href: "/inbox", label: "Inbox", d: "M4 5h16v11H8l-4 4V5Z" },
+  {
+    href: "/deck/team-chat",
+    label: "Team",
+    d: "M17 9h2a2 2 0 0 1 2 2v8l-3-2h-6a2 2 0 0 1-2-2v-1M3 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7l-4 3V5Z",
+  },
+  { href: "/deck/operators", label: "Attention", d: "M12 4 3 20h18L12 4Zm0 6v4m0 3h.01" },
+  { href: "/", label: "Overview", d: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
+];
+
+export function MobileTabs({ role }: { role: "operator" | "employee" }) {
   const pathname = usePathname();
   return (
     <nav className="mtabs" aria-label="Main">
-      {TABS.map((tab) => {
+      {(role === "operator" ? ADMIN_TABS : TABS).map((tab) => {
         const on = tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href);
         return (
           <a key={tab.href} href={tab.href} className={on ? "on" : undefined} aria-current={on ? "page" : undefined}>
