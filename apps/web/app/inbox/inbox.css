@@ -568,9 +568,18 @@
   white-space: nowrap;
 }
 .ibx-wa { margin: 1px 0 0; font-size: 12px; color: var(--mist); font-variant-numeric: tabular-nums; }
-.ibx-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-/* ⋯ is for a phone only (piece 3, 26 Nov 2026); wider screens show every control. */
-.ibx-more-btn { display: none; }
+/* One row at every width (30 Nov 2026, compact admin inbox piece 2): ⋯ holds
+   Not a customer, Ask a colleague and the labels row; a phone folds more
+   (staff-first piece 3, in the 760px block). Opened, the actions may wrap. */
+.ibx-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; justify-content: flex-end; }
+.ibx-more-btn { display: inline-grid; }
+.ibx-more-btn span { font-size: 18px; line-height: 1; }
+.ibx-thread-head.more-open .ibx-head-actions { flex-wrap: wrap; }
+/* Not a customer only while it is off: once on, its "Undo" stays in sight. Snooze
+   shares its look but lives in .ibx-snooze, so it stays. */
+.ibx-thread-head:not(.more-open) .ibx-head-actions > .ibx-notcust:not(.on),
+.ibx-thread-head:not(.more-open) .ibx-ask { display: none; }
+.ibx-thread-head:not(.more-open) + .ibx-thread-tags { display: none; }
 
 .ibx-assignee {
   display: inline-flex;
@@ -1460,12 +1469,26 @@
 
 /* ---------- the thread header, when the thread is narrow ---------- */
 @container thread (max-width: 720px) {
+  .ibx-callbtn span,
   .ibx-assignee-name,
   .ibx-resolve span,
   .ibx-handoff-label { display: none; }
   .ibx-assignee { padding-right: 6px; }
+  .deck-root .ibx-callbtn { padding: 0 10px; }
   .ibx-resolve { padding: 6px 8px; }
   .ibx-handoff { padding-right: 5px; }
+}
+/* A 1024px laptop (30 Nov 2026, preview: the switch and ⋯ were pushed out of
+   sight): a smaller photo, the number on one line, and Snooze joins ⋯. */
+@container thread (max-width: 600px) {
+  .ibx-thread-head .ibx-av.lg { width: 32px; height: 32px; }
+  .ibx-wa { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ibx-who-block { flex: 1 1 60px; min-width: 0; }
+  .ibx-thread-head:not(.more-open) .ibx-snooze { display: none; }
+  .ibx-assignee .ibx-ic:last-child { display: none; }
+  /* Opened, the actions take a row of their own so the name stays readable. */
+  .ibx-thread-head.more-open { flex-wrap: wrap; }
+  .ibx-thread-head.more-open .ibx-head-actions { flex: 1 1 100%; justify-content: flex-start; }
 }
 @container thread (max-width: 520px) {
   .ibx-head-actions .ibx-iconbtn:not(.ibx-back) { width: 28px; }

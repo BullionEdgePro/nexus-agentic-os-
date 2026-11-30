@@ -22,7 +22,9 @@ test("the header folds its secondary controls behind ⋯, and a new chat starts 
 
 test("on a phone only: one row, the rest and the labels under ⋯", () => {
   const css = read("app/inbox/inbox.css");
-  assert.match(css, /^\.ibx-more-btn \{ display: none; \}/m);
+  // Since 30 Nov 2026 (compact admin inbox, piece 2) ⋯ is there at every width; a phone
+  // folds more behind it than a laptop does (the-admin-inbox-header.test.mjs).
+  assert.match(css, /^\.ibx-more-btn \{ display: inline-grid; \}/m);
   const phone = css.slice(css.indexOf("@media (max-width: 760px)"));
   assert.match(phone, /\.ibx-more-btn \{ display: inline-grid; \}/);
   assert.match(phone, /\.ibx-thread-head:not\(\.more-open\) :is\(\.ibx-head-details, \.ibx-assignee, \.ibx-snooze, \.ibx-notcust, \.ibx-ask\) \{ display: none; \}/);

@@ -1470,7 +1470,8 @@ export default function InboxPage() {
                     {activeConversation.isHumanHandoff ? "Human" : "AI on"}
                   </span>
                 </label>
-                {/* Phone only (the CSS shows it there): the rest of the header and the labels. */}
+                {/* Every width since 30 Nov 2026: Not a customer, Ask a colleague and the
+                    labels (a phone folds the panel, Assign and Snooze here too). */}
                 <button
                   type="button"
                   className="ibx-iconbtn ibx-more-btn"
