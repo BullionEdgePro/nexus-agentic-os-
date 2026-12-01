@@ -62,7 +62,8 @@ export type DeskFile = {
 export type DeskBoard = {
   lanes: LaneId[];
   files: DeskFile[];
-  counts: { unpaidQuotes: number; stuck: number; dueThisWeek: number };
+  /** `overdue` is open files past their due date; `dueThisWeek` is today to today + 7. */
+  counts: { unpaidQuotes: number; stuck: number; overdue: number; dueThisWeek: number };
 };
 
 /** What the AI may tell a client about their file. For a legal file `quote` is always null. */

@@ -53,6 +53,27 @@ export function quoteStatus(
   return days > QUOTE_EXPIRES_DAYS ? "expired" : "sent";
 }
 
+/** Whether `step` is `target` or a later step on the lane; false when `target` is not on it. */
+export function atOrAfterStep(lane: LaneId, step: string, target: string): boolean {
+  const t = stepIndex(lane, target);
+  return t >= 0 && stepIndex(lane, step) >= t;
+}
+
+/**
+ * Whether a client may be told this file's quote (final review, 1 Dec 2026):
+ * never on a legal file; only once the file has reached its lane's quote step
+ * (a figure typed earlier is a draft), and only while the quote is sent, unpaid
+ * and not past QUOTE_EXPIRES_DAYS.
+ */
+export function quoteIsLive(
+  f: { lane: LaneId; step: string; quoteAed: number | null; quoteSentAt: string | null; paidOn: string | null },
+  now: Date,
+): boolean {
+  const { quoteStep } = LANES[f.lane];
+  if (f.lane === "legal" || !quoteStep) return false;
+  return atOrAfterStep(f.lane, f.step, quoteStep) && quoteStatus(f, now) === "sent";
+}
+
 export function isStuck(f: { inStepSince: string; closedAt: string | null }, now: Date): boolean {
   if (f.closedAt) return false;
   return (now.getTime() - new Date(f.inStepSince).getTime()) / DAY_MS >= STUCK_DAYS;

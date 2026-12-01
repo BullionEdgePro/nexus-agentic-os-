@@ -4,6 +4,8 @@ export {
   STUCK_DAYS,
   QUOTE_EXPIRES_DAYS,
   quoteStatus,
+  quoteIsLive,
+  atOrAfterStep,
   isStuck,
   missingDocuments,
   formatFee,

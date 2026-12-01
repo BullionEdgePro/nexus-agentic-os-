@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   LANES, deskFor, deskFamily, businessForLane, BUSINESSES_WITH_DESK,
   deskMoveProblem as moveProblem, deskCloseProblem as closeProblem, quoteStatus, isStuck, missingDocuments,
-  formatFee, serviceProblem, STUCK_DAYS, QUOTE_EXPIRES_DAYS,
+  formatFee, serviceProblem, STUCK_DAYS, QUOTE_EXPIRES_DAYS, quoteIsLive, atOrAfterStep,
 } from "@nexus/shared";
 
 const DAY = 86_400_000;
@@ -68,6 +68,32 @@ test("quoteStatus", () => {
   assert.equal(quoteStatus({ quoteAed: 100, quoteSentAt: ago(13), paidOn: null }, now), "sent");
   assert.equal(quoteStatus({ quoteAed: 100, quoteSentAt: ago(15), paidOn: null }, now), "expired");
   assert.equal(quoteStatus({ quoteAed: 100, quoteSentAt: ago(15), paidOn: "2026-11-30" }, now), "paid");
+});
+
+test("atOrAfterStep", () => {
+  assert.equal(atOrAfterStep("setup", "B2", "B3"), false);
+  assert.equal(atOrAfterStep("setup", "B3", "B3"), true);
+  assert.equal(atOrAfterStep("setup", "B5", "B3"), true);
+  assert.equal(atOrAfterStep("legal", "L4", "L4"), true);
+  assert.equal(atOrAfterStep("legal", "L3", "L4"), false);
+  assert.equal(atOrAfterStep("setup", "B5", "V3"), false); // not a step of this lane
+});
+
+test("quoteIsLive: a client is told a quote only once it is sent at the quote step, unpaid and not expired (final review 1)", () => {
+  const q = (o) => ({ lane: "setup", step: "B3", quoteAed: 1200, quoteSentAt: ago(2), paidOn: null, ...o });
+  assert.equal(quoteIsLive(q(), now), true);
+  assert.equal(quoteIsLive(q({ step: "B5" }), now), true);
+  // A draft figure before the quote step, even if stamped, is not told.
+  assert.equal(quoteIsLive(q({ step: "B2" }), now), false);
+  assert.equal(quoteIsLive(q({ quoteSentAt: null }), now), false);
+  assert.equal(quoteIsLive(q({ quoteAed: null }), now), false);
+  assert.equal(quoteIsLive(q({ quoteSentAt: ago(QUOTE_EXPIRES_DAYS + 1) }), now), false);
+  assert.equal(quoteIsLive(q({ quoteSentAt: ago(QUOTE_EXPIRES_DAYS - 1) }), now), true);
+  assert.equal(quoteIsLive(q({ step: "B4", paidOn: "2026-11-30" }), now), false);
+  assert.equal(quoteIsLive(q({ lane: "attestation", step: "A2" }), now), true);
+  assert.equal(quoteIsLive(q({ lane: "attestation", step: "A1" }), now), false);
+  // A legal fee is never told.
+  assert.equal(quoteIsLive(q({ lane: "legal", step: "L7" }), now), false);
 });
 
 test("isStuck", () => {

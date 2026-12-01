@@ -1,10 +1,12 @@
 import {
+  atOrAfterStep,
   deskCloseProblem,
   deskFor,
   deskMoveProblem,
   isStuck,
   LANES,
   missingDocuments,
+  quoteIsLive,
   quoteStatus,
   serviceProblem,
   type ClientFileStatus,
@@ -98,6 +100,8 @@ const SAME_NAME = "A service with that name is already on this lane.";
 const NO_NEXT = "That next service is not on this business's list.";
 const ALREADY_OPEN = "This client already has an open file on this lane.";
 const COLLEAGUE_SHARES_FEE = "A colleague will share the fee and payment details.";
+const COLLEAGUE_CONFIRMS_QUOTE = "A colleague will confirm the current quote.";
+const MOVE_BACK_FIRST = "Move the file back before clearing this.";
 /** Lanes in the desk's own order, for the services list. */
 const LANE_ORDER = Object.keys(LANES);
 
@@ -419,6 +423,8 @@ export async function getDesk(input: { organizationId: string; slug: string; tim
       counts: {
         unpaidQuotes: open.filter((f) => ["sent", "expired"].includes(quoteStatus(f, now))).length,
         stuck: open.filter((f) => isStuck(f, now)).length,
+        // Past due, counted apart so a missed date never drops out of the strip.
+        overdue: open.filter((f) => f.dueOn !== null && f.dueOn < today).length,
         dueThisWeek: open.filter((f) => f.dueOn !== null && f.dueOn >= today && f.dueOn <= weekEnd).length,
       },
     };
@@ -484,9 +490,43 @@ export async function openFile(
 }
 
 /**
- * Saves the fields given on an open file. A first quote amount stamps when it
- * was sent (taking the quote off clears it); `conflictChecked` stamps who
- * checked and when, or clears all three.
+ * Whether these fields would clear a field the file's step depends on: the
+ * quote at or after the lane's quote step, the payment at or after its paid
+ * step; on a legal file the other party or the conflict check from L4, and the
+ * payment or the signed engagement from L6 (final review, 1 Dec 2026). The
+ * move rules check these on the way in; this keeps them true afterwards.
+ */
+function clearsAGate(f: DeskFile, fields: FileFields): boolean {
+  const past = (step: string | null) => step !== null && atOrAfterStep(f.lane, f.step, step);
+  const clears = (key: keyof FileFields) => key in fields && fields[key] === null;
+  const paymentCleared = clears("paidAed") || clears("paidOn");
+  if (f.lane === "legal") {
+    const partyCleared = fields.otherParty !== undefined && clean(fields.otherParty) === null;
+    if (past("L4") && (partyCleared || fields.conflictChecked === false)) return true;
+    return past("L6") && (paymentCleared || clears("engagementSignedOn"));
+  }
+  const { quoteStep, paidStep } = LANES[f.lane];
+  return (past(quoteStep) && clears("quoteAed")) || (past(paidStep) && paymentCleared);
+}
+
+/**
+ * Whether saving this amount sends the quote (final review, 1 Dec 2026): on a
+ * lane with a quote step, a new or changed amount at or after that step (one
+ * typed earlier is a draft, stamped when the file enters the step); on a legal
+ * file, the first amount, as before.
+ */
+function sendsQuote(f: DeskFile, quoteAed: number | null | undefined): boolean {
+  if (quoteAed === undefined || quoteAed === null) return false;
+  const { quoteStep } = LANES[f.lane];
+  if (!quoteStep) return f.quoteAed === null;
+  return atOrAfterStep(f.lane, f.step, quoteStep) && (f.quoteSentAt === null || quoteAed !== f.quoteAed);
+}
+
+/**
+ * Saves the fields given on an open file. An amount at or after the quote step
+ * stamps when the quote was sent (taking the quote off clears it); a field a
+ * passed step depends on is not cleared; `conflictChecked` stamps who checked
+ * and when, or clears all three.
  */
 export async function updateFile(
   organizationId: string,
@@ -500,13 +540,14 @@ export async function updateFile(
     if (current.closedAt) return { closed: true };
     const fieldProblem = fileFieldsProblem(fields);
     if (fieldProblem) return { refused: fieldProblem };
+    if (clearsAGate(current, fields)) return { refused: MOVE_BACK_FIRST };
     if (fields.assignedEmployeeId &&!(await isStaff(organizationId, fields.assignedEmployeeId))) return { refused: NOT_STAFF };
     if (fields.serviceId && !(await serviceOnLane(organizationId, fields.serviceId, current.lane))) return { refused: NOT_THIS_LANE };
     const { conflictChecked, ...rest } = fields;
     const { sql, args } = setClause(rest, FILE_COLUMNS, 5);
     const stamps: string[] = [];
     if (fields.quoteAed === null) stamps.push("quote_sent_at = null");
-    else if (fields.quoteAed !== undefined && current.quoteAed === null) stamps.push("quote_sent_at = now()");
+    else if (sendsQuote(current, fields.quoteAed)) stamps.push("quote_sent_at = now()");
     if (conflictChecked === true) {
       stamps.push("conflict_checked_at = now()", "conflict_checked_by_employee_id = $3", "conflict_checked_by_admin_id = $4");
     } else if (conflictChecked === false) {
@@ -537,10 +578,19 @@ export async function moveFile(
     if (current.step !== move.from) return { moved: current.step };
     const problem = deskMoveProblem(current, move.to);
     if (problem) return { refused: problem };
+    // Entering the quote step with an amount is when the quote goes out (final review, 1 Dec 2026).
+    const { quoteStep } = LANES[current.lane];
+    const entersQuote =
+      quoteStep !== null &&
+      current.quoteAed !== null &&
+      !atOrAfterStep(current.lane, current.step, quoteStep) &&
+      atOrAfterStep(current.lane, move.to, quoteStep);
     const [employeeId, adminId] = byIds(actor);
     const { rowCount } = await getPool().query(
       `update client_files
-          set step = $4, in_step_since = now(), updated_at = now(), updated_by_employee_id = $5, updated_by_admin_id = $6
+          set step = $4, in_step_since = now(), updated_at = now(), updated_by_employee_id = $5, updated_by_admin_id = $6${
+            entersQuote ? ", quote_sent_at = now()" : ""
+          }
         where organization_id = $1 and id = $2 and step = $3 and closed_at is null`,
       [organizationId, id, move.from, move.to, employeeId, adminId]
     );
@@ -625,13 +675,21 @@ export async function fileHistory(
   });
 }
 
-/** What a client may be told about one open file. A legal fee is never told, only that a colleague will share it. */
-function toStatus(row: Row): ClientFileStatus {
+/**
+ * What a client may be told about one open file. A legal fee is never told,
+ * only that a colleague will share it. Any other quote is told only while it is
+ * live (quoteIsLive: at or after the quote step, sent, unpaid, in date); a
+ * draft or an expired one is left to a colleague to confirm.
+ */
+function toStatus(row: Row, now: Date): ClientFileStatus {
   const lane = row.lane as LaneId;
   const step = String(row.step);
   const quoteAed = num(row.quote_aed);
-  const sent = row.quote_sent_at !== null && row.quote_sent_at !== undefined;
-  const paid = row.paid_on !== null && row.paid_on !== undefined;
+  const quoteSentAt = isoOrNull(row.quote_sent_at);
+  const sent = quoteSentAt !== null;
+  const paidOn = str(row.paid_on);
+  const paid = paidOn !== null;
+  const live = quoteIsLive({ lane, step, quoteAed, quoteSentAt, paidOn }, now);
   return {
     business: String(row.business),
     lane,
@@ -640,9 +698,16 @@ function toStatus(row: Row): ClientFileStatus {
     stepPlain: LANES[lane].steps.find((s) => s.id === step)?.plain ?? "",
     serviceName: str(row.service_name),
     missingDocuments: missingDocuments((row.documents_required as string[] | null) ?? [], (row.documents_in as string[] | null) ?? []),
-    quote: lane !== "legal" && sent && !paid && quoteAed !== null ? { amountAed: quoteAed, link: str(row.payment_link) } : null,
+    quote: lane !== "legal" && live && quoteAed !== null ? { amountAed: quoteAed, link: str(row.payment_link) } : null,
     paid,
-    note: lane === "legal" && sent ? COLLEAGUE_SHARES_FEE : null,
+    note:
+      lane === "legal"
+        ? sent
+          ? COLLEAGUE_SHARES_FEE
+          : null
+        : !live && !paid && quoteAed !== null
+          ? COLLEAGUE_CONFIRMS_QUOTE
+          : null,
   };
 }
 
@@ -675,7 +740,8 @@ export async function fileStatusForContact(organizationIds: string[], contactId:
       );
       return rows;
     });
-    statuses.push(...rows.map(toStatus));
+    const now = new Date();
+    statuses.push(...rows.map((row) => toStatus(row, now)));
   }
   return statuses;
 }

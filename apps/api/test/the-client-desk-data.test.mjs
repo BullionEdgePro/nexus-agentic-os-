@@ -261,16 +261,14 @@ test("a file opens only on a lane of this desk, for a client this business serve
   assert.deepEqual((await movesOf(ai.file.id)).map((m) => [m.kind, m.to_step, m.by_ai]), [["open", "V1", true]]);
 });
 
-test("(f) a quote amount stamps when it was sent", db, async () => {
+test("(f) a quote amount typed before the quote step is a draft, not sent (final review 1)", db, async () => {
   const filled = await lib.updateFile(LEGAL, aisha, setup.id, { quoteAed: 12500, paymentLink: "https://pay.example/q1" });
   assert.equal(filled.quoteAed, 12500);
-  assert.ok(filled.quoteSentAt);
-  assert.ok(Date.now() - Date.parse(filled.quoteSentAt) < 60_000);
+  assert.equal(filled.quoteSentAt, null);
   const { rows } = await owner.query(`select quote_sent_at from client_files where id = $1`, [setup.id]);
-  assert.ok(rows[0].quote_sent_at);
-  // A new amount keeps the first sending.
+  assert.equal(rows[0].quote_sent_at, null);
   const changed = await lib.updateFile(LEGAL, aisha, setup.id, { quoteAed: 12000 });
-  assert.equal(changed.quoteSentAt, filled.quoteSentAt);
+  assert.equal(changed.quoteSentAt, null);
 });
 
 test("(c) a file cannot reach the quote step without a quote", db, async () => {
@@ -278,6 +276,16 @@ test("(c) a file cannot reach the quote step without a quote", db, async () => {
   assert.deepEqual((await lib.moveFile(LEGAL, aisha, bare.file.id, { from: "B1", to: "B2" })).ok.step, "B2");
   assert.deepEqual(await lib.moveFile(LEGAL, aisha, bare.file.id, { from: "B2", to: "B3" }), { refused: "Add the quote amount first." });
   assert.deepEqual((await movesOf(bare.file.id)).map((m) => m.kind), ["open", "move"]);
+  // The amount typed at B2 is a draft; entering B3 with it sends the quote (final review 1).
+  assert.equal((await lib.updateFile(LEGAL, aisha, bare.file.id, { quoteAed: 800 })).quoteSentAt, null);
+  const draft = (await lib.fileStatusForContact([LEGAL], OTHER)).find((s) => s.lane === "setup");
+  assert.deepEqual([draft.quote, draft.note], [null, "A colleague will confirm the current quote."]);
+  const sent = (await lib.moveFile(LEGAL, aisha, bare.file.id, { from: "B2", to: "B3" })).ok;
+  assert.ok(Date.now() - Date.parse(sent.quoteSentAt) < 60_000);
+  const live = (await lib.fileStatusForContact([LEGAL], OTHER)).find((s) => s.lane === "setup");
+  assert.deepEqual([live.quote, live.note], [{ amountAed: 800, link: null }, null]);
+  // Past its gate, the quote is not cleared (final review 6).
+  assert.deepEqual(await lib.updateFile(LEGAL, aisha, bare.file.id, { quoteAed: null }), { refused: "Move the file back before clearing this." });
 });
 
 test("(b) a move from a step the file has left lands nowhere and writes nothing", db, async () => {
@@ -325,9 +333,10 @@ test("(d) a client's status reads only the businesses asked for, and never a leg
   const legalStatus = both.find((s) => s.lane === "legal");
   assert.equal(legalStatus.quote, null);
   assert.equal(legalStatus.note, COLLEAGUE);
+  // Still at B2, the setup file's amount is a draft: not told (final review 1).
   const setupStatus = both.find((s) => s.lane === "setup");
-  assert.deepEqual(setupStatus.quote, { amountAed: 12000, link: "https://pay.example/q1" });
-  assert.equal(setupStatus.note, null);
+  assert.equal(setupStatus.quote, null);
+  assert.equal(setupStatus.note, "A colleague will confirm the current quote.");
   assert.equal(setupStatus.stepPlain, "We are working out your company setup requirements.");
   for (const s of both) {
     assert.ok(!("otherParty" in s) && !("notes" in s));
@@ -381,6 +390,7 @@ test("(e) a closed file does not move, and reopens only while no other file is o
   // Closed in the last 30 days, it is still on the desk.
   const desk = await lib.getDesk({ organizationId: LEGAL, slug: "juris-prime-legal", timezone: TZ });
   assert.deepEqual(desk.lanes, ["legal", "setup", "visa"]);
+  assert.deepEqual(Object.keys(desk.counts).sort(), ["dueThisWeek", "overdue", "stuck", "unpaidQuotes"]);
   assert.ok(desk.files.some((f) => f.id === setup.id && f.closedReason === "lost"));
 
   const fresh = await lib.openFile(LEGAL, aisha, { contactId: CLIENT, lane: "setup" });
