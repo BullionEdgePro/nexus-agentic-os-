@@ -400,24 +400,28 @@ const QUESTIONS: Question[] = [
         service: string | null;
         amount: string;
         days_since: string;
+        expired: boolean;
       }>(
         `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
                 s.name as service,
                 f.quote_aed::text as amount,
-                floor(extract(epoch from (now() - f.quote_sent_at)) / 86400.0)::text as days_since
+                floor(extract(epoch from (now() - f.quote_sent_at)) / 86400.0)::text as days_since,
+                -- the shared quoteStatus rule: unfloored days > QUOTE_EXPIRES_DAYS
+                (f.quote_sent_at < now() - ($2::integer * interval '1 day')) as expired
            from client_files f
            join contacts ct on ct.id = f.contact_id
            left join desk_services s on s.id = f.service_id
           where f.organization_id = $1
             and f.closed_at is null
             and f.quote_sent_at is not null
+            and f.quote_aed is not null
             and f.paid_on is null
           order by f.quote_sent_at asc
           limit 20`,
-        [organizationId]
+        [organizationId, QUOTE_EXPIRES_DAYS]
       );
       if (rows.length === 0) return { answer: "No unpaid quotes.", rows: [] };
-      const expired = rows.filter((row) => Number(row.days_since) > QUOTE_EXPIRES_DAYS).length;
+      const expired = rows.filter((row) => row.expired).length;
       return {
         answer:
           `${rows.length} unpaid quote${rows.length === 1 ? "" : "s"}` +
@@ -428,7 +432,7 @@ const QUESTIONS: Question[] = [
           service: row.service,
           amountAed: Number(row.amount),
           daysSinceSent: Number(row.days_since),
-          expired: Number(row.days_since) > QUOTE_EXPIRES_DAYS ? "yes" : "no",
+          expired: row.expired ? "yes" : "no",
         })),
       };
     },

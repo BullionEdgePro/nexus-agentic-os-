@@ -40,7 +40,17 @@ test("the empty answers and descriptions are the agreed words", () => {
   assert.match(entry("files_due"), /Client-desk files due in the next 7 days/);
 });
 
-test("the thresholds come from the shared rules, not literals", () => {
-  assert.match(SRC, /STUCK_DAYS/);
-  assert.match(SRC, /QUOTE_EXPIRES_DAYS/);
+test("the thresholds come from the shared rules, used inside the entries", () => {
+  assert.match(entry("unpaid_quotes"), /QUOTE_EXPIRES_DAYS\]/);
+  assert.match(entry("stuck_files"), /STUCK_DAYS\]/);
+});
+
+test("unpaid_quotes: expired is decided in SQL on unfloored time, like quoteStatus", () => {
+  const e = entry("unpaid_quotes");
+  assert.match(e, /f\.quote_sent_at < now\(\) - \(\$2::integer \* interval '1 day'\)/);
+  assert.doesNotMatch(e, /Number\(row\.days_since\) > QUOTE_EXPIRES_DAYS/);
+});
+
+test("unpaid_quotes: a quote with no amount is not listed", () => {
+  assert.match(entry("unpaid_quotes"), /f\.quote_aed is not null/);
 });
