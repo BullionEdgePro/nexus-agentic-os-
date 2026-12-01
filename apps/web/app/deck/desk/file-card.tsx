@@ -29,6 +29,16 @@ export function dayMonth(value: string): string {
 
 export const clientName = (file: DeskFile) => file.contact.name ?? "Unknown";
 
+/** Today's date in Dubai, as "2026-12-01", built from its parts so no locale's date order can change it. */
+export function dubaiToday(now: number): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: DESK_TIMEZONE }).formatToParts(new Date(now));
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+/** An open file whose due date is before Dubai's today (final review, 1 Dec 2026). */
+export const isOverdue = (file: DeskFile, now: number) => !file.closedAt && file.dueOn !== null && file.dueOn < dubaiToday(now);
+
 export type Badge = { text: string; tone: "amber" | "green" | "plain" };
 
 /** A legal file booked for a consultation before the conflict check was passed (before L4). */
@@ -46,6 +56,7 @@ export function fileBadges(file: DeskFile, now: number): Badge[] {
   else if (quote === "expired") badges.push({ text: "Quote expired", tone: "amber" });
   else if (quote === "sent") badges.push({ text: `${aed(file.quoteAed!)} quoted · ${daysSince(file.quoteSentAt!, now)} d`, tone: "plain" });
   if (isStuck(file, new Date(now))) badges.push({ text: "Stuck", tone: "amber" });
+  if (isOverdue(file, now)) badges.push({ text: "Overdue", tone: "amber" });
   const missing = missingDocuments(file.documentsRequired, file.documentsIn).length;
   if (missing > 0) badges.push({ text: `${missing} ${missing === 1 ? "document" : "documents"} missing`, tone: "amber" });
   if (!file.assignee) badges.push({ text: "Unassigned", tone: "amber" });
@@ -69,7 +80,8 @@ export function FileCard({
 }) {
   const name = clientName(file);
   const days = `${daysSince(file.inStepSince, now)} d`;
-  const due = file.dueOn ? `Due ${dayMonth(file.dueOn)}` : null;
+  // An overdue file wears an amber Overdue badge in place of its date.
+  const due = file.dueOn && !isOverdue(file, now) ? `Due ${dayMonth(file.dueOn)}` : null;
   const badges = fileBadges(file, now);
   const label = [
     `${name}.`,

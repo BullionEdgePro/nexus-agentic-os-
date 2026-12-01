@@ -83,6 +83,31 @@ test("eight days on a step is Stuck; the days and the due date are on the card",
   assert.doesNotMatch(card(file({ inStepSince: ago(3) })), />Stuck</);
 });
 
+test("a file past its due date (Dubai's day) reads Overdue, in amber, instead of its date (final review 2)", () => {
+  const html = card(file({ dueOn: "2026-11-30" }));
+  assert.match(html, /class="desk-badge desk-amber"[^>]*>Overdue</);
+  assert.doesNotMatch(html, /Due 30 Nov/);
+  assert.match(html, /aria-label="[^"]*Overdue\./);
+  const today = card(file({ dueOn: "2026-12-01" }));
+  assert.match(today, /Due 1 Dec/);
+  assert.doesNotMatch(today, />Overdue</);
+  // 21:00 UTC on 1 Dec is already 2 Dec in Dubai.
+  const late = render(FileCard, { file: file({ dueOn: "2026-12-01" }), now: Date.parse("2026-12-01T21:00:00Z"), onOpen() {} });
+  assert.match(late, />Overdue</);
+  assert.doesNotMatch(late, /Due 1 Dec/);
+  // A closed file is not overdue.
+  assert.doesNotMatch(card(file({ dueOn: "2026-11-30", closedAt: ago(1), closedReason: "lost" })), />Overdue</);
+});
+
+test("the counts strip shows Overdue, in amber when there are any (final review 2)", () => {
+  const src = read("app/deck/desk/desk-panel.tsx");
+  assert.match(src, /<dt>Overdue<\/dt>\s*<dd>\{counts\.overdue\}<\/dd>/);
+  assert.match(src, /className=\{counts\.overdue > 0 \? "desk-count-amber" : undefined\}/);
+  assert.ok(src.indexOf("<dt>Stuck</dt>") < src.indexOf("<dt>Overdue</dt>"));
+  assert.ok(src.indexOf("<dt>Overdue</dt>") < src.indexOf("<dt>Due this week</dt>"));
+  assert.match(read("app/deck/desk/desk.css"), /\.desk-counts > div\.desk-count-amber \{[^}]*background: var\(--warn-soft\)/);
+});
+
 test("what is missing on a card: documents and an assignee", () => {
   const html = card(file({ assignee: null, documentsRequired: ["Passport", "Emirates ID", "Photo"], documentsIn: ["passport"] }));
   assert.match(html, /class="desk-badge desk-amber"[^>]*>2 documents missing</);

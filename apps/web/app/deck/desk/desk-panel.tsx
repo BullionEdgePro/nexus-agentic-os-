@@ -350,6 +350,10 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
             <dt>Stuck</dt>
             <dd>{counts.stuck}</dd>
           </div>
+          <div className={counts.overdue > 0 ? "desk-count-amber" : undefined}>
+            <dt>Overdue</dt>
+            <dd>{counts.overdue}</dd>
+          </div>
           <div>
             <dt>Due this week</dt>
             <dd>{counts.dueThisWeek}</dd>
