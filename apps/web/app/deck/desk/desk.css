@@ -50,7 +50,36 @@
 @media (max-width: 760px) {
   .desk-board { display: none; }
   .desk-phone { display: block; }
-  .desk-search { max-width: none; }
+}
+
+/* Compact on a phone (fix round 1, 1 Dec 2026): the head wrapped into ~8 rows
+   and pushed the first file below the fold. Now the lane chips and the step
+   chips are each ONE sliding row (as the inbox's .ibx-chips-row), Updated /
+   Refresh / Open a file and Mine / Everyone share one row where they fit, and
+   the counts are one row. The bar and tools give their pieces to the panel's
+   own wrapping row; the laptop layout above is untouched. */
+@media (max-width: 760px) {
+  .desk-panel { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .desk-panel > * { flex: 1 1 100%; min-width: 0; }
+  .desk-panel > .desk-bar, .desk-panel > .desk-tools { display: contents; }
+  .desk-bar > .wf-h2 { flex: 1 1 100%; margin: 0; font-size: 16px; }
+  .desk-lanes, .desk-step-chips, .desk-counts {
+    flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #fff 90%, transparent);
+  }
+  .desk-lanes::-webkit-scrollbar, .desk-step-chips::-webkit-scrollbar, .desk-counts::-webkit-scrollbar { display: none; }
+  .desk-lanes { gap: 6px; }
+  .desk-step-chips { gap: 6px; margin: 0 0 8px; }
+  .desk-counts { gap: 6px; }
+  .desk-lanes .kit-pill, .desk-step-chips .kit-pill, .desk-counts > div { flex: 0 0 auto; white-space: nowrap; }
+  .desk-panel .kit-pill { padding: 4px 10px; font-size: 12.5px; }
+  .desk-bar .wf-fresh { flex: 0 1 auto; flex-wrap: nowrap; gap: 6px; margin: 0; }
+  /* Folded so Refresh, Open a file, Mine and Everyone fit one row at 375px; Refresh's title still says it. */
+  .desk-bar .wf-updated { display: none; }
+  .desk-whose { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; margin: 0; }
+  .desk-search { flex: 1 1 100%; max-width: none; padding: 6px 10px; }
+  .desk-counts > div { padding: 3px 10px; }
+  .desk-counts dd { font-size: 14px; }
 }
 
 /* The file window. */

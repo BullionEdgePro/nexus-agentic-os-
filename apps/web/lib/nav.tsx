@@ -452,11 +452,11 @@ export const NAV: NavItem[] = [
 // ("on the How we answer screen"), and a renamed door would break that promise.
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board"] },
+  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/desk"] },
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },
-  { title: "Insights", hrefs: ["/deck/forecast", "/deck/workflow", "/deck/desk", "/deck/quality"] },
+  { title: "Insights", hrefs: ["/deck/forecast", "/deck/workflow", "/deck/quality"] },
   // An admin sees Admin, a staff member sees You; Notifications is the one door
   // in You that an admin has too, since everyone has their own phone.
   { title: "Admin", hrefs: ["/deck/hq", "/deck/channels"] },

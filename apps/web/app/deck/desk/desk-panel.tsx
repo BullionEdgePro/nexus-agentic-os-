@@ -278,7 +278,15 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
         )}
         <div className="wf-fresh">
           {board && fetchedAt !== null ? <span className="wf-updated">{updatedLabel(fetchedAt, now)}</span> : null}
-          <button type="button" className="kit-pill quiet" disabled={loading} aria-busy={loading} onClick={() => void load()}>
+          <button
+            type="button"
+            className="kit-pill quiet"
+            disabled={loading}
+            aria-busy={loading}
+            // On a phone the "Updated …" words fold away to keep one row; they stay here.
+            title={board && fetchedAt !== null ? updatedLabel(fetchedAt, now) : undefined}
+            onClick={() => void load()}
+          >
             Refresh
           </button>
           {canEdit ? (
@@ -299,7 +307,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
 
       <div className="desk-tools">
         {myEmployeeId ? (
-          <div className="kit-pills" role="group" aria-label="Whose files">
+          <div className="kit-pills desk-whose" role="group" aria-label="Whose files">
             <button type="button" className="kit-pill quiet" aria-pressed={onlyMine} onClick={() => setOnlyMine(true)}>
               Mine
             </button>
