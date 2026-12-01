@@ -1980,3 +1980,8 @@ body:has(.ibx.has-thread) .as-open { bottom: max(22px, var(--ibx-composer-space,
   background: var(--ink); color: var(--marble); font-size: 13px; box-shadow: var(--lift); max-width: calc(100vw - 32px);
 }
 .ibx-undo button { font: inherit; font-weight: 700; color: var(--marble); text-decoration: underline; background: none; border: 0; cursor: pointer; min-height: 32px; }
+
+/* Client files (1 Dec 2026): a desk's files for this customer, as chips. */
+.dp-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.dp-file-chip { display: inline-block; padding: 4px 10px; border-radius: var(--r-pill); background: var(--sky-soft); color: var(--signal-deep); font-size: 12px; font-weight: 600; text-decoration: none; }
+.dp-file-chip:hover { text-decoration: underline; }

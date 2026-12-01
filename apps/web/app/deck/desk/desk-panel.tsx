@@ -185,6 +185,20 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
     [slug, loadHistory]
   );
 
+  // A chat's "Client files" chip links here with ?f=<file id>: open that file once the desk is in.
+  const wanted = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!board) return;
+    if (wanted.current === undefined) wanted.current = new URLSearchParams(window.location.search).get("f");
+    const id = wanted.current;
+    const file = id ? board.files.find((f) => f.id === id) : null;
+    wanted.current = null;
+    if (file) {
+      setLane(file.lane);
+      open(file, null);
+    }
+  }, [board, open]);
+
   /** Thrown on failure, so the drag puts the card back and plays no chime. */
   const move = useCallback(
     async (fileId: string, from: string, to: string) => {

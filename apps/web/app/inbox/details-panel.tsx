@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { whatsAppAddressLabel } from "@nexus/shared";
+import { deskFor, LANES, whatsAppAddressLabel, type BusinessSlug, type DeskFile, type DeskService, type LaneId } from "@nexus/shared";
 import {
   getConversationDetails,
   updateConversationDetails,
@@ -12,6 +12,10 @@ import {
   deleteConversationNote,
   summarizeConversation,
   readableError,
+  viewingAs,
+  deskFilesForContact,
+  listDeskServices,
+  openDeskFile,
   type ConversationDetails,
   type ConversationNote,
   type StaffRef,
@@ -81,6 +85,9 @@ export function DetailsPanel({
   const refreshTimeline = useInboxStore((s) => s.refreshTimeline);
   // The business's own pipeline stages (Settings), in pipeline order.
   const stages = useInboxStore((s) => s.inboxSettings.stages);
+  // The business whose inbox this is: the one serving the thread, which on a
+  // shared number can differ from whoever owns the contact.
+  const servingSlug = useInboxStore((s) => s.selectedOrg);
 
   useEffect(() => {
     let live = true;
@@ -319,6 +326,8 @@ export function DetailsPanel({
             })()}
           </section>
 
+          <ClientFiles key={`files-${conversationId}`} slug={servingSlug} contactId={details.contactId} />
+
           <section className="dp-block">
             <h4 className="dp-h">Lead status</h4>
             <select
@@ -395,6 +404,114 @@ export function DetailsPanel({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Client files (1 Dec 2026): for a business that keeps a client desk, the files
+ * this customer has as chips (lane and step, each opening on the desk), and a
+ * way to open one from the chat. Nothing is asked and nothing shows for a
+ * business without a desk. "View as staff" looks only. A customer already open
+ * on the lane gets their file back, and the panel says so.
+ */
+export function ClientFiles({ slug, contactId }: { slug: string; contactId: string }) {
+  const desk = deskFor(slug);
+  if (!desk) return null;
+  return <ClientFilesSection slug={slug as BusinessSlug} contactId={contactId} lanes={desk.lanes} />;
+}
+
+function ClientFilesSection({ slug, contactId, lanes }: { slug: BusinessSlug; contactId: string; lanes: { id: LaneId; name: string }[] }) {
+  const [files, setFiles] = useState<DeskFile[] | null>(null);
+  const [services, setServices] = useState<DeskService[]>([]);
+  const [lane, setLane] = useState<LaneId>(lanes[0]!.id);
+  const [serviceId, setServiceId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [canEdit, setCanEdit] = useState(true);
+  useEffect(() => setCanEdit(!viewingAs()), []);
+
+  useEffect(() => {
+    let live = true;
+    deskFilesForContact(slug, contactId)
+      .then((list) => live && setFiles(list))
+      .catch((err) => {
+        if (!live) return;
+        setFiles([]);
+        setError(readableError(err, "Could not load the client files."));
+      });
+    listDeskServices(slug)
+      .then((list) => live && setServices(list))
+      .catch(() => live && setServices([]));
+    return () => {
+      live = false;
+    };
+  }, [slug, contactId]);
+
+  const offered = services.filter((s) => s.lane === lane && s.active);
+  const where = (f: DeskFile) => {
+    const l = LANES[f.lane];
+    return `${l.name} · ${l.steps.find((s) => s.id === f.step)?.name ?? f.step}`;
+  };
+
+  async function open() {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const { file, existing } = await openDeskFile(slug, { contactId, lane, ...(serviceId ? { serviceId } : {}) });
+      setMessage(existing ? "Already open" : "File opened.");
+      setFiles((prev) => [file, ...(prev ?? []).filter((f) => f.id !== file.id)]);
+    } catch (err) {
+      setError(readableError(err, "Could not open the file."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="dp-block" aria-label="Client files">
+      <h4 className="dp-h">Client files</h4>
+      {files && files.length > 0 ? (
+        <ul className="dp-files">
+          {files.map((f) => (
+            <li key={f.id}>
+              <a className="dp-file-chip" href={`/deck/desk?f=${encodeURIComponent(f.id)}&business=${encodeURIComponent(slug)}`}>
+                {where(f)}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : files ? (
+        <p className="dp-hint">No files open for this customer.</p>
+      ) : null}
+      {canEdit ? (
+        <>
+          <select className="dp-assign" aria-label="Lane" value={lane} onChange={(e) => { setLane(e.target.value as LaneId); setServiceId(""); }}>
+            {lanes.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          {offered.length > 0 ? (
+            <select className="dp-assign" aria-label="Service" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+              <option value="">Service (optional)</option>
+              {offered.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <button type="button" className="dp-add" disabled={busy} onClick={() => void open()}>
+            Open a file
+          </button>
+        </>
+      ) : null}
+      {message ? <p className="dp-hint" role="status">{message}</p> : null}
+      {error ? <p className="dp-error">{error}</p> : null}
+    </section>
   );
 }
 

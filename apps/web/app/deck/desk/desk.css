@@ -92,3 +92,23 @@
 .desk-detail .kit-pill:disabled { opacity: .45; cursor: not-allowed; }
 
 .desk-closed ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+
+/* The services list (Business HQ, Services tab): a table per lane, a row form. */
+.desk-services { display: flex; flex-direction: column; gap: 18px; }
+.desk-svc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 6px; }
+.desk-svc-scroll { overflow-x: auto; }
+.desk-svc-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.desk-svc-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--slate); padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
+.desk-svc-table td { padding: 8px; border-bottom: 1px solid var(--hairline); vertical-align: top; color: var(--ink); }
+.desk-svc-off td { color: var(--slate); }
+.desk-svc-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.desk-svc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.desk-svc-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; padding: 12px; border-radius: var(--r); background: var(--pebble); }
+.desk-svc-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--slate); }
+.desk-svc-form input:not([type="checkbox"]), .desk-svc-form select, .desk-svc-form textarea {
+  font: inherit; padding: 7px 10px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink);
+}
+.desk-svc-wide, .desk-svc-problem, .desk-svc-actions { grid-column: 1 / -1; }
+.desk-svc-check { flex-direction: row !important; align-items: center; }
+.desk-svc-problem { margin: 0; color: var(--ink); font-size: 13px; }
+.desk-svc-actions { display: flex; gap: 8px; }

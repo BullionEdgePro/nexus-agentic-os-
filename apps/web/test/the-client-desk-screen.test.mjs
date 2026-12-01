@@ -215,8 +215,8 @@ test("the rail has a Desk for staff of a business with a desk", () => {
 });
 
 test("Business HQ has a Desk tab only for a business with a desk", () => {
-  assert.deepEqual(tabsFor("juris-prime-legal").at(-1), { id: "desk", label: "Desk" });
-  assert.deepEqual(tabsFor("juris-prime").at(-1), { id: "desk", label: "Desk" });
+  assert.deepEqual(tabsFor("juris-prime-legal").at(-2), { id: "desk", label: "Desk" });
+  assert.deepEqual(tabsFor("juris-prime").at(-2), { id: "desk", label: "Desk" });
   assert.ok(!tabsFor("sfs-international").some((t) => t.id === "desk"));
   assert.ok(!tabsFor("zipicka").some((t) => t.id === "desk"));
   assert.match(read("app/deck/hq/[slug]/tabs.tsx"), /deskFor\(slug\)/);

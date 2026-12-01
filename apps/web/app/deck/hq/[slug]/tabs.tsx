@@ -19,6 +19,7 @@ import { VaultPanel } from "./vault-panel";
 import { OrgChartView } from "../org-chart";
 import { WorkflowPanel } from "../../workflow/panel";
 import { DeskPanel } from "../../desk/desk-panel";
+import { ServicesPanel } from "../../desk/services-panel";
 
 /**
  * One business in Business HQ (spec 2026-10-14-business-hq-design.md §3.2).
@@ -27,7 +28,7 @@ import { DeskPanel } from "../../desk/desk-panel";
  * /deck/workflow. `tab` and `now` are props so every tab renders the same on
  * the server, in tests and in the browser.
  */
-export type HqTab = "overview" | "team" | "website" | "seo" | "social" | "vault" | "workflow" | "desk";
+export type HqTab = "overview" | "team" | "website" | "seo" | "social" | "vault" | "workflow" | "desk" | "services";
 
 export const TABS: { id: HqTab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -44,7 +45,7 @@ export const TABS: { id: HqTab; label: string }[] = [
  */
 export function tabsFor(slug: string): { id: HqTab; label: string }[] {
   const tabs: { id: HqTab; label: string }[] = workflowFor(slug) ? [...TABS, { id: "workflow", label: "Workflow" }] : TABS;
-  return deskFor(slug) ? [...tabs, { id: "desk", label: "Desk" }] : tabs;
+  return deskFor(slug) ? [...tabs, { id: "desk", label: "Desk" }, { id: "services", label: "Services" }] : tabs;
 }
 
 const DAY = 86_400_000;
@@ -169,6 +170,11 @@ export function HqBusinessView({
         // The client desk (1 Dec 2026), framed as the Workflow tab is: the same panel as /deck/desk.
         <div className="hq-workflow" role="tabpanel">
           <DeskPanel slug={slug as BusinessSlug} />
+        </div>
+      ) : active === "services" ? (
+        // The services list the AI quotes from (1 Dec 2026): admins edit, staff look.
+        <div className="hq-workflow" role="tabpanel">
+          <ServicesPanel slug={slug as BusinessSlug} />
         </div>
       ) : (
         <div className="hq-panel" role="tabpanel">
