@@ -23,6 +23,22 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
+ * The rule that rides on every grounded result: quote what was returned, as
+ * returned. Shared with look_up_service (tools/desk.ts), whose fees, documents
+ * and turnarounds are particulars a customer acts on just the same. The story
+ * of why it exists is at its use in search_knowledge below.
+ */
+export const QUOTE_EXACTLY =
+  "Every specific in your reply must appear in these excerpts: figures, prices, " +
+  "timelines, reference numbers, document requirements, and the steps of a process. " +
+  "Quote them as stated — do not narrow a range, add a bound, combine values from " +
+  "different excerpts, convert units, or fill in the plausible next item of a list. " +
+  "If an excerpt qualifies something ('usually', 'up to', 'depending on'), carry the " +
+  "qualification with it. Where the excerpts do not cover what was asked, say so and " +
+  "offer to confirm rather than estimating. A particular you supplied is read as a " +
+  "commitment by this business, whether it is a price, a deadline or a document list.";
+
+/**
  * search_knowledge: grounded retrieval over the tenant's own documents.
  *
  * Every result carries its source title and index date, and the description
@@ -109,15 +125,7 @@ export const searchKnowledgeTool: ToolDefinition = {
         //
         // Platform-level on purpose. This is not a business decision about
         // wording — no tenant's system prompt is edited.
-        constraints:
-          "Every specific in your reply must appear in these excerpts: figures, prices, " +
-          "timelines, reference numbers, document requirements, and the steps of a process. " +
-          "Quote them as stated — do not narrow a range, add a bound, combine values from " +
-          "different excerpts, convert units, or fill in the plausible next item of a list. " +
-          "If an excerpt qualifies something ('usually', 'up to', 'depending on'), carry the " +
-          "qualification with it. Where the excerpts do not cover what was asked, say so and " +
-          "offer to confirm rather than estimating. A particular you supplied is read as a " +
-          "commitment by this business, whether it is a price, a deadline or a document list.",
+        constraints: QUOTE_EXACTLY,
         results: hits.map((hit) => ({
           excerpt: hit.content,
           source: hit.sourceTitle,

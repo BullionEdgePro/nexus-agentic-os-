@@ -10,6 +10,7 @@ export * from "./tools/examples.js";
 export * from "./tools/bookings.js";
 export * from "./availability.js";
 export * from "./tools/knowledge.js";
+export * from "./tools/desk.js";
 export * from "./bi-copilot.js";
 export * from "./handover.js";
 export * from "./contact-recall.js";

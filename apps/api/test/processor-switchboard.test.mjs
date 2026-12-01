@@ -215,6 +215,9 @@ mock.module("@nexus/db", {
 
 mock.module("@nexus/agents", {
   exports: {
+    // The tools whose output the reply checker reads (the client desk, 1 Dec
+    // 2026). The real list: the processor filters tool calls by it.
+    GROUNDING_TOOLS: ["search_knowledge", "look_up_service", "my_file_status"],
     // Opt-out. Enumerated like the rest: the processor imports these, so an
     // omission is a module-load failure rather than a wrong answer. No fixture
     // in these files sends "stop", so returning false is both accurate and the

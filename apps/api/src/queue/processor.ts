@@ -64,6 +64,7 @@ import {
   findStaffTag,
   personalHandoffLink,
   describeReferringColleague,
+  GROUNDING_TOOLS,
 } from "@nexus/agents";
 import { resolvePresence, containsDigitalSignature } from "@nexus/employees";
 import { scoreLead, recordLeadAssessment, countPriorInbound } from "@nexus/leads";
@@ -1360,8 +1361,15 @@ async function answerOneMessage(
       // made. Reconstructing the context from those is the honest definition of
       // "what this reply should be grounded in" — it is what the agent read, not
       // what a second search might have found.
+      //
+      // Every grounding tool, not search_knowledge alone (1 Dec 2026): a fee
+      // the agent read from look_up_service, or a step and payment link from
+      // my_file_status, is as grounded as a knowledge passage. Left out, the
+      // judge would score the services list's own figure as invented. The
+      // payment link rides in here too, which is what exempts it from the
+      // personal-data scan (the business quoting itself; see scanForPii).
       const retrieved = result.toolCalls
-        .filter((call) => call.name === "search_knowledge")
+        .filter((call) => GROUNDING_TOOLS.includes(call.name))
         .map((call) => (typeof call.output === "string" ? call.output : JSON.stringify(call.output)))
         .join("\n\n");
 
