@@ -136,8 +136,13 @@ Steps per lane (ids are stable and kept in a check constraint; labels can change
   - legal-only private fields: `other_party`, `conflict_checked_by`, `conflict_checked_at`,
     `engagement_signed_on`, `poa_issued_on`;
   - `due_on`, `notes` (private), `closed_at`, `closed_reason`, `in_step_since`, created and updated by.
-- **One open file per contact, lane and service** (partial unique index), so the AI and staff cannot
-  create duplicates. Opening the same thing again returns the existing file.
+- **One open file per contact and lane** (partial unique index), so the AI and staff cannot create
+  duplicates. Opening the same thing again returns the existing file. The service is optional, because
+  the AI often opens a file before the service is clear.
+- **The contact is often owned by someone else.** On the shared number, a contact usually belongs to
+  the number's owner, not to the JurisPrime business (migration 106). Files link and read contacts
+  the way `property_deals` already does.
+- **Assignment**: a new file starts unassigned and shows "Unassigned" in amber.
 - **History**: `client_file_moves` is add-only (from, to, who, when, and the reason when closing),
   following the `workflow_moves` pattern. There is no DELETE grant on files. A wrong file is closed as
   "no response" or "lost".
@@ -186,12 +191,27 @@ prompts, which staff may have edited in the app, are not rewritten.
   - It never moves a file past the first step: only people move files.
 - **`my_file_status`**: reads the current customer's own open files only, using the contact from
   `ToolContext`.
-  - It returns the lane, the step in plain words, the documents still missing, and the quote
-    (amount and link) only once a quote has been sent.
+  - It reads across **both JurisPrime businesses** (the "JurisPrime family"). A chat stays with the
+    business it was first routed to, so a one-business read would wrongly answer "no file" for a
+    client whose visa file sits on the other desk.
+  - It returns the lane, the step in plain words, and the documents still missing.
+  - It returns the quote (amount and link) only for non-legal files, and only once a quote has been
+    sent.
+  - **For legal files it never returns an amount or a link**, even one a lawyer set. It says "a
+    colleague will share the fee and payment details".
   - It never returns `other_party`, `notes` or any other client's file.
+- **`open_client_file`** also works across the family. If the lane belongs to the sister business, the
+  file opens on that business's desk (a visa file asked for in an attestation chat lands on JurisPrime
+  Legal's desk).
 
-Governance stays as it is: both firms still escalate unsupported claims. A fee that came from
-`look_up_service` counts as supported, the same way a knowledge excerpt does.
+**Governance** still escalates unsupported claims for both firms. What changes is what counts as
+support: the reply checker today counts only `search_knowledge` results. The outputs of
+`look_up_service` and `my_file_status` are added to that evidence, so a listed fee or a true file
+status is supported, and the payment link in a file status is not flagged as personal data.
+
+**Bookings.** The AI keeps its existing consultation booking. A legal file whose client has an
+upcoming booking shows "Booked d Mmm". While that file is before L4, the card also shows
+"Booked before conflict check" in amber, so staff run the check before the meeting.
 
 ### 5.6 Visa routing
 
@@ -254,6 +274,14 @@ Three fixed questions are added to `bi-copilot.ts`, for desk businesses only:
 7. The AI opens files at the first step only. Only people move them.
 8. Everyone on a business's staff sees its whole desk.
 9. "Stuck" means 7 days in one step, and a quote expires after 14 days.
+10. One open file per client per lane, and the service is optional.
+11. The AI keeps booking consultations, and the card warns when a booking comes before the conflict check.
+12. File status and file opening work across both JurisPrime businesses.
+13. The AI never relays a legal fee or a legal payment link.
+14. The live agent instructions are not rewritten. Once the firm enters fees, a sample reply is tested
+    (`dry-run-reply`). If the agent still refuses to quote listed fees, its wording is updated in the
+    app's agent settings with the owner's OK.
+15. Seeded services have names only, with empty checklists. No document list is guessed.
 
 ## 7. Left to the builder
 
