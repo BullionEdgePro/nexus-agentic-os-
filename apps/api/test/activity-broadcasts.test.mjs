@@ -419,7 +419,11 @@ test("every copilot query is scoped to one organization", () => {
   // `e.organization_id = $1` -- two queries that had been correct for weeks.
   //
   // What is still refused is a query with neither.
-  const scoped = /organization_id\)? = \$1/;
+  //
+  // One more form is scoped: the business's own row in organizations, read by
+  // its id (`where id = $1`), which the client-desk questions use to ask
+  // whether this business has a desk at all (final review, 1 Dec 2026).
+  const scoped = /organization_id\)? = \$1|from organizations where id = \$1/;
   const queries = COPILOT.match(/`select[\s\S]*?`/g) ?? [];
   assert.ok(queries.length >= 5, "expected several hand-written queries");
   for (const query of queries) {

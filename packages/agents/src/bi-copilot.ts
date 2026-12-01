@@ -1,7 +1,7 @@
 import { completeText } from "./anthropic-text.js";
 import { getPool } from "@nexus/db";
 import { scoreLead } from "@nexus/leads";
-import { LANES, QUOTE_EXPIRES_DAYS, STUCK_DAYS, type LaneId } from "@nexus/shared";
+import { deskFor, LANES, QUOTE_EXPIRES_DAYS, STUCK_DAYS, type LaneId } from "@nexus/shared";
 
 /**
  * Ask a question about a business in plain language.
@@ -47,6 +47,18 @@ interface Question {
     rows: Array<Record<string, string | number | null>>;
   }>;
 }
+
+/** A client-desk question asked of a business that has no desk (final review, 1 Dec 2026). */
+const NO_DESK = { answer: "This business has no client desk.", rows: [] };
+
+/** Whether this business runs a client desk, read from its slug. */
+async function hasDesk(organizationId: string): Promise<boolean> {
+  const { rows } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+  return rows[0] ? deskFor(rows[0].slug) !== null : false;
+}
+
+/** Said when the whole count is more than the rows listed. */
+const listedOf = (total: number, listed: number) => (total > listed ? ` The first ${listed} are listed.` : "");
 
 const QUESTIONS: Question[] = [
   {
@@ -393,21 +405,27 @@ const QUESTIONS: Question[] = [
       "Client-desk quotes sent and not yet paid, oldest first, with the expired ones flagged",
     // Not a window question: an unpaid quote is unpaid however old it is, so
     // `days` is ignored. Reads only the money columns and the client's name,
-    // nothing about the other side of a matter.
+    // nothing about the other side of a matter. The totals are counted over
+    // every row, not the 20 listed.
     run: async (organizationId) => {
+      if (!(await hasDesk(organizationId))) return NO_DESK;
       const { rows } = await getPool().query<{
-        who: string;
+        who: string | null;
         service: string | null;
         amount: string;
         days_since: string;
         expired: boolean;
+        total: string;
+        expired_total: string;
       }>(
-        `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
+        `select coalesce(ct.display_name, ct.external_id, ct.wa_id) as who,
                 s.name as service,
                 f.quote_aed::text as amount,
                 floor(extract(epoch from (now() - f.quote_sent_at)) / 86400.0)::text as days_since,
                 -- the shared quoteStatus rule: unfloored days > QUOTE_EXPIRES_DAYS
-                (f.quote_sent_at < now() - ($2::integer * interval '1 day')) as expired
+                (f.quote_sent_at < now() - ($2::integer * interval '1 day')) as expired,
+                (count(*) over ())::text as total,
+                (count(*) filter (where f.quote_sent_at < now() - ($2::integer * interval '1 day')) over ())::text as expired_total
            from client_files f
            join contacts ct on ct.id = f.contact_id
            left join desk_services s on s.id = f.service_id
@@ -421,12 +439,14 @@ const QUESTIONS: Question[] = [
         [organizationId, QUOTE_EXPIRES_DAYS]
       );
       if (rows.length === 0) return { answer: "No unpaid quotes.", rows: [] };
-      const expired = rows.filter((row) => row.expired).length;
+      const total = Number(rows[0].total);
+      const expired = Number(rows[0].expired_total);
       return {
         answer:
-          `${rows.length} unpaid quote${rows.length === 1 ? "" : "s"}` +
+          `${total} unpaid quote${total === 1 ? "" : "s"}` +
           (expired > 0 ? `, ${expired} expired (sent more than ${QUOTE_EXPIRES_DAYS} days ago)` : "") +
-          `. The oldest is ${rows[0].who}, ${rows[0].days_since} days.`,
+          `. The oldest is ${rows[0].who}, ${rows[0].days_since} days.` +
+          listedOf(total, rows.length),
         rows: rows.map((row) => ({
           who: row.who,
           service: row.service,
@@ -441,15 +461,18 @@ const QUESTIONS: Question[] = [
     id: "stuck_files",
     describes: "Client-desk files that have sat on the same step for 7 days or more",
     run: async (organizationId) => {
+      if (!(await hasDesk(organizationId))) return NO_DESK;
       const { rows } = await getPool().query<{
-        who: string;
+        who: string | null;
         lane: LaneId;
         step: string;
         days: string;
+        total: string;
       }>(
-        `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
+        `select coalesce(ct.display_name, ct.external_id, ct.wa_id) as who,
                 f.lane, f.step,
-                floor(extract(epoch from (now() - f.in_step_since)) / 86400.0)::text as days
+                floor(extract(epoch from (now() - f.in_step_since)) / 86400.0)::text as days,
+                (count(*) over ())::text as total
            from client_files f
            join contacts ct on ct.id = f.contact_id
           where f.organization_id = $1
@@ -460,10 +483,12 @@ const QUESTIONS: Question[] = [
         [organizationId, STUCK_DAYS]
       );
       if (rows.length === 0) return { answer: "No stuck files.", rows: [] };
+      const total = Number(rows[0].total);
       return {
         answer:
-          `${rows.length} file${rows.length === 1 ? "" : "s"} stuck for ${STUCK_DAYS} days or more. ` +
-          `The longest is ${rows[0].who}, ${rows[0].days} days.`,
+          `${total} file${total === 1 ? "" : "s"} stuck for ${STUCK_DAYS} days or more. ` +
+          `The longest is ${rows[0].who}, ${rows[0].days} days.` +
+          listedOf(total, rows.length),
         rows: rows.map((row) => ({
           who: row.who,
           lane: LANES[row.lane]?.name ?? row.lane,
@@ -475,36 +500,51 @@ const QUESTIONS: Question[] = [
   },
   {
     id: "files_due",
-    describes: "Client-desk files due in the next 7 days",
+    describes: "Client-desk files due in the next 7 days, and any overdue",
+    // Overdue files are listed too, first and flagged (final review, 1 Dec
+    // 2026): a missed date must not drop out of the answer. "Today" is the
+    // business's own date, not the database server's.
     run: async (organizationId) => {
+      if (!(await hasDesk(organizationId))) return NO_DESK;
       const { rows } = await getPool().query<{
-        who: string;
+        who: string | null;
         lane: LaneId;
         step: string;
         due_on: string;
+        overdue: boolean;
+        total: string;
+        overdue_total: string;
       }>(
-        `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
-                f.lane, f.step, f.due_on::text as due_on
+        `select coalesce(ct.display_name, ct.external_id, ct.wa_id) as who,
+                f.lane, f.step, f.due_on::text as due_on,
+                (f.due_on < (now() at time zone o.timezone)::date) as overdue,
+                (count(*) over ())::text as total,
+                (count(*) filter (where f.due_on < (now() at time zone o.timezone)::date) over ())::text as overdue_total
            from client_files f
+           join organizations o on o.id = f.organization_id
            join contacts ct on ct.id = f.contact_id
           where f.organization_id = $1
             and f.closed_at is null
             and f.due_on is not null
-            and f.due_on between current_date and current_date + 7
+            and f.due_on <= (now() at time zone o.timezone)::date + 7
           order by f.due_on asc
           limit 20`,
         [organizationId]
       );
-      if (rows.length === 0) return { answer: "No files due in the next 7 days.", rows: [] };
+      if (rows.length === 0) return { answer: "No files overdue or due in the next 7 days.", rows: [] };
+      const total = Number(rows[0].total);
+      const overdue = Number(rows[0].overdue_total);
       return {
         answer:
-          `${rows.length} file${rows.length === 1 ? "" : "s"} due in the next 7 days. ` +
-          `The soonest is ${rows[0].who}, ${rows[0].due_on}.`,
+          `${total} file${total === 1 ? "" : "s"} overdue or due in the next 7 days, ${overdue} overdue. ` +
+          `The earliest is ${rows[0].who}, ${rows[0].due_on}.` +
+          listedOf(total, rows.length),
         rows: rows.map((row) => ({
           who: row.who,
           lane: LANES[row.lane]?.name ?? row.lane,
           step: LANES[row.lane]?.steps.find((s) => s.id === row.step)?.name ?? row.step,
           dueOn: row.due_on,
+          overdue: row.overdue ? "yes" : "no",
         })),
       };
     },
