@@ -29,7 +29,7 @@ export type NewCard =
   | ({ kind: "unit" } & UnitInput & { reference: string })
   | ({ kind: "deal" } & DealInput & { contactId: string; purpose: Purpose; step: "D3" | "D4" });
 
-function CustomerPicker({
+export function CustomerPicker({
   label,
   contacts,
   selected,

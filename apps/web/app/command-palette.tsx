@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NAV } from "@/lib/nav";
-import { workflowFor } from "@nexus/shared";
+import { deskFor, workflowFor } from "@nexus/shared";
 import { getMyClients, type MyClient } from "@/lib/api";
 import { useCommandActions } from "@/lib/command-actions";
 import "./command-palette.css";
@@ -55,7 +55,7 @@ export function CommandPalette({ role, mySlug = null }: { role: "operator" | "em
         : NAV.filter((i) => !i.operatorOnly).filter(
             // As in the rail: the workflow audit only where a workflow is drawn.
             (i) => !i.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null)
-          );
+          ).filter((i) => !i.needsDesk || (mySlug !== null && deskFor(mySlug) !== null));
     const query = q.trim().toLowerCase();
     const matches = query ? visible.filter((i) => i.label.toLowerCase().includes(query)) : visible;
     return matches.map((i) => ({ kind: "screen", href: i.href, label: i.label, icon: i.icon }));

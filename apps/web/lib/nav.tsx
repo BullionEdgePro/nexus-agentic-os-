@@ -36,6 +36,12 @@ export interface NavItem {
    * saying there is no workflow, so the door is not offered.
    */
   needsWorkflow?: boolean;
+  /**
+   * Only for staff whose business keeps a client desk (`deskFor` in
+   * @nexus/shared; today the two JurisPrime businesses). Anyone else would open
+   * a screen saying there is no desk, so the door is not offered.
+   */
+  needsDesk?: boolean;
   /** What staff call the same screen, when it differs (Inbox is "My queue"). */
   staffLabel?: string;
 }
@@ -386,6 +392,20 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/desk",
+    label: "Desk",
+    staffOnly: true,
+    needsDesk: true,
+    // JurisPrime's client files, one card per client per service lane (1 Dec
+    // 2026). Staff of a business with a desk only; admins reach every desk from
+    // Business HQ's Desk tab, as they reach the Workflow.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M3 7.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/quality",
     label: "Agent quality",
     icon: (
@@ -436,7 +456,7 @@ export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },
-  { title: "Insights", hrefs: ["/deck/forecast", "/deck/workflow", "/deck/quality"] },
+  { title: "Insights", hrefs: ["/deck/forecast", "/deck/workflow", "/deck/desk", "/deck/quality"] },
   // An admin sees Admin, a staff member sees You; Notifications is the one door
   // in You that an admin has too, since everyone has their own phone.
   { title: "Admin", hrefs: ["/deck/hq", "/deck/channels"] },

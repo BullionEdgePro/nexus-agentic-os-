@@ -20,7 +20,7 @@ import { NAV, activeHref, moreStartsOpen, railSections, toneOf, type RailSection
 
 /** The browser's last choice for the staff menu's More (27 Nov 2026). */
 const MORE_KEY = "nexus.rail.more";
-import { workflowFor } from "@nexus/shared";
+import { deskFor, workflowFor } from "@nexus/shared";
 import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header-menus";
 import { fontVariables } from "@/lib/fonts";
 import "./deck/deck.css";
@@ -65,10 +65,13 @@ export function visibleNav(role: "operator" | "employee", mySlug: string | null)
   const items =
     role === "operator"
       ? NAV.filter((item) => !item.staffOnly)
-      : NAV.filter((item) => !item.operatorOnly).filter(
-          // The workflow audit only for staff whose business has a workflow drawn.
-          (item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null)
-        );
+      : NAV.filter((item) => !item.operatorOnly)
+          .filter(
+            // The workflow audit only for staff whose business has a workflow drawn.
+            (item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null)
+          )
+          // The client desk only for staff whose business keeps one (1 Dec 2026).
+          .filter((item) => !item.needsDesk || (mySlug !== null && deskFor(mySlug) !== null));
   return items.map((item) => ({ ...item, label: (role === "employee" && item.staffLabel) || item.label }));
 }
 

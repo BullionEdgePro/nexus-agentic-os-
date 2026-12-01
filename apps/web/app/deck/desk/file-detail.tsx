@@ -1,0 +1,414 @@
+"use client";
+
+import { useId, useState } from "react";
+import { LANES, type DeskFile, type DeskService } from "@nexus/shared";
+import type { DeskFileFields, DeskMove } from "@/lib/api";
+import { CardWindow } from "../../kit/card-window";
+import { MONEY_HELP, toAed } from "../workflow/board/add-card";
+import { aed } from "../workflow/board/board-card";
+import { clientName, dayMonth, daysSince, DESK_TIMEZONE, fileBadges } from "./file-card";
+import { DeskMoveMenu } from "./move-menu";
+
+/**
+ * A client file's window (1 Dec 2026): what it is about and which service,
+ * whose it is, the quote with its payment link, the payment, the documents as
+ * ticks, for a legal file the conflict check, engagement and POA, the due date
+ * and notes, Move to…, its history in words, the client's chat, and Close.
+ *
+ * The service, the assignee and a document tick are saved at once; the rest
+ * with Save, which sends only what this person touched — never a colleague's
+ * change read back from a reloaded desk. "View as staff" sees every field,
+ * changes none.
+ * Spec: docs/superpowers/specs/2026-12-01-jurisprime-client-desk-design.md
+ */
+
+export type FileDraft = {
+  summary: string;
+  quoteAed: string;
+  paymentLink: string;
+  paidAed: string;
+  paidOn: string;
+  otherParty: string;
+  conflictChecked: boolean;
+  engagementSignedOn: string;
+  poaIssuedOn: string;
+  dueOn: string;
+  notes: string;
+};
+
+export function draftOf(file: DeskFile): FileDraft {
+  return {
+    summary: file.summary ?? "",
+    quoteAed: file.quoteAed === null ? "" : String(file.quoteAed),
+    paymentLink: file.paymentLink ?? "",
+    paidAed: file.paidAed === null ? "" : String(file.paidAed),
+    paidOn: file.paidOn ?? "",
+    otherParty: file.otherParty ?? "",
+    conflictChecked: file.conflictCheckedAt !== null,
+    engagementSignedOn: file.engagementSignedOn ?? "",
+    poaIssuedOn: file.poaIssuedOn ?? "",
+    dueOn: file.dueOn ?? "",
+    notes: file.notes ?? "",
+  };
+}
+
+const TEXT = ["summary", "otherParty", "notes"] as const;
+const DATES = ["paidOn", "engagementSignedOn", "poaIssuedOn", "dueOn"] as const;
+const MONEY: [keyof FileDraft & ("quoteAed" | "paidAed"), string][] = [
+  ["quoteAed", "Quote, AED"],
+  ["paidAed", "Paid, AED"],
+];
+
+/** What Save sends: only the fields this person touched that differ from the file — or why it cannot. */
+export function fileChanges(file: DeskFile, draft: FileDraft, touched: Set<string>): { changes: DeskFileFields } | { problem: string } {
+  const changes: DeskFileFields = {};
+  for (const key of TEXT) {
+    const value = draft[key].trim() === "" ? null : draft[key].trim();
+    if (touched.has(key) && value !== file[key]) changes[key] = value;
+  }
+  for (const key of DATES) {
+    const value = draft[key] === "" ? null : draft[key];
+    if (touched.has(key) && value !== file[key]) changes[key] = value;
+  }
+  for (const [key, label] of MONEY) {
+    if (!touched.has(key)) continue;
+    const value = toAed(draft[key]);
+    if (Number.isNaN(value)) return { problem: `${label}: ${MONEY_HELP}` };
+    if (value !== file[key]) changes[key] = value;
+  }
+  if (touched.has("paymentLink")) {
+    const link = draft.paymentLink.trim() === "" ? null : draft.paymentLink.trim();
+    if (link !== null && !/^https:\/\//.test(link)) return { problem: "Payment link: a payment link starts with https://." };
+    if (link !== file.paymentLink) changes.paymentLink = link;
+  }
+  if (touched.has("conflictChecked") && draft.conflictChecked !== (file.conflictCheckedAt !== null)) {
+    changes.conflictChecked = draft.conflictChecked;
+  }
+  return { changes };
+}
+
+/** Only an https link is ever a link; anything else stays words (a javascript: link is never clickable). */
+const isPaymentLink = (link: string | null): link is string => link !== null && /^https:\/\//.test(link);
+
+function historyLine(move: DeskMove, lane: DeskFile["lane"]): string {
+  const step = (id: string | null) => LANES[lane].steps.find((s) => s.id === id)?.name ?? id ?? "";
+  const reason = LANES[lane].closes.find((c) => c.id === move.reason)?.name ?? move.reason;
+  const when = new Date(move.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: DESK_TIMEZONE });
+  const what =
+    move.kind === "open"
+      ? `Opened on ${step(move.to)}`
+      : move.kind === "move"
+        ? `Moved to ${step(move.to)}`
+        : move.kind === "close"
+          ? `Closed as ${reason}`
+          : move.kind === "reopen"
+            ? "Reopened"
+            : move.kind;
+  return `${what} by ${move.by} · ${when}`;
+}
+
+export function FileDetail({
+  file,
+  services,
+  agents,
+  history,
+  now,
+  origin,
+  message,
+  chatHref,
+  canEdit,
+  isAdmin,
+  onSave,
+  onMove,
+  onClose,
+  onReopen,
+  onCopy,
+  onDismiss,
+}: {
+  file: DeskFile;
+  /** The business's services; the picker offers the lane's active ones. */
+  services: DeskService[];
+  /** The business's active staff; null until read (the file then shows the name, no choice). */
+  agents: { id: string; name: string }[] | null;
+  history: DeskMove[] | null;
+  now: number;
+  origin: HTMLElement | null;
+  message: string;
+  /** The client's latest chat in the inbox, once found; null when there is none to open. */
+  chatHref: string | null;
+  /** False for "View as staff": everything shown, nothing changeable. */
+  canEdit: boolean;
+  isAdmin: boolean;
+  /** Resolves true once the save went through. */
+  onSave: (fields: DeskFileFields) => Promise<boolean>;
+  onMove: (to: string) => void;
+  onClose: (reason: string) => void;
+  onReopen: () => void;
+  onCopy: (text: string) => void;
+  onDismiss: () => void;
+}) {
+  const lane = LANES[file.lane];
+  const [draft, setDraft] = useState<FileDraft>(() => draftOf(file));
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const base = useId();
+  const name = clientName(file);
+  const closed = file.closedAt !== null;
+  const stepName = lane.steps.find((s) => s.id === file.step)?.name ?? file.step;
+  const offered = services.filter((s) => s.lane === file.lane && s.active);
+  const set = <K extends keyof FileDraft>(key: K, value: FileDraft[K]) => {
+    setTouched((t) => (t.has(key) ? t : new Set(t).add(key)));
+    setDraft((d) => ({ ...d, [key]: value }));
+  };
+
+  async function save() {
+    const result = fileChanges(file, draft, touched);
+    if ("problem" in result) {
+      setProblem(result.problem);
+      return;
+    }
+    if (Object.keys(result.changes).length === 0) {
+      setProblem("Nothing has changed.");
+      return;
+    }
+    setProblem("");
+    setBusy(true);
+    try {
+      if (await onSave(result.changes)) setTouched(new Set());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const field = (key: keyof FileDraft, label: string, type: "text" | "date" | "money" = "text") => (
+    <div className="wf-board-field">
+      <label htmlFor={`${base}-${key}`}>{label}</label>
+      <input
+        id={`${base}-${key}`}
+        type={type === "date" ? "date" : "text"}
+        inputMode={type === "money" ? "decimal" : undefined}
+        dir={type === "text" ? "auto" : undefined}
+        value={String(draft[key])}
+        onChange={(e) => set(key, e.target.value)}
+      />
+    </div>
+  );
+
+  const toggleDocument = (doc: string, on: boolean) => {
+    const rest = file.documentsIn.filter((d) => d.trim().toLowerCase() !== doc.trim().toLowerCase());
+    void onSave({ documentsIn: on ? [...rest, doc] : rest });
+  };
+  const has = (doc: string) => file.documentsIn.some((d) => d.trim().toLowerCase() === doc.trim().toLowerCase());
+
+  return (
+    <CardWindow open title={name} onClose={onDismiss} origin={origin}>
+      <div className="wf-window wf-board-detail desk-detail">
+        <p className="wf-window-tag">{lane.name}</p>
+        <h2 dir="auto">{name}</h2>
+        <p className="wf-window-sub">
+          {closed
+            ? `Closed as ${lane.closes.find((c) => c.id === file.closedReason)?.name ?? file.closedReason} · ${dayMonth(file.closedAt!)}`
+            : `${stepName} · ${daysSince(file.inStepSince, now)} d · ${file.assignee ? file.assignee.name : "Unassigned"}`}
+        </p>
+        {fileBadges(file, now).length > 0 ? (
+          <p className="desk-badges">
+            {fileBadges(file, now).map((b) => (
+              <span key={b.text} className={`desk-badge desk-${b.tone}`}>
+                {b.text}
+              </span>
+            ))}
+          </p>
+        ) : null}
+        <p className="desk-detail-links">
+          {chatHref ? (
+            <a className="kit-btn quiet" href={chatHref}>
+              Open chat
+            </a>
+          ) : (
+            <span className="wf-board-empty">No chat found for this client.</span>
+          )}
+        </p>
+
+        {message || problem ? (
+          <p className="wf-board-status" role="status">
+            {problem || message}
+          </p>
+        ) : null}
+
+        <fieldset className="desk-fields" disabled={!canEdit || closed}>
+          <section className="wf-window-part wf-board-fields">
+            <h3>The file</h3>
+            <div className="wf-board-field wf-board-field-wide">
+              <label htmlFor={`${base}-summary`}>What it is about</label>
+              <textarea id={`${base}-summary`} rows={3} dir="auto" value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
+            </div>
+            <div className="desk-field-row">
+              <label className="wf-board-agent">
+                <span>Service</span>
+                <select aria-label="Service" value={file.service?.id ?? ""} onChange={(e) => void onSave({ serviceId: e.target.value || null })}>
+                  <option value="">Not chosen</option>
+                  {file.service && !offered.some((s) => s.id === file.service!.id) ? (
+                    <option value={file.service.id}>{file.service.name}</option>
+                  ) : null}
+                  {offered.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {agents ? (
+                <label className="wf-board-agent">
+                  <span>Assignee</span>
+                  <select
+                    aria-label="Assignee"
+                    value={file.assignee?.id ?? ""}
+                    onChange={(e) => void onSave({ assignedEmployeeId: e.target.value || null })}
+                  >
+                    <option value="">Unassigned</option>
+                    {/* Someone who has left stays the shown choice until it is changed. */}
+                    {file.assignee && !agents.some((a) => a.id === file.assignee!.id) ? (
+                      <option value={file.assignee.id}>{file.assignee.name}</option>
+                    ) : null}
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="wf-window-sub">Assignee: {file.assignee?.name ?? "Unassigned"}</p>
+              )}
+            </div>
+          </section>
+
+          <section className="wf-window-part wf-board-fields">
+            <h3>Quote and payment</h3>
+            <div className="desk-field-row">
+              {field("quoteAed", "Quote, AED", "money")}
+              {field("paymentLink", "Payment link (https://…)")}
+            </div>
+            <p className="desk-pay-link">
+              {isPaymentLink(file.paymentLink) ? (
+                <a href={file.paymentLink} target="_blank" rel="noreferrer noopener" dir="ltr">
+                  {file.paymentLink}
+                </a>
+              ) : file.paymentLink ? (
+                <span dir="ltr">{file.paymentLink}</span>
+              ) : (
+                <span className="wf-board-empty">No payment link yet.</span>
+              )}
+              <button
+                type="button"
+                className="kit-pill quiet"
+                disabled={!isPaymentLink(file.paymentLink)}
+                onClick={() => isPaymentLink(file.paymentLink) && onCopy(file.paymentLink)}
+              >
+                Copy link
+              </button>
+            </p>
+            {file.quoteSentAt && file.quoteAed !== null ? (
+              <p className="wf-window-sub">
+                {aed(file.quoteAed)} sent {dayMonth(file.quoteSentAt)}
+              </p>
+            ) : null}
+            <div className="desk-field-row">
+              {field("paidAed", "Paid, AED", "money")}
+              {field("paidOn", "Paid on", "date")}
+            </div>
+          </section>
+
+          {file.documentsRequired.length > 0 ? (
+            <section className="wf-window-part">
+              <h3>Documents</h3>
+              <ul className="desk-docs">
+                {file.documentsRequired.map((doc) => (
+                  <li key={doc}>
+                    <label className="wf-board-flag">
+                      <input type="checkbox" checked={has(doc)} onChange={(e) => toggleDocument(doc, e.target.checked)} />
+                      {` ${doc}`}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {file.lane === "legal" ? (
+            <section className="wf-window-part wf-board-fields">
+              <h3>Conflict check and engagement</h3>
+              {field("otherParty", "Other party")}
+              <label className="wf-board-flag">
+                <input type="checkbox" checked={draft.conflictChecked} onChange={(e) => set("conflictChecked", e.target.checked)} />
+                {" Conflict check done"}
+              </label>
+              {file.conflictCheckedAt ? (
+                <p className="wf-window-sub">
+                  Checked {dayMonth(file.conflictCheckedAt)}
+                  {file.conflictCheckedBy ? ` by ${file.conflictCheckedBy}` : ""}
+                </p>
+              ) : null}
+              <div className="desk-field-row">
+                {field("engagementSignedOn", "Engagement signed", "date")}
+                {field("poaIssuedOn", "POA issued", "date")}
+              </div>
+            </section>
+          ) : null}
+
+          <section className="wf-window-part wf-board-fields">
+            <h3>Due and notes</h3>
+            {field("dueOn", "Due", "date")}
+            <textarea aria-label="Notes" rows={3} dir="auto" value={draft.notes} onChange={(e) => set("notes", e.target.value)} />
+            <button type="button" className="btn" disabled={busy} onClick={() => void save()}>
+              Save
+            </button>
+          </section>
+
+          {closed ? null : (
+            <section className="wf-window-part">
+              <DeskMoveMenu file={file} onMove={onMove} />
+            </section>
+          )}
+        </fieldset>
+
+        <section className="wf-window-part">
+          <h3>History</h3>
+          {history === null ? (
+            <p className="wf-board-empty">Loading the history…</p>
+          ) : history.length === 0 ? (
+            <p className="wf-board-empty">Nothing recorded yet.</p>
+          ) : (
+            <ol className="wf-board-history">
+              {history.map((m, i) => (
+                <li key={i}>{historyLine(m, file.lane)}</li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="wf-window-part">
+          <h3>{closed ? "Closed" : "Close"}</h3>
+          {closed ? (
+            isAdmin ? (
+              <button type="button" className="kit-pill" disabled={!canEdit} onClick={onReopen}>
+                Reopen
+              </button>
+            ) : (
+              <p className="wf-board-empty">Only an admin can reopen a file.</p>
+            )
+          ) : (
+            <div className="wf-board-move-row">
+              {lane.closes.map((c) => (
+                <button key={c.id} type="button" className="kit-pill" disabled={!canEdit} onClick={() => onClose(c.id)}>
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </CardWindow>
+  );
+}

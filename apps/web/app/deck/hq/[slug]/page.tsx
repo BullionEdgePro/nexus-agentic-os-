@@ -11,6 +11,8 @@ import "../hq.css";
 import "../../activity/activity.css";
 import "../../../kit/kit.css";
 import "../../workflow/workflow.css";
+// Nor does the Desk tab's (1 Dec 2026).
+import "../../desk/desk.css";
 
 /** One business's Business HQ dashboard (admins only). The tab lives in the URL hash. */
 export default function HqBusinessPage() {

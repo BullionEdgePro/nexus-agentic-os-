@@ -5,6 +5,10 @@ import type {
   BoardUnit,
   BusinessSlug,
   CardMove,
+  DeskBoard,
+  DeskFile,
+  DeskService,
+  LaneId,
   PocketShare,
   Portal,
   PropertyType,
@@ -2719,6 +2723,81 @@ export function unlinkBoardUnit(slug: BusinessSlug, dealId: string, unitId: stri
 
 export function getCardHistory(slug: BusinessSlug, kind: CardKind, id: string): Promise<{ moves: CardMove[] }> {
   return request(`/api/organizations/${slug}/workflow-board/${kind}/${id}/history`);
+}
+
+/**
+ * The client desk (1 Dec 2026): JurisPrime's client files on a lane's steps,
+ * and the services the AI quotes from. A move refused by the rules is a 422
+ * with the rule's own words; a 409 means someone moved the file first and says
+ * where it is now. "View as staff" is answered 403 on every write.
+ */
+export type DeskFileFields = Partial<{
+  serviceId: string | null;
+  assignedEmployeeId: string | null;
+  summary: string | null;
+  quoteAed: number | null;
+  paymentLink: string | null;
+  paidAed: number | null;
+  paidOn: string | null;
+  documentsIn: string[];
+  otherParty: string | null;
+  conflictChecked: boolean;
+  engagementSignedOn: string | null;
+  poaIssuedOn: string | null;
+  dueOn: string | null;
+  notes: string | null;
+}>;
+export type DeskServiceFields = Partial<Omit<DeskService, "id" | "lane">>;
+export type DeskMove = { kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string };
+
+export function getDesk(slug: BusinessSlug): Promise<DeskBoard> {
+  return request(`/api/organizations/${slug}/desk`);
+}
+
+export function listDeskServices(slug: BusinessSlug): Promise<DeskService[]> {
+  return request(`/api/organizations/${slug}/desk/services`);
+}
+
+export function createDeskService(slug: BusinessSlug, input: DeskServiceFields & { lane: LaneId; name: string }): Promise<DeskService> {
+  return request(`/api/organizations/${slug}/desk/services`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateDeskService(slug: BusinessSlug, id: string, input: DeskServiceFields): Promise<DeskService> {
+  return request(`/api/organizations/${slug}/desk/services/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function deskFilesForContact(slug: BusinessSlug, contactId: string): Promise<DeskFile[]> {
+  return request(`/api/organizations/${slug}/desk/contacts/${contactId}/files`);
+}
+
+/** A client already open on the lane gets that file back (`existing`), not a second one. */
+export function openDeskFile(
+  slug: BusinessSlug,
+  input: { contactId: string; lane: LaneId; serviceId?: string | null; summary?: string | null }
+): Promise<{ file: DeskFile; existing: boolean }> {
+  return request(`/api/organizations/${slug}/desk/files`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateDeskFile(slug: BusinessSlug, id: string, fields: DeskFileFields): Promise<DeskFile> {
+  return request(`/api/organizations/${slug}/desk/files/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
+}
+
+export function moveDeskFile(slug: BusinessSlug, id: string, move: { from: string; to: string }): Promise<DeskFile> {
+  return request(`/api/organizations/${slug}/desk/files/${id}/move`, { method: "POST", body: JSON.stringify(move) });
+}
+
+export function closeDeskFile(slug: BusinessSlug, id: string, reason: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/desk/files/${id}/close`, { method: "POST", body: JSON.stringify({ reason }) });
+}
+
+/** An admin's only. */
+export function reopenDeskFile(slug: BusinessSlug, id: string): Promise<DeskFile> {
+  return request(`/api/organizations/${slug}/desk/files/${id}/reopen`, { method: "POST" });
+}
+
+/** A plain list, oldest first. */
+export function deskFileHistory(slug: BusinessSlug, id: string): Promise<DeskMove[]> {
+  return request(`/api/organizations/${slug}/desk/files/${id}/history`);
 }
 
 /**

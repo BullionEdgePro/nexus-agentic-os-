@@ -1,0 +1,65 @@
+/* The client desk (1 Dec 2026). It wears the SFS board's cards, windows and
+   fields (workflow.css, loaded beside it); these are the desk's own pieces:
+   lane chips, the counts strip, the badges, greyed drop targets, and the
+   phone's one-step list. Colours are the house tokens. */
+
+.desk-panel { gap: 10px; }
+.desk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.desk-bar .wf-fresh { margin: 0; }
+.desk-lanes { margin: 0; }
+.desk-chip-count { margin-left: 4px; font-weight: 800; color: var(--slate); }
+.desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.desk-tools .kit-pills { margin: 0; }
+.desk-search {
+  flex: 1 1 260px; min-width: 0; max-width: 420px; font: inherit; padding: 7px 10px;
+  border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink);
+}
+
+.desk-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.desk-counts > div { display: flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); background: var(--pebble); }
+.desk-counts dt { font-size: 12.5px; font-weight: 600; color: var(--slate); }
+.desk-counts dd { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+
+/* The board: steps wrap on the screen, never a sideways scroll. A column's
+   wrapper is invisible to the grid, so it can only grey what it holds. */
+.desk-board { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.desk-col { display: contents; }
+.desk-col.desk-shut > .kit-col { opacity: .45; }
+.desk-board .kit-col { padding: 10px; gap: 8px; }
+
+.desk-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.desk-initials {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--r-pill);
+  background: var(--ink); color: var(--paper); font-size: 11px; font-weight: 700;
+}
+.desk-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
+.desk-badge { padding: 2px 8px; border-radius: var(--r-pill); font-size: 12px; font-weight: 700; white-space: normal; }
+.desk-plain { background: var(--paper); color: var(--ink); }
+.desk-amber { background: var(--warn-soft); color: var(--warn); }
+.desk-green { background: var(--good-soft); color: var(--good); }
+
+/* The phone (≤ 760px): one step at a time as a list, with a Move to… on each file. */
+.desk-phone { display: none; }
+.desk-step-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.desk-phone-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.desk-phone-list li { display: flex; flex-direction: column; gap: 6px; }
+.desk-move-select {
+  align-self: flex-start; font: inherit; font-size: 14px; padding: 6px 10px; border-radius: var(--r);
+  border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); max-width: 100%;
+}
+@media (max-width: 760px) {
+  .desk-board { display: none; }
+  .desk-phone { display: block; }
+  .desk-search { max-width: none; }
+}
+
+/* The file window. */
+.desk-fields { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.desk-fields:disabled { opacity: .75; }
+.desk-field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 12px; }
+.desk-detail-links { margin: 4px 0; }
+.desk-pay-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0; font-size: 14px; overflow-wrap: anywhere; }
+.desk-docs { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.desk-detail .kit-pill:disabled { opacity: .45; cursor: not-allowed; }
+
+.desk-closed ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
