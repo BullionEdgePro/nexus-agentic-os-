@@ -44,6 +44,17 @@ test("the migration is one bounded transaction, safe to run twice", () => {
   const inserts = [...CODE.matchAll(/insert into desk_services[\s\S]*?;/g)];
   assert.equal(inserts.length, 4);
   for (const i of inserts) assert.match(i[0], /on conflict do nothing;$/);
+  // And seeds a lane only while the business has no service on it, so a re-run
+  // never brings back a service an admin renamed (final review 5). Per lane, not
+  // per business: JurisPrime Legal's three lanes are three inserts in a row.
+  for (const i of inserts) {
+    const lane = i[0].match(/select o\.id, '(\w+)'/)[1];
+    assert.match(
+      i[0],
+      new RegExp(`and not exists \\(select 1 from desk_services d where d\\.organization_id = o\\.id and d\\.lane = '${lane}'\\)\\s+on conflict do nothing;$`),
+      lane
+    );
+  }
 });
 
 test("every table keeps a business's rows to that business", () => {
@@ -67,6 +78,10 @@ test("files are never deleted and the history is only added to", () => {
   assert.match(CODE, /revoke delete on desk_services from nexus_app;/);
   assert.match(CODE, /revoke delete on client_files from nexus_app;/);
   assert.match(CODE, /revoke update, delete on client_file_moves from nexus_app;/);
+  // TRUNCATE skips row-level security and "no DELETE"; REFERENCES and TRIGGER are
+  // not the app's to use either (final review 5).
+  assert.match(CODE, /revoke truncate, references, trigger on desk_services, client_files, client_file_moves from nexus_app;/);
+  assert.doesNotMatch(CODE, /grant [^;]*(truncate|references|trigger)[^;]* on (desk_services|client_files|client_file_moves)/);
 });
 
 test("one open file per client and lane; the payment link is https and short", () => {
@@ -185,6 +200,9 @@ test("files are never deleted and the history is only added to", db, async () =>
   assert.equal(ok, null);
   assert.equal((await failure(ORG, `update client_file_moves set to_step = 'V2'`))?.code, "42501");
   assert.equal((await failure(ORG, `delete from client_file_moves`))?.code, "42501");
+  for (const table of ["desk_services", "client_files", "client_file_moves"]) {
+    assert.equal((await failure(ORG, `truncate ${table}`))?.code, "42501", `truncate ${table}`);
+  }
 });
 
 test("a second open file for the same client and lane is refused; another lane or a closed one is fine", db, async () => {

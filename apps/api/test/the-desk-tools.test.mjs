@@ -267,6 +267,23 @@ test("my_file_status: no customer, no files, and a failed read never break the r
   });
 });
 
+test("look_up_service never gives a figure for a legal service, whatever its row says (final review 4)", async () => {
+  // A legal row with a fee should never exist (serviceProblem refuses it); if one
+  // did, the tool still gives no figure.
+  services = [svc({ id: "s-legal", lane: "legal", name: "Legal opinion", feeKind: "fixed", feeFromAed: 900 })];
+  const legal = await tool("look_up_service").handler({ query: "legal opinion" }, ctx());
+  assert.equal(legal.services[0].name, "Legal opinion");
+  assert.equal(legal.services[0].fee, null);
+  assert.equal(legal.services[0].feeNote, "A lawyer sets this fee after reviewing the matter. Never give a figure.");
+  assert.doesNotMatch(JSON.stringify(legal), /900/);
+});
+
+test("look_up_service asks for the service in English, the list's own language (final review 4)", () => {
+  const query = tool("look_up_service").inputSchema.properties.query.description;
+  assert.match(query, /in English/);
+  assert.doesNotMatch(query, /in their words/);
+});
+
 test("a legal file's status carries no fee: the data layer's rule, pinned", () => {
   const DB = read("packages", "db", "src", "client-desk.ts");
   assert.match(DB, /quote: lane !== "legal" && /);

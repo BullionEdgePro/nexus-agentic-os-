@@ -65,7 +65,7 @@ function laneOf(value: unknown): LaneId | null {
 }
 
 function feeNote(service: DeskService): string | null {
-  if (service.feeKind === "lawyer_sets") return LAWYER_SETS;
+  if (service.lane === "legal" || service.feeKind === "lawyer_sets") return LAWYER_SETS;
   if (service.feeKind === "staff_confirms") return STAFF_CONFIRMS;
   return null;
 }
@@ -78,7 +78,10 @@ export const lookUpServiceTool: ToolDefinition = {
   inputSchema: {
     type: "object",
     properties: {
-      query: { type: "string", description: "The service the customer is asking about, in their words." },
+      query: {
+        type: "string",
+        description: "The service the customer is asking about, in English (the services list is in English), even when they wrote in another language.",
+      },
       lane: {
         type: "string",
         enum: LANE_IDS,
@@ -108,7 +111,8 @@ export const lookUpServiceTool: ToolDefinition = {
         .map(({ service }) => ({
           name: service.name,
           lane: service.lane,
-          fee: formatFee(service),
+          // Defence in depth: a legal fee is never a figure, whatever the row says.
+          fee: service.lane === "legal" ? null : formatFee(service),
           feeNote: feeNote(service),
           documents: service.documents,
           turnaroundDays: service.turnaroundDays,

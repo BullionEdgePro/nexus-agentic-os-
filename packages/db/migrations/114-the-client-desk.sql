@@ -169,10 +169,20 @@ create policy client_file_moves_tenant_isolation on client_file_moves
 grant select, insert on client_file_moves to nexus_app;
 revoke update, delete on client_file_moves from nexus_app;
 
+-- TRUNCATE skips row-level security and the "no DELETE" above, and REFERENCES
+-- and TRIGGER are not the app's to use: revoked by name, as the default
+-- privileges grant them (final review, 1 Dec 2026).
+revoke truncate, references, trigger on desk_services, client_files, client_file_moves from nexus_app;
+
 -- ------------------------------------------------------------
 -- The starting price list. Staff fill in fees and documents later; until then
 -- every legal service is "lawyer sets" and every other one "staff confirms".
 -- sort is the position in each list.
+--
+-- A lane is seeded only while the business has no service on it, so running
+-- this again never brings back a service an admin has since renamed (final
+-- review, 1 Dec 2026). Per lane, not per business: JurisPrime Legal's three
+-- lanes are three inserts in a row, and the first would stop the other two.
 -- ------------------------------------------------------------
 insert into desk_services (organization_id, lane, name, fee_kind, documents, sort)
 select o.id, 'legal', v.name, 'lawyer_sets', '{}', v.sort
@@ -185,6 +195,7 @@ from organizations o,
          ('Power of attorney (notarised)', 5)
      ) as v(name, sort)
 where o.slug = 'juris-prime-legal' and o.is_active
+  and not exists (select 1 from desk_services d where d.organization_id = o.id and d.lane = 'legal')
 on conflict do nothing;
 
 insert into desk_services (organization_id, lane, name, fee_kind, documents, sort)
@@ -198,6 +209,7 @@ from organizations o,
          ('PRO services', 5)
      ) as v(name, sort)
 where o.slug = 'juris-prime-legal' and o.is_active
+  and not exists (select 1 from desk_services d where d.organization_id = o.id and d.lane = 'setup')
 on conflict do nothing;
 
 insert into desk_services (organization_id, lane, name, fee_kind, documents, sort)
@@ -212,6 +224,7 @@ from organizations o,
          ('Visa cancellation', 6)
      ) as v(name, sort)
 where o.slug = 'juris-prime-legal' and o.is_active
+  and not exists (select 1 from desk_services d where d.organization_id = o.id and d.lane = 'visa')
 on conflict do nothing;
 
 insert into desk_services (organization_id, lane, name, fee_kind, documents, sort)
@@ -226,6 +239,7 @@ from organizations o,
          ('Legal translation', 6)
      ) as v(name, sort)
 where o.slug = 'juris-prime' and o.is_active
+  and not exists (select 1 from desk_services d where d.organization_id = o.id and d.lane = 'attestation')
 on conflict do nothing;
 
 -- ------------------------------------------------------------
