@@ -1,0 +1,85 @@
+export type LaneId = "legal" | "setup" | "visa" | "attestation";
+export type FeeKind = "fixed" | "range" | "lawyer_sets" | "staff_confirms";
+
+export type DeskStep = { id: string; name: string; plain: string };
+
+export type DeskLane = {
+  id: LaneId;
+  name: string;
+  steps: DeskStep[];
+  closes: { id: string; name: string }[];
+  quoteStep: string | null;
+  paidStep: string | null;
+};
+
+export type Desk = { slug: string; lanes: DeskLane[] };
+
+export type DeskService = {
+  id: string;
+  lane: LaneId;
+  name: string;
+  feeKind: FeeKind;
+  feeFromAed: number | null;
+  feeToAed: number | null;
+  documents: string[];
+  turnaroundDays: number | null;
+  nextServiceId: string | null;
+  active: boolean;
+  sort: number;
+};
+
+export type DeskFile = {
+  id: string;
+  contact: { id: string; name: string | null };
+  lane: LaneId;
+  step: string;
+  inStepSince: string;
+  service: { id: string; name: string } | null;
+  assignee: { id: string; name: string } | null;
+  summary: string | null;
+  quoteAed: number | null;
+  quoteSentAt: string | null;
+  paymentLink: string | null;
+  paidAed: number | null;
+  paidOn: string | null;
+  documentsIn: string[];
+  documentsRequired: string[];
+  otherParty: string | null;
+  conflictCheckedAt: string | null;
+  conflictCheckedBy: string | null;
+  engagementSignedOn: string | null;
+  poaIssuedOn: string | null;
+  dueOn: string | null;
+  notes: string | null;
+  openedBy: "ai" | "staff" | "admin";
+  closedAt: string | null;
+  closedReason: string | null;
+  updatedAt: string;
+  /** The client's next upcoming booking in this business. */
+  nextBookingAt: string | null;
+};
+
+export type DeskBoard = {
+  lanes: LaneId[];
+  files: DeskFile[];
+  counts: { unpaidQuotes: number; stuck: number; dueThisWeek: number };
+};
+
+/** What the AI may tell a client about their file. For a legal file `quote` is always null. */
+export type ClientFileStatus = {
+  business: string;
+  lane: LaneId;
+  laneName: string;
+  step: string;
+  stepPlain: string;
+  serviceName: string | null;
+  missingDocuments: string[];
+  quote: { amountAed: number; link: string | null } | null;
+  paid: boolean;
+  note: string | null;
+};
+
+export type FileFacts = Pick<
+  DeskFile,
+  "lane" | "step" | "quoteAed" | "paidAed" | "paidOn" | "otherParty" | "conflictCheckedAt" | "engagementSignedOn" | "closedAt"
+>;
