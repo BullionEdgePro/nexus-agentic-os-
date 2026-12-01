@@ -109,6 +109,12 @@ const TAB_API = {
   // business with a workflow, staff only their own, which requireTenantScope
   // enforces. Staff-only in the rail, where admins reach it from Business HQ.
   "/deck/workflow": "/api/organizations/",
+  // The client desk (1 Dec 2026): a JurisPrime business's own client files,
+  // addressed per organization like the workflow audit (/api/organizations/
+  // :slug/desk), so requireTenantScope keeps staff to their own business.
+  // Staff-only in the rail and only for a business with a desk; admins reach it
+  // from Business HQ.
+  "/deck/desk": "/api/organizations/",
   // The marketplace. Operator-only, and the odd one out among the three
   // "material" tabs: Knowledge and How we answer are the business's own
   // material and its own staff are trusted with them, but installing a pack

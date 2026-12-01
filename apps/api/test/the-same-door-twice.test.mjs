@@ -108,6 +108,9 @@ const TAB_API = {
   "/deck/procedures": "/api/organizations",
   "/deck/forecast": "/api/organizations",
   "/deck/workflow": "/api/organizations",
+  // The client desk: /api/organizations/:slug/desk, staff-only and only for a
+  // business with a desk, like the workflow audit above (1 Dec 2026).
+  "/deck/desk": "/api/organizations",
   "/deck/catalogue": "/api/catalog",
   "/deck/channels": "/api/channels",
   // Phone notifications: each person's own phones, for staff and admins alike,
