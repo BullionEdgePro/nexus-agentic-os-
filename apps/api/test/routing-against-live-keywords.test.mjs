@@ -28,6 +28,9 @@ const MIGRATIONS = [
   join(here, "..", "..", "..", "packages", "db", "migrations", "008-tenant-profiles.sql"),
   join(here, "..", "..", "..", "packages", "db", "migrations", "014-abr-replaces-atif-ali.sql"),
 ];
+// Migration 114 only APPENDS visa words to juris-prime-legal, in 023's
+// array(select distinct unnest(routing_keywords || array[...])) style.
+const APPENDS = [join(here, "..", "..", "..", "packages", "db", "migrations", "114-the-client-desk.sql")];
 
 /**
  * Parse a Postgres text[] literal — `{a,b,"two words",عربي}`.
@@ -71,6 +74,14 @@ function readSeededBusinesses() {
     }
   }
 
+  for (const file of APPENDS) {
+    const appendPattern = /routing_keywords\s*=\s*array\(\s*select distinct unnest\(routing_keywords \|\| array\[([\s\S]*?)\]\)\s*\)\s*where\s+slug\s*=\s*'([a-z-]+)'/g;
+    for (const match of readFileSync(file, "utf8").matchAll(appendPattern)) {
+      const added = [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1].replace(/\s+/g, " "));
+      bySlug.set(match[2], [...new Set([...(bySlug.get(match[2]) ?? []), ...added])]);
+    }
+  }
+
   // Atif Ali Production was removed by 014. Its 008 keywords are still in the
   // file as applied history, but the tenant is deactivated and must not appear
   // in routing — including here.
@@ -85,6 +96,14 @@ function readSeededBusinesses() {
 }
 
 const BUSINESSES = readSeededBusinesses();
+
+test("114's visa words reach the law firm that runs the visa lane", () => {
+  const legal = BUSINESSES.find((b) => b.slug === "juris-prime-legal");
+  for (const word of ["visa", "emirates id", "تأشيرة", "فيزا"]) assert.ok(legal.routingKeywords.includes(word), word);
+  const outcome = classifyBusiness("I need an employment visa and my emirates id", BUSINESSES);
+  assert.equal(outcome.kind, "routed");
+  assert.equal(outcome.business.slug, "juris-prime-legal");
+});
 
 test("the migration seeds every business with routing vocabulary", () => {
   // A tenant with no keywords can never win classification. It would sit in the
