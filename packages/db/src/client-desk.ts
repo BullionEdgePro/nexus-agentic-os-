@@ -1,0 +1,627 @@
+import {
+  deskCloseProblem,
+  deskFor,
+  deskMoveProblem,
+  isStuck,
+  LANES,
+  missingDocuments,
+  quoteStatus,
+  serviceProblem,
+  type ClientFileStatus,
+  type Desk,
+  type DeskBoard,
+  type DeskFile,
+  type DeskService,
+  type LaneId,
+} from "@nexus/shared";
+import { getPool, withTenant } from "./client.js";
+import { contactServedBy } from "./contacts.js";
+import type { Actor, CloseResult, MoveResult, Refused } from "./workflow-board.js";
+
+/**
+ * The client desk's records (1 Dec 2026): JurisPrime staff, and the AI, keep a
+ * file per client and lane (legal, setup, visa, attestation) and move it
+ * through the lane's steps, as the SFS board moves deals.
+ *
+ * WHO SEES WHAT. Everyone on a business's staff sees its whole desk (a small
+ * team that covers for each other). `other_party` and `notes` stay on the
+ * console: what the AI may tell a client (`fileStatusForContact`) never reads
+ * them, and never a fee on a legal file.
+ *
+ * ONE OPEN FILE PER CLIENT AND LANE. The database's partial unique index
+ * client_files_one_open decides, so two people (or a person and the AI) opening
+ * the same file at once make one, and the second is handed the first.
+ *
+ * A MOVE LANDS ONCE. It names the step it sets out from; if the file has moved
+ * since, the caller is told where it is now and nothing is written.
+ *
+ * NOTHING IS DELETED and the history is only added to. Rules are checked before
+ * a write, never left to a check constraint to refuse inside the transaction.
+ *
+ * Spec: docs/superpowers/specs/2026-12-01-jurisprime-client-desk-design.md §5
+ */
+
+/** Who opens a file: a person, or the AI. Only people do anything else. */
+export type DeskBy = Actor | { ai: true };
+export type ServiceFields = Partial<Omit<DeskService, "id">>;
+export type FileFields = Partial<{
+  serviceId: string | null;
+  assignedEmployeeId: string | null;
+  summary: string | null;
+  quoteAed: number | null;
+  paymentLink: string | null;
+  paidAed: number | null;
+  paidOn: string | null;
+  documentsIn: string[];
+  otherParty: string | null;
+  conflictChecked: boolean;
+  engagementSignedOn: string | null;
+  poaIssuedOn: string | null;
+  dueOn: string | null;
+  notes: string | null;
+}>;
+
+const SERVICE_COLUMNS: Record<Exclude<keyof ServiceFields, "lane" | "name">, string> = {
+  feeKind: "fee_kind",
+  feeFromAed: "fee_from_aed",
+  feeToAed: "fee_to_aed",
+  documents: "documents",
+  turnaroundDays: "turnaround_days",
+  nextServiceId: "next_service_id",
+  active: "active",
+  sort: "sort",
+};
+
+// conflictChecked is not a column: it stamps (or clears) who checked and when.
+const FILE_COLUMNS: Record<Exclude<keyof FileFields, "conflictChecked">, string> = {
+  serviceId: "service_id",
+  assignedEmployeeId: "assigned_employee_id",
+  summary: "summary",
+  quoteAed: "quote_aed",
+  paymentLink: "payment_link",
+  paidAed: "paid_aed",
+  paidOn: "paid_on",
+  documentsIn: "documents_in",
+  otherParty: "other_party",
+  engagementSignedOn: "engagement_signed_on",
+  poaIssuedOn: "poa_issued_on",
+  dueOn: "due_on",
+  notes: "notes",
+};
+
+const NOT_ON_DESK = "That lane is not on this business's desk.";
+const NOT_SERVED = "That client is not one this business serves.";
+const NOT_THIS_LANE = "That service is not on this file's lane.";
+const NOT_STAFF = "That person is not on this business's staff.";
+const NEEDS_NAME = "A service needs a name.";
+const SAME_NAME = "A service with that name is already on this lane.";
+const NO_NEXT = "That next service is not on this business's list.";
+const ALREADY_OPEN = "This client already has an open file on this lane.";
+const COLLEAGUE_SHARES_FEE = "A colleague will share the fee and payment details.";
+/** Lanes in the desk's own order, for the services list. */
+const LANE_ORDER = Object.keys(LANES);
+
+const SERVICE_SELECT = `
+  select id, lane, name, fee_kind, fee_from_aed::text as fee_from_aed, fee_to_aed::text as fee_to_aed,
+         documents, turnaround_days, next_service_id, active, sort
+    from desk_services
+   where organization_id = $1`;
+
+// $1 is the business.
+const FILE_SELECT = `
+  select f.id, f.contact_id, coalesce(ct.display_name, ct.external_id, ct.wa_id) as contact_name,
+         f.lane, f.step, f.in_step_since, f.service_id, s.name as service_name,
+         coalesce(s.documents, '{}') as documents_required,
+         ag.id as assignee_id, ag.full_name as assignee_name,
+         f.summary, f.quote_aed::text as quote_aed, f.quote_sent_at, f.payment_link,
+         f.paid_aed::text as paid_aed, f.paid_on::text as paid_on, f.documents_in, f.other_party,
+         f.conflict_checked_at, coalesce(ce.full_name, ca.full_name) as conflict_checked_by,
+         f.engagement_signed_on::text as engagement_signed_on, f.poa_issued_on::text as poa_issued_on,
+         f.due_on::text as due_on, f.notes, f.opened_by, f.closed_at, f.closed_reason, f.updated_at,
+         (select min(b.starts_at) from bookings b
+           where b.organization_id = $1 and b.contact_id = f.contact_id
+             and b.status <> 'cancelled' and b.starts_at >= now()) as next_booking_at
+    from client_files f
+    -- The client may be owned by the shared number's owner, not this business.
+    left join contacts ct on ct.id = f.contact_id
+    left join desk_services s on s.id = f.service_id and s.organization_id = $1
+    left join employees ag on ag.id = f.assigned_employee_id and ag.organization_id = $1
+    left join employees ce on ce.id = f.conflict_checked_by_employee_id
+    left join admins ca on ca.id = f.conflict_checked_by_admin_id
+   where f.organization_id = $1`;
+
+type Row = Record<string, unknown>;
+
+const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
+const iso = (v: unknown) => new Date(v as string | Date).toISOString();
+const isoOrNull = (v: unknown) => (v ? iso(v) : null);
+const clean = (v: string | null | undefined) => v?.trim() || null;
+/** The fields actually given: an explicit `undefined` changes nothing. */
+const given = <T extends object>(fields: T): Partial<T> =>
+  Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+function toService(row: Row): DeskService {
+  return {
+    id: String(row.id),
+    lane: row.lane as LaneId,
+    name: String(row.name),
+    feeKind: row.fee_kind as DeskService["feeKind"],
+    feeFromAed: num(row.fee_from_aed),
+    feeToAed: num(row.fee_to_aed),
+    documents: (row.documents as string[] | null) ?? [],
+    turnaroundDays: num(row.turnaround_days),
+    nextServiceId: str(row.next_service_id),
+    active: Boolean(row.active),
+    sort: Number(row.sort ?? 0),
+  };
+}
+
+function toFile(row: Row): DeskFile {
+  return {
+    id: String(row.id),
+    contact: { id: String(row.contact_id), name: str(row.contact_name) },
+    lane: row.lane as LaneId,
+    step: String(row.step),
+    inStepSince: iso(row.in_step_since),
+    service: row.service_id && row.service_name != null ? { id: String(row.service_id), name: String(row.service_name) } : null,
+    assignee: row.assignee_id ? { id: String(row.assignee_id), name: String(row.assignee_name) } : null,
+    summary: str(row.summary),
+    quoteAed: num(row.quote_aed),
+    quoteSentAt: isoOrNull(row.quote_sent_at),
+    paymentLink: str(row.payment_link),
+    paidAed: num(row.paid_aed),
+    paidOn: str(row.paid_on),
+    documentsIn: (row.documents_in as string[] | null) ?? [],
+    documentsRequired: (row.documents_required as string[] | null) ?? [],
+    otherParty: str(row.other_party),
+    conflictCheckedAt: isoOrNull(row.conflict_checked_at),
+    conflictCheckedBy: str(row.conflict_checked_by),
+    engagementSignedOn: str(row.engagement_signed_on),
+    poaIssuedOn: str(row.poa_issued_on),
+    dueOn: str(row.due_on),
+    notes: str(row.notes),
+    openedBy: row.opened_by as DeskFile["openedBy"],
+    closedAt: isoOrNull(row.closed_at),
+    closedReason: str(row.closed_reason),
+    updatedAt: iso(row.updated_at),
+    nextBookingAt: isoOrNull(row.next_booking_at),
+  };
+}
+
+const byIds = (by: DeskBy): [string | null, string | null] =>
+  "ai" in by ? [null, null] : "employeeId" in by ? [by.employeeId, null] : [null, by.adminId];
+
+/** One file of this business, closed or not; `lock` takes the row for a write. */
+async function readFile(organizationId: string, id: string, lock = false): Promise<DeskFile | null> {
+  const { rows } = await getPool().query(`${FILE_SELECT} and f.id = $2${lock ? " for update of f" : ""}`, [organizationId, id]);
+  return rows[0] ? toFile(rows[0]) : null;
+}
+
+async function readService(organizationId: string, id: string, lock = false): Promise<DeskService | null> {
+  const { rows } = await getPool().query(`${SERVICE_SELECT} and id = $2${lock ? " for update" : ""}`, [organizationId, id]);
+  return rows[0] ? toService(rows[0]) : null;
+}
+
+/** The desk this business runs, read from its slug; null when it has none. */
+async function deskOf(organizationId: string): Promise<Desk | null> {
+  const { rows } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+  return rows[0] ? deskFor(rows[0].slug) : null;
+}
+
+/** Guards a lane that came from a caller before any rule reads LANES[lane]. */
+async function laneOnDesk(organizationId: string, lane: string): Promise<boolean> {
+  return (await deskOf(organizationId))?.lanes.some((l) => l.id === lane) ?? false;
+}
+
+async function serviceOnLane(organizationId: string, serviceId: string, lane: LaneId): Promise<boolean> {
+  const service = await readService(organizationId, serviceId);
+  return service !== null && service.lane === lane;
+}
+
+async function isStaff(organizationId: string, employeeId: string): Promise<boolean> {
+  const { rowCount } = await getPool().query(`select 1 from employees where id = $1 and organization_id = $2`, [employeeId, organizationId]);
+  return (rowCount ?? 0) > 0;
+}
+
+/** A customer this business serves — owned, or reached on a shared number. */
+async function servedContact(organizationId: string, contactId: string): Promise<boolean> {
+  const { rowCount } = await getPool().query(`select 1 from contacts ct where ct.id = $1 and ${contactServedBy("$2")}`, [
+    contactId,
+    organizationId,
+  ]);
+  return (rowCount ?? 0) > 0;
+}
+
+async function logMove(
+  organizationId: string,
+  by: DeskBy,
+  fileId: string,
+  kind: "open" | "move" | "close" | "reopen",
+  from: string | null,
+  to: string | null,
+  closedReason: string | null = null
+): Promise<void> {
+  const [employeeId, adminId] = byIds(by);
+  await getPool().query(
+    `insert into client_file_moves (organization_id, file_id, kind, from_step, to_step, closed_reason, by_employee_id, by_admin_id, by_ai)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [organizationId, fileId, kind, from, to, closedReason, employeeId, adminId, "ai" in by]
+  );
+}
+
+/** `col = $n` pairs for the fields given, starting at parameter `first`. */
+function setClause(fields: object, columns: Record<string, string>, first: number): { sql: string[]; args: unknown[] } {
+  const sql: string[] = [];
+  const args: unknown[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    const column = columns[key];
+    if (!column || value === undefined) continue;
+    args.push(value);
+    sql.push(`${column} = $${first + args.length - 1}`);
+  }
+  return { sql, args };
+}
+
+/** The business's services, in lane order, then by position, then by name. */
+export async function listServices(organizationId: string, opts: { activeOnly?: boolean } = {}): Promise<DeskService[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(
+      `${SERVICE_SELECT} and (not $2::boolean or active) order by array_position($3::text[], lane), sort, name`,
+      [organizationId, opts.activeOnly ?? false, LANE_ORDER]
+    );
+    return rows.map(toService);
+  });
+}
+
+/** A new service on one of this desk's lanes. A legal service's fee is always set by a lawyer. */
+export async function createService(
+  organizationId: string,
+  actor: Actor,
+  fields: ServiceFields & { lane: LaneId; name: string }
+): Promise<DeskService | Refused> {
+  return withTenant(organizationId, async () => {
+    const name = clean(fields.name);
+    if (!name) return { refused: NEEDS_NAME };
+    if (!(await laneOnDesk(organizationId, fields.lane))) return { refused: NOT_ON_DESK };
+    const feeKind = fields.feeKind ?? (fields.lane === "legal" ? "lawyer_sets" : "staff_confirms");
+    const problem = serviceProblem({ lane: fields.lane, feeKind, feeFromAed: fields.feeFromAed ?? null, feeToAed: fields.feeToAed ?? null });
+    if (problem) return { refused: problem };
+    if (fields.nextServiceId && !(await readService(organizationId, fields.nextServiceId))) return { refused: NO_NEXT };
+    const { lane, name: _name, ...rest } = fields;
+    const [employeeId, adminId] = byIds(actor);
+    const { sql, args } = setClause({ ...rest, feeKind }, SERVICE_COLUMNS, 6);
+    const columns = sql.map((s) => s.split(" = ")[0]);
+    const { rows } = await getPool().query<{ id: string }>(
+      `insert into desk_services (organization_id, lane, name, updated_by_employee_id, updated_by_admin_id${columns.map((c) => `, ${c}`).join("")})
+       values ($1, $2, $3, $4, $5${columns.map((_, i) => `, $${6 + i}`).join("")})
+       on conflict (organization_id, lane, lower(name)) do nothing
+       returning id`,
+      [organizationId, lane, name, employeeId, adminId, ...args]
+    );
+    if (!rows[0]) return { refused: SAME_NAME };
+    return (await readService(organizationId, rows[0].id))!;
+  });
+}
+
+/** Saves the fields given; the fee rules run on the service as it would be. A lane never changes. */
+export async function updateService(
+  organizationId: string,
+  actor: Actor,
+  id: string,
+  fields: ServiceFields
+): Promise<DeskService | Refused | null> {
+  return withTenant(organizationId, async () => {
+    const current = await readService(organizationId, id, true);
+    if (!current) return null;
+    const changes = given(fields);
+    if (changes.lane !== undefined && changes.lane !== current.lane) return { refused: "A service's lane cannot change." };
+    const name = changes.name === undefined ? undefined : clean(changes.name);
+    if (name === null) return { refused: NEEDS_NAME };
+    const problem = serviceProblem({ ...current, ...changes, lane: current.lane });
+    if (problem) return { refused: problem };
+    if (changes.nextServiceId && !(await readService(organizationId, changes.nextServiceId))) return { refused: NO_NEXT };
+    if (name !== undefined) {
+      const { rowCount } = await getPool().query(
+        `select 1 from desk_services where organization_id = $1 and lane = $2 and lower(name) = lower($3) and id <> $4`,
+        [organizationId, current.lane, name, id]
+      );
+      if (rowCount) return { refused: SAME_NAME };
+    }
+    const { lane: _lane, name: _name, ...rest } = changes;
+    const { sql, args } = setClause(rest, SERVICE_COLUMNS, 6);
+    const [employeeId, adminId] = byIds(actor);
+    await getPool().query(
+      `update desk_services
+          set ${[...sql, "name = coalesce($5::text, name)", "updated_by_employee_id = $3", "updated_by_admin_id = $4", "updated_at = now()"].join(", ")}
+        where organization_id = $1 and id = $2`,
+      [organizationId, id, employeeId, adminId, name ?? null, ...args]
+    );
+    return (await readService(organizationId, id))!;
+  });
+}
+
+/** The desk: open files, and those closed in the last 30 days, with the strip's counts. */
+export async function getDesk(input: { organizationId: string; slug: string; timezone: string }): Promise<DeskBoard> {
+  const { organizationId, slug, timezone } = input;
+  return withTenant(organizationId, async () => {
+    const db = getPool();
+    const { rows } = await db.query(
+      `${FILE_SELECT} and (f.closed_at is null or f.closed_at >= now() - interval '30 days') order by f.in_step_since`,
+      [organizationId]
+    );
+    const files = rows.map(toFile);
+    const { rows: days } = await db.query<{ today: string; week_end: string }>(
+      `select (now() at time zone $1)::date::text as today, ((now() at time zone $1)::date + 7)::text as week_end`,
+      [timezone]
+    );
+    const { today, week_end: weekEnd } = days[0];
+    const now = new Date();
+    const open = files.filter((f) => f.closedAt === null);
+    return {
+      lanes: deskFor(slug)?.lanes.map((l) => l.id) ?? [],
+      files,
+      counts: {
+        unpaidQuotes: open.filter((f) => ["sent", "expired"].includes(quoteStatus(f, now))).length,
+        stuck: open.filter((f) => isStuck(f, now)).length,
+        dueThisWeek: open.filter((f) => f.dueOn !== null && f.dueOn >= today && f.dueOn <= weekEnd).length,
+      },
+    };
+  });
+}
+
+/** Every file this business keeps for one client, open ones first. */
+export async function filesForContact(organizationId: string, contactId: string): Promise<DeskFile[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(
+      `${FILE_SELECT} and f.contact_id = $2 order by (f.closed_at is not null), f.created_at desc`,
+      [organizationId, contactId]
+    );
+    return rows.map(toFile);
+  });
+}
+
+/**
+ * Opens a client's file on a lane of this desk, at the lane's first step, for a
+ * client this business serves. An open file on that lane already is handed back
+ * (`existing: true`) with nothing written: client_files_one_open decides, so two
+ * at once make one.
+ */
+export async function openFile(
+  organizationId: string,
+  by: DeskBy,
+  input: { contactId: string; lane: LaneId; serviceId?: string | null; summary?: string | null; otherParty?: string | null }
+): Promise<{ file: DeskFile; existing: boolean } | Refused> {
+  return withTenant(organizationId, async () => {
+    const lane = (await deskOf(organizationId))?.lanes.find((l) => l.id === input.lane);
+    if (!lane) return { refused: NOT_ON_DESK };
+    if (!(await servedContact(organizationId, input.contactId))) return { refused: NOT_SERVED };
+    if (input.serviceId && !(await serviceOnLane(organizationId, input.serviceId, lane.id))) return { refused: NOT_THIS_LANE };
+    const first = lane.steps[0].id;
+    const [employeeId, adminId] = byIds(by);
+    const openedBy = "ai" in by ? "ai" : "employeeId" in by ? "staff" : "admin";
+    // Twice at most: an open file found by the insert may close before it is read.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { rows } = await getPool().query<{ id: string }>(
+        `insert into client_files (organization_id, contact_id, lane, step, opened_by, service_id, summary, other_party,
+                                   created_by_employee_id, created_by_admin_id, updated_by_employee_id, updated_by_admin_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $10)
+         on conflict (organization_id, contact_id, lane) where closed_at is null do nothing
+         returning id`,
+        [organizationId, input.contactId, lane.id, first, openedBy, input.serviceId ?? null, clean(input.summary), clean(input.otherParty), employeeId, adminId]
+      );
+      if (rows[0]) {
+        await logMove(organizationId, by, rows[0].id, "open", null, first);
+        return { file: (await readFile(organizationId, rows[0].id))!, existing: false };
+      }
+      const open = await getPool().query(`${FILE_SELECT} and f.contact_id = $2 and f.lane = $3 and f.closed_at is null`, [
+        organizationId,
+        input.contactId,
+        lane.id,
+      ]);
+      if (open.rows[0]) return { file: toFile(open.rows[0]), existing: true };
+    }
+    return { refused: "This client's file changed at the same moment; try again." };
+  });
+}
+
+/**
+ * Saves the fields given on an open file. A first quote amount stamps when it
+ * was sent (taking the quote off clears it); `conflictChecked` stamps who
+ * checked and when, or clears all three.
+ */
+export async function updateFile(
+  organizationId: string,
+  actor: Actor,
+  id: string,
+  fields: FileFields
+): Promise<DeskFile | Refused | { closed: true } | null> {
+  return withTenant(organizationId, async () => {
+    const current = await readFile(organizationId, id, true);
+    if (!current) return null;
+    if (current.closedAt) return { closed: true };
+    if (fields.assignedEmployeeId && !(await isStaff(organizationId, fields.assignedEmployeeId))) return { refused: NOT_STAFF };
+    if (fields.serviceId && !(await serviceOnLane(organizationId, fields.serviceId, current.lane))) return { refused: NOT_THIS_LANE };
+    const { conflictChecked, ...rest } = fields;
+    const { sql, args } = setClause(rest, FILE_COLUMNS, 5);
+    const stamps: string[] = [];
+    if (fields.quoteAed === null) stamps.push("quote_sent_at = null");
+    else if (fields.quoteAed !== undefined && current.quoteAed === null) stamps.push("quote_sent_at = now()");
+    if (conflictChecked === true) {
+      stamps.push("conflict_checked_at = now()", "conflict_checked_by_employee_id = $3", "conflict_checked_by_admin_id = $4");
+    } else if (conflictChecked === false) {
+      stamps.push("conflict_checked_at = null", "conflict_checked_by_employee_id = null", "conflict_checked_by_admin_id = null");
+    }
+    const [employeeId, adminId] = byIds(actor);
+    await getPool().query(
+      `update client_files
+          set ${[...sql, ...stamps, "updated_by_employee_id = $3", "updated_by_admin_id = $4", "updated_at = now()"].join(", ")}
+        where organization_id = $1 and id = $2`,
+      [organizationId, id, employeeId, adminId, ...args]
+    );
+    return (await readFile(organizationId, id))!;
+  });
+}
+
+/** Moves an open file from the step it is on; a file that has moved since is not moved again. */
+export async function moveFile(
+  organizationId: string,
+  actor: Actor,
+  id: string,
+  move: { from: string; to: string }
+): Promise<MoveResult<DeskFile>> {
+  return withTenant(organizationId, async () => {
+    const current = await readFile(organizationId, id, true);
+    if (!current) return null;
+    if (current.closedAt) return { closed: true };
+    if (current.step !== move.from) return { moved: current.step };
+    const problem = deskMoveProblem(current, move.to);
+    if (problem) return { refused: problem };
+    const [employeeId, adminId] = byIds(actor);
+    const { rowCount } = await getPool().query(
+      `update client_files
+          set step = $4, in_step_since = now(), updated_at = now(), updated_by_employee_id = $5, updated_by_admin_id = $6
+        where organization_id = $1 and id = $2 and step = $3 and closed_at is null`,
+      [organizationId, id, move.from, move.to, employeeId, adminId]
+    );
+    if (!rowCount) {
+      const now = await readFile(organizationId, id);
+      if (!now) return null;
+      return now.closedAt ? { closed: true } : { moved: now.step };
+    }
+    await logMove(organizationId, actor, id, "move", move.from, move.to);
+    return { ok: (await readFile(organizationId, id))! };
+  });
+}
+
+/** Closes an open file with one of its lane's reasons. */
+export async function closeFile(organizationId: string, actor: Actor, id: string, close: { reason: string }): Promise<CloseResult> {
+  return withTenant(organizationId, async () => {
+    const current = await readFile(organizationId, id, true);
+    if (!current) return null;
+    if (current.closedAt) return { closed: true };
+    const problem = deskCloseProblem(current.lane, close.reason);
+    if (problem) return { refused: problem };
+    const [employeeId, adminId] = byIds(actor);
+    await getPool().query(
+      `update client_files
+          set closed_at = now(), closed_reason = $3, updated_at = now(), updated_by_employee_id = $4, updated_by_admin_id = $5
+        where organization_id = $1 and id = $2 and closed_at is null`,
+      [organizationId, id, close.reason, employeeId, adminId]
+    );
+    await logMove(organizationId, actor, id, "close", current.step, null, close.reason);
+    return { ok: true };
+  });
+}
+
+/** An admin reopens a closed file on the step it closed on, unless the client has another open file on the lane. */
+export async function reopenFile(organizationId: string, actor: { adminId: string }, id: string): Promise<DeskFile | Refused | null> {
+  return withTenant(organizationId, async () => {
+    const current = await readFile(organizationId, id, true);
+    if (!current) return null;
+    if (!current.closedAt) return { refused: "This file is already open." };
+    const { rowCount } = await getPool().query(
+      `select 1 from client_files where organization_id = $1 and contact_id = $2 and lane = $3 and closed_at is null`,
+      [organizationId, current.contact.id, current.lane]
+    );
+    if (rowCount) return { refused: ALREADY_OPEN };
+    await getPool().query(
+      `update client_files
+          set closed_at = null, closed_reason = null, in_step_since = now(), updated_at = now(),
+              updated_by_employee_id = null, updated_by_admin_id = $3
+        where organization_id = $1 and id = $2`,
+      [organizationId, id, actor.adminId]
+    );
+    await logMove(organizationId, actor, id, "reopen", null, current.step);
+    return (await readFile(organizationId, id))!;
+  });
+}
+
+/** A file's history, oldest first, with names; null when the file is not this business's. */
+export async function fileHistory(
+  organizationId: string,
+  id: string
+): Promise<{ kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string }[] | null> {
+  return withTenant(organizationId, async () => {
+    const file = await getPool().query(`select 1 from client_files where organization_id = $1 and id = $2`, [organizationId, id]);
+    if (!file.rowCount) return null;
+    const { rows } = await getPool().query(
+      `select m.kind, m.from_step, m.to_step, m.closed_reason, m.at, m.by_ai, coalesce(e.full_name, a.full_name) as by_name
+         from client_file_moves m
+         left join employees e on e.id = m.by_employee_id
+         left join admins a on a.id = m.by_admin_id
+        where m.organization_id = $1 and m.file_id = $2
+        order by m.at, case m.kind when 'open' then 0 when 'move' then 1 when 'close' then 2 else 3 end`,
+      [organizationId, id]
+    );
+    return rows.map((r) => ({
+      kind: String(r.kind),
+      from: str(r.from_step),
+      to: str(r.to_step),
+      reason: str(r.closed_reason),
+      by: r.by_ai ? "AI" : (str(r.by_name) ?? "Unknown"),
+      at: iso(r.at),
+    }));
+  });
+}
+
+/** What a client may be told about one open file. A legal fee is never told, only that a colleague will share it. */
+function toStatus(row: Row): ClientFileStatus {
+  const lane = row.lane as LaneId;
+  const step = String(row.step);
+  const quoteAed = num(row.quote_aed);
+  const sent = row.quote_sent_at !== null && row.quote_sent_at !== undefined;
+  const paid = row.paid_on !== null && row.paid_on !== undefined;
+  return {
+    business: String(row.business),
+    lane,
+    laneName: LANES[lane].name,
+    step,
+    stepPlain: LANES[lane].steps.find((s) => s.id === step)?.plain ?? "",
+    serviceName: str(row.service_name),
+    missingDocuments: missingDocuments((row.documents_required as string[] | null) ?? [], (row.documents_in as string[] | null) ?? []),
+    quote: lane !== "legal" && sent && !paid && quoteAed !== null ? { amountAed: quoteAed, link: str(row.payment_link) } : null,
+    paid,
+    note: lane === "legal" && sent ? COLLEAGUE_SHARES_FEE : null,
+  };
+}
+
+/**
+ * One client's open files across the businesses given (the JurisPrime family),
+ * read one business at a time, each in its own scope. Only what the client may
+ * be told is selected.
+ */
+export async function fileStatusForContact(organizationIds: string[], contactId: string): Promise<ClientFileStatus[]> {
+  const statuses: ClientFileStatus[] = [];
+  for (const businessId of organizationIds) {
+    const rows = await withTenant(businessId, async () => {
+      const { rows } = await getPool().query(
+        `select o.slug as business, f.lane, f.step, s.name as service_name,
+                coalesce(s.documents, '{}') as documents_required, f.documents_in,
+                f.quote_aed::text as quote_aed, f.quote_sent_at, f.payment_link, f.paid_on::text as paid_on
+           from client_files f
+           join organizations o on o.id = f.organization_id
+           left join desk_services s on s.id = f.service_id and s.organization_id = $1
+          where f.organization_id = $1 and f.contact_id = $2 and f.closed_at is null
+          order by f.created_at`,
+        [businessId, contactId]
+      );
+      return rows;
+    });
+    statuses.push(...rows.map(toStatus));
+  }
+  return statuses;
+}
+
+/**
+ * The ids of the active businesses with these slugs. The tenant registry is
+ * read by every business, so this needs no business's scope.
+ */
+export async function organizationIdsForSlugs(slugs: string[]): Promise<{ slug: string; id: string }[]> {
+  if (slugs.length === 0) return [];
+  const { rows } = await getPool().query<{ slug: string; id: string }>(
+    `select slug, id from organizations where slug = any($1::text[]) and is_active order by slug`,
+    [slugs]
+  );
+  return rows.map((r) => ({ slug: String(r.slug), id: String(r.id) }));
+}
