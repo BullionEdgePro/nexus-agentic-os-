@@ -12,7 +12,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { LANES } from "@nexus/shared";
 import { FileCard } from "@/app/deck/desk/file-card";
-import { FileDetail, fileChanges, draftOf } from "@/app/deck/desk/file-detail";
+import { FileDetail, fileChanges, draftOf, documentTicks } from "@/app/deck/desk/file-detail";
+import { NAV_GROUPS } from "@/lib/nav";
 import { DeskView, shutSteps } from "@/app/deck/desk/desk-view";
 import { tabsFor } from "@/app/deck/hq/[slug]/tabs";
 
@@ -204,7 +205,9 @@ test("the rail has a Desk for staff of a business with a desk", () => {
   const nav = read("lib/nav.tsx");
   assert.match(nav, /needsDesk\?: boolean;/);
   assert.match(nav, /href: "\/deck\/desk",\s*label: "Desk",\s*staffOnly: true,\s*needsDesk: true,/);
-  assert.match(nav, /"\/deck\/workflow", "\/deck\/desk"/);
+  // The staff's daily work screen: in Work, always in view, not under More (ruling, fix round 1).
+  assert.ok(NAV_GROUPS.find((g) => g.title === "Work").hrefs.includes("/deck/desk"));
+  assert.ok(!NAV_GROUPS.some((g) => g.title !== "Work" && g.hrefs.includes("/deck/desk")));
   const shell = read("app/console-shell.tsx");
   assert.match(shell, /!item\.needsDesk \|\| \(mySlug !== null && deskFor\(mySlug\) !== null\)/);
   // The command palette offers the same doors as the rail.
@@ -246,4 +249,71 @@ test("the desk panel: a refused move says why, a lost race reloads, a late answe
   assert.match(src, /asked !== requestId\.current/);
   assert.doesNotMatch(src, /setBoard\(null\)/);
   assert.match(src, /The desk could not be loaded\./);
+});
+
+// ---- Fix round 1 ------------------------------------------------------------------------------------
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("two quick document ticks: saved one at a time, the last save carries both (I1)", async () => {
+  const calls = [];
+  const release = [];
+  const save = (docs) => {
+    calls.push(docs);
+    return new Promise((resolve) => release.push(() => resolve(true)));
+  };
+  const ticks = documentTicks([], save);
+  assert.deepEqual(ticks.tick("Passport", true), ["Passport"]);
+  assert.deepEqual(ticks.tick("Emirates ID", true), ["Passport", "Emirates ID"]);
+  await flush();
+  assert.equal(calls.length, 1, "the second save waits for the first");
+  release[0]();
+  await flush();
+  assert.equal(calls.length, 2);
+  release[1]();
+  await ticks.settled();
+  assert.deepEqual(calls.at(-1), ["Passport", "Emirates ID"]);
+  assert.equal(ticks.pending(), 0);
+  // Unticking works from the same list, never from the file as last drawn.
+  ticks.tick("passport", false);
+  await flush();
+  release[2]();
+  await ticks.settled();
+  assert.deepEqual(calls.at(-1), ["Emirates ID"]);
+});
+
+test("a refused tick is reported, and the server's list is followed again (I1)", async () => {
+  const ticks = documentTicks(["Passport"], async () => false);
+  ticks.tick("Photo", true);
+  await ticks.settled();
+  assert.equal(ticks.takeFailed(), true);
+  assert.equal(ticks.takeFailed(), false);
+  ticks.follow(["Passport"]);
+  assert.deepEqual(ticks.received(), ["Passport"]);
+  // The window draws its own list, not the file's.
+  assert.match(read("app/deck/desk/file-detail.tsx"), /const has = \(doc: string\) => received\.some/);
+});
+
+test("closing asks first: only an admin can reopen (R2)", () => {
+  assert.match(
+    read("app/deck/desk/file-detail.tsx"),
+    /window\.confirm\(`Close this file as \$\{c\.name\}\? Only an admin can reopen it\.`\)\) onClose\(c\.id\)/
+  );
+});
+
+test("on a phone the desk's head is compact: sliding chip rows, one row of counts (I2)", () => {
+  const css = read("app/deck/desk/desk.css");
+  const phone = [...css.matchAll(/@media \(max-width: 760px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+  assert.match(phone, /\.desk-lanes, \.desk-step-chips, \.desk-counts \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;[^}]*scrollbar-width: none;/);
+  assert.match(phone, /\.desk-lanes::-webkit-scrollbar, \.desk-step-chips::-webkit-scrollbar, \.desk-counts::-webkit-scrollbar \{ display: none; \}/);
+  assert.match(phone, /\.desk-panel > \.desk-bar, \.desk-panel > \.desk-tools \{ display: contents; \}/);
+  assert.match(phone, /\.desk-bar \.wf-fresh \{[^}]*flex: 0 1 auto;[^}]*flex-wrap: nowrap;/);
+  assert.match(phone, /\.desk-whose \{[^}]*flex: 0 0 auto;[^}]*flex-wrap: nowrap;/);
+  assert.match(read("app/deck/desk/desk-panel.tsx"), /className="kit-pills desk-whose"/);
+  // "Updated …" folds away on a phone so the row fits; Refresh's title still says it.
+  assert.match(phone, /\.desk-bar \.wf-updated \{ display: none; \}/);
+  assert.match(read("app/deck/desk/desk-panel.tsx"), /title=\{board && fetchedAt !== null \? updatedLabel\(fetchedAt, now\) : undefined\}/);
+  // The laptop's rules sit outside any media query and keep the head as it was.
+  const laptop = css.replace(/@media \(max-width: 760px\) \{[\s\S]*?\n\}/g, "");
+  assert.match(laptop, /\.desk-bar \{ display: flex; flex-wrap: wrap;/);
 });

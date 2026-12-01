@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LANES, type DeskFile, type DeskService } from "@nexus/shared";
 import type { DeskFileFields, DeskMove } from "@/lib/api";
 import { CardWindow } from "../../kit/card-window";
@@ -85,6 +85,60 @@ export function fileChanges(file: DeskFile, draft: FileDraft, touched: Set<strin
     changes.conflictChecked = draft.conflictChecked;
   }
   return { changes };
+}
+
+const sameDocument = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export type DocumentTicks = ReturnType<typeof documentTicks>;
+
+/**
+ * A file's document ticks, kept here and saved one at a time (fix round 1, 1 Dec
+ * 2026). Each save used to be built from the file as last drawn, which changes
+ * only after the save and the reload: "Passport" then "Emirates ID", ticked
+ * before the first round trip ended, sent ["Emirates ID"] and silently undid
+ * Passport. Now a tick changes this list at once, and each save sends the list
+ * as it stood after its tick, after the save before it has finished — so the
+ * last save always carries every tick.
+ */
+export function documentTicks(initial: string[], save: (docs: string[]) => Promise<boolean>) {
+  let received = [...initial];
+  let chain: Promise<unknown> = Promise.resolve();
+  let pending = 0;
+  let failed = false;
+  return {
+    received: () => received,
+    pending: () => pending,
+    /** Whether a save was refused since last asked. */
+    takeFailed: () => {
+      const was = failed;
+      failed = false;
+      return was;
+    },
+    /** Take the server's list (a reloaded desk), when nothing of ours is on the way. */
+    follow(list: string[]) {
+      if (pending === 0) received = [...list];
+    },
+    tick(doc: string, on: boolean): string[] {
+      const rest = received.filter((d) => !sameDocument(d, doc));
+      received = on ? [...rest, doc] : rest;
+      const docs = received;
+      pending += 1;
+      chain = chain
+        .then(() => save(docs))
+        .then((ok) => {
+          if (!ok) failed = true;
+        })
+        .catch(() => {
+          failed = true;
+        })
+        .finally(() => {
+          pending -= 1;
+        });
+      return received;
+    },
+    /** Resolves once every save asked for so far has finished. */
+    settled: () => chain,
+  };
 }
 
 /** Only an https link is ever a link; anything else stays words (a javascript: link is never clickable). */
@@ -195,11 +249,32 @@ export function FileDetail({
     </div>
   );
 
+  // The ticks are this window's own list, one save at a time (fix round 1): see documentTicks.
+  const latest = useRef({ file, onSave });
+  latest.current = { file, onSave };
+  const ticks = useRef<DocumentTicks | null>(null);
+  if (!ticks.current) ticks.current = documentTicks(file.documentsIn, (docs) => latest.current.onSave({ documentsIn: docs }));
+  const [received, setReceived] = useState<string[]>(file.documentsIn);
+  const filed = JSON.stringify(file.documentsIn);
+  // A reloaded desk (a colleague's tick, or ours saved) is followed once nothing of ours is on the way.
+  useEffect(() => {
+    const t = ticks.current!;
+    if (t.pending() > 0) return;
+    t.follow(latest.current.file.documentsIn);
+    setReceived(t.received());
+  }, [filed]);
   const toggleDocument = (doc: string, on: boolean) => {
-    const rest = file.documentsIn.filter((d) => d.trim().toLowerCase() !== doc.trim().toLowerCase());
-    void onSave({ documentsIn: on ? [...rest, doc] : rest });
+    const t = ticks.current!;
+    setReceived(t.tick(doc, on));
+    void t.settled().then(() => {
+      // A refused save leaves the server as it was: show what it still holds.
+      if (t.pending() === 0 && t.takeFailed()) {
+        t.follow(latest.current.file.documentsIn);
+        setReceived(t.received());
+      }
+    });
   };
-  const has = (doc: string) => file.documentsIn.some((d) => d.trim().toLowerCase() === doc.trim().toLowerCase());
+  const has = (doc: string) => received.some((d) => sameDocument(d, doc));
 
   return (
     <CardWindow open title={name} onClose={onDismiss} origin={origin}>
@@ -401,7 +476,16 @@ export function FileDetail({
           ) : (
             <div className="wf-board-move-row">
               {lane.closes.map((c) => (
-                <button key={c.id} type="button" className="kit-pill" disabled={!canEdit} onClick={() => onClose(c.id)}>
+                <button
+                  key={c.id}
+                  type="button"
+                  className="kit-pill"
+                  disabled={!canEdit}
+                  // Staff cannot undo a close themselves (ruling, fix round 1): ask first.
+                  onClick={() => {
+                    if (window.confirm(`Close this file as ${c.name}? Only an admin can reopen it.`)) onClose(c.id);
+                  }}
+                >
                   {c.name}
                 </button>
               ))}
