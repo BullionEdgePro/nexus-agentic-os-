@@ -43,7 +43,11 @@ test("the desk's records are exported from @nexus/db", () => {
 });
 
 test("every read and write of a business's files runs inside that business's tenant scope", () => {
-  for (const name of TENANT) assert.match(body(name), /withTenant\(/, name);
+  for (const name of TENANT.filter((n) => n !== "fileStatusForContact")) assert.match(body(name), /withTenant\(/, name);
+  // The status read switches scope per business (fix round 1): a nested withTenant
+  // would keep the conversation's scope and read the sister business as empty.
+  assert.match(body("fileStatusForContact"), /withServingTenant\(businessId,/);
+  assert.doesNotMatch(body("fileStatusForContact"), /withTenant\(/);
   // The one exception reads only the tenant registry, which every business reads.
   const lookup = body("organizationIdsForSlugs");
   assert.match(lookup, /from organizations/);
@@ -56,7 +60,7 @@ test("what the AI may tell a client is read without the other party or the notes
   assert.doesNotMatch(status, /notes/);
   assert.doesNotMatch(status, /select \*|\w\.\*/);
   // One business at a time, each named in its own query.
-  assert.match(status, /withTenant\(\w+,/);
+  assert.match(status, /withServingTenant\(\w+,/);
   assert.match(status, /f\.organization_id = \$1/);
   assert.match(status, /f\.closed_at is null/);
 });
@@ -82,6 +86,42 @@ test("every open, move, close and reopen writes its history line; nothing is eve
   assert.match(SRC, /insert into client_file_moves/);
   assert.doesNotMatch(SRC, /\bdelete from\b/i);
   assert.doesNotMatch(SRC, /update client_file_moves/i);
+});
+
+/** Where `needle` first appears in a function's source; fails when it is missing. */
+function at(name, needle) {
+  const i = body(name).indexOf(needle);
+  assert.ok(i >= 0, `${name} has no ${needle}`);
+  return i;
+}
+
+test("migration 114's checks are asked in plain words before the write, never left to abort the transaction", () => {
+  for (const words of [
+    "A payment link must start with https:// and be at most 500 characters.",
+    "A summary is at most 500 characters.",
+    "The other party's name is at most 200 characters.",
+    "Notes are at most 4,000 characters.",
+    "A service name is at most 160 characters.",
+    "Turnaround is a whole number of days from 0 to 365.",
+  ]) {
+    assert.ok(SRC.includes(`"${words}"`), words);
+  }
+  assert.match(SRC, /cannot be negative\./);
+  assert.match(SRC, /is too large\./);
+  for (const limit of ["SUMMARY_MAX = 500", "OTHER_PARTY_MAX = 200", "NOTES_MAX = 4000", "LINK_MAX = 500", "SERVICE_NAME_MAX = 160"]) {
+    assert.ok(SRC.includes(`const ${limit};`), limit);
+  }
+  assert.ok(SRC.includes("/^https:\\/\\//.test(f.paymentLink)"));
+  // Each refusal is reached before its statement.
+  assert.ok(at("updateFile", "fileFieldsProblem(fields)") < at("updateFile", "update client_files"));
+  assert.ok(at("createService", "serviceFieldsProblem(") < at("createService", "insert into desk_services"));
+  assert.ok(at("updateService", "serviceFieldsProblem(") < at("updateService", "update desk_services"));
+});
+
+test("what the AI opens is cut to fit rather than refused", () => {
+  assert.ok(at("openFile", "cut(clean(input.summary), SUMMARY_MAX)") < at("openFile", "insert into client_files"));
+  assert.ok(at("openFile", "cut(clean(input.otherParty), OTHER_PARTY_MAX)") < at("openFile", "insert into client_files"));
+  assert.match(body("openFile"), /openedBy, input\.serviceId \?\? null, summary, otherParty,/);
 });
 
 test("dates come back as the day written, never as a time in someone's zone", () => {
@@ -129,10 +169,11 @@ before(async () => {
   await dbTurn.query("select pg_advisory_lock(20261201)");
   await owner.query(MIGRATION);
   // The desk is keyed by slug; use the two businesses if the database already has them.
+  // The two JurisPrime businesses answer on the owner's number, as they do live.
   const { rows: made } = await owner.query(
     `insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id, timezone)
-     values ($1, 'juris-prime-legal', 'Desk Records Legal', '911431', '811431', 'Asia/Dubai'),
-            ($2, 'juris-prime', 'Desk Records Prime', '911432', '811432', 'Asia/Dubai'),
+     values ($1, 'juris-prime-legal', 'Desk Records Legal', '911433', '811433', 'Asia/Dubai'),
+            ($2, 'juris-prime', 'Desk Records Prime', '911433', '811433', 'Asia/Dubai'),
             ($3, 'cdr-number-owner', 'Desk Records Owner', '911433', '811433', 'Asia/Dubai'),
             ($4, 'cdr-stranger', 'Desk Records Stranger', '911434', '811434', 'Asia/Dubai')
      on conflict (slug) do nothing returning id`,
@@ -292,6 +333,43 @@ test("(d) a client's status reads only the businesses asked for, and never a leg
     assert.ok(!("otherParty" in s) && !("notes" in s));
     assert.doesNotMatch(JSON.stringify(s), /Acme|Private note/);
   }
+
+  // Asked from inside a conversation's transaction (the AI's path), scoped to the
+  // number's owner or to one of the two businesses: still the true answer for both.
+  const key = (list) => list.map((s) => `${s.business}/${s.lane}`).sort();
+  const fromOwner = await lib.withTenant(NUMBER_OWNER, () => lib.fileStatusForContact([LEGAL, PRIME], CLIENT));
+  assert.deepEqual(key(fromOwner), key(both));
+  const fromLegal = await lib.withTenant(LEGAL, () => lib.fileStatusForContact([LEGAL, PRIME], CLIENT));
+  assert.deepEqual(key(fromLegal), key(both));
+  const fromPrime = await lib.withTenant(PRIME, async () => {
+    const statuses = await lib.fileStatusForContact([LEGAL, PRIME], CLIENT);
+    // The transaction is still the conversation's own business afterwards.
+    const { rows } = await lib.getPool().query(`select current_setting('app.current_org', true) as org`);
+    assert.equal(rows[0].org, PRIME);
+    return statuses;
+  });
+  assert.deepEqual(key(fromPrime), key(both));
+});
+
+test("a check is refused in words before the write; what the AI opens is cut to fit", db, async () => {
+  const legal = (await lib.filesForContact(LEGAL, CLIENT)).find((f) => f.lane === "legal" && !f.closedAt);
+  assert.deepEqual(await lib.updateFile(LEGAL, aisha, legal.id, { paymentLink: "http://pay.example/x" }), {
+    refused: "A payment link must start with https:// and be at most 500 characters.",
+  });
+  assert.deepEqual(await lib.updateFile(LEGAL, aisha, legal.id, { quoteAed: -1 }), { refused: "The quote amount cannot be negative." });
+  assert.deepEqual(await lib.updateFile(LEGAL, aisha, legal.id, { notes: "x".repeat(4001) }), { refused: "Notes are at most 4,000 characters." });
+  assert.deepEqual(await lib.createService(LEGAL, admin, { lane: "setup", name: "CDR " + "x".repeat(160) }), {
+    refused: "A service name is at most 160 characters.",
+  });
+  // The AI's long summary and other party are kept, cut to the column's size.
+  const opened = await lib.openFile(PRIME, { ai: true }, { contactId: CLIENT, lane: "attestation" });
+  assert.equal(opened.existing, true); // (d) opened it; an existing file is handed back untouched
+  const fresh = await lib.openFile(LEGAL, { ai: true }, {
+    contactId: OTHER, lane: "legal", summary: "s".repeat(700), otherParty: "p".repeat(300),
+  });
+  assert.equal(fresh.existing, false);
+  assert.equal(fresh.file.summary.length, 500);
+  assert.equal(fresh.file.otherParty.length, 200);
 });
 
 test("(e) a closed file does not move, and reopens only while no other file is open", db, async () => {

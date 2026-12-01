@@ -14,7 +14,7 @@ import {
   type DeskService,
   type LaneId,
 } from "@nexus/shared";
-import { getPool, withTenant } from "./client.js";
+import { getPool, withServingTenant, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import type { Actor, CloseResult, MoveResult, Refused } from "./workflow-board.js";
 
@@ -100,6 +100,57 @@ const ALREADY_OPEN = "This client already has an open file on this lane.";
 const COLLEAGUE_SHARES_FEE = "A colleague will share the fee and payment details.";
 /** Lanes in the desk's own order, for the services list. */
 const LANE_ORDER = Object.keys(LANES);
+
+// Migration 114's checks, asked before the write (fix round 1, 1 Dec 2026): a
+// check violation would abort the whole transaction — on the AI's path, the
+// conversation's own. Lengths count characters as Postgres's length() does.
+const SUMMARY_MAX = 500;
+const OTHER_PARTY_MAX = 200;
+const NOTES_MAX = 4000;
+const LINK_MAX = 500;
+const SERVICE_NAME_MAX = 160;
+const BAD_LINK = "A payment link must start with https:// and be at most 500 characters.";
+const LONG_SUMMARY = "A summary is at most 500 characters.";
+const LONG_OTHER_PARTY = "The other party's name is at most 200 characters.";
+const LONG_NOTES = "Notes are at most 4,000 characters.";
+const LONG_SERVICE_NAME = "A service name is at most 160 characters.";
+const BAD_TURNAROUND = "Turnaround is a whole number of days from 0 to 365.";
+/** numeric(12, 2) holds less than ten billion. */
+const AMOUNT_LIMIT = 1e10;
+
+const chars = (v: string) => [...v].length;
+/** At most `max` characters, never splitting one. */
+const cut = (v: string | null, max: number) => (v === null ? null : [...v].slice(0, max).join(""));
+const longer = (v: string | null | undefined, max: number) => typeof v === "string" && chars(v) > max;
+
+function amountProblem(v: number | null | undefined, what: string): string | null {
+  if (v === null || v === undefined) return null;
+  if (!(v >= 0)) return `${what} cannot be negative.`;
+  if (v >= AMOUNT_LIMIT) return `${what} is too large.`;
+  return null;
+}
+
+/** Why these file fields would break a check, in plain words, or null. */
+function fileFieldsProblem(f: FileFields): string | null {
+  if (f.paymentLink !== undefined && f.paymentLink !== null && (!/^https:\/\//.test(f.paymentLink) || chars(f.paymentLink) > LINK_MAX)) {
+    return BAD_LINK;
+  }
+  if (longer(f.summary, SUMMARY_MAX)) return LONG_SUMMARY;
+  if (longer(f.otherParty, OTHER_PARTY_MAX)) return LONG_OTHER_PARTY;
+  if (longer(f.notes, NOTES_MAX)) return LONG_NOTES;
+  return amountProblem(f.quoteAed, "The quote amount") ?? amountProblem(f.paidAed, "The paid amount");
+}
+
+/** Why these service fields would break a check, in plain words, or null. */
+function serviceFieldsProblem(name: string | null | undefined, f: ServiceFields): string | null {
+  if (longer(name, SERVICE_NAME_MAX)) return LONG_SERVICE_NAME;
+  const fee = amountProblem(f.feeFromAed, "A fee") ?? amountProblem(f.feeToAed, "A fee");
+  if (fee) return fee;
+  if (f.turnaroundDays !== undefined && f.turnaroundDays !== null && !(Number.isInteger(f.turnaroundDays) && f.turnaroundDays >= 0 && f.turnaroundDays <= 365)) {
+    return BAD_TURNAROUND;
+  }
+  return null;
+}
 
 const SERVICE_SELECT = `
   select id, lane, name, fee_kind, fee_from_aed::text as fee_from_aed, fee_to_aed::text as fee_to_aed,
@@ -283,6 +334,8 @@ export async function createService(
   return withTenant(organizationId, async () => {
     const name = clean(fields.name);
     if (!name) return { refused: NEEDS_NAME };
+    const fieldProblem = serviceFieldsProblem(name, fields);
+    if (fieldProblem) return { refused: fieldProblem };
     if (!(await laneOnDesk(organizationId, fields.lane))) return { refused: NOT_ON_DESK };
     const feeKind = fields.feeKind ?? (fields.lane === "legal" ? "lawyer_sets" : "staff_confirms");
     const problem = serviceProblem({ lane: fields.lane, feeKind, feeFromAed: fields.feeFromAed ?? null, feeToAed: fields.feeToAed ?? null });
@@ -318,6 +371,8 @@ export async function updateService(
     if (changes.lane !== undefined && changes.lane !== current.lane) return { refused: "A service's lane cannot change." };
     const name = changes.name === undefined ? undefined : clean(changes.name);
     if (name === null) return { refused: NEEDS_NAME };
+    const fieldProblem = serviceFieldsProblem(name, changes);
+    if (fieldProblem) return { refused: fieldProblem };
     const problem = serviceProblem({ ...current, ...changes, lane: current.lane });
     if (problem) return { refused: problem };
     if (changes.nextServiceId && !(await readService(organizationId, changes.nextServiceId))) return { refused: NO_NEXT };
@@ -400,6 +455,9 @@ export async function openFile(
     const first = lane.steps[0].id;
     const [employeeId, adminId] = byIds(by);
     const openedBy = "ai" in by ? "ai" : "employeeId" in by ? "staff" : "admin";
+    // Cut to fit, not refused: the AI opens files, and a refusal would lose the file.
+    const summary = cut(clean(input.summary), SUMMARY_MAX);
+    const otherParty = cut(clean(input.otherParty), OTHER_PARTY_MAX);
     // Twice at most: an open file found by the insert may close before it is read.
     for (let attempt = 0; attempt < 2; attempt++) {
       const { rows } = await getPool().query<{ id: string }>(
@@ -408,7 +466,7 @@ export async function openFile(
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $10)
          on conflict (organization_id, contact_id, lane) where closed_at is null do nothing
          returning id`,
-        [organizationId, input.contactId, lane.id, first, openedBy, input.serviceId ?? null, clean(input.summary), clean(input.otherParty), employeeId, adminId]
+        [organizationId, input.contactId, lane.id, first, openedBy, input.serviceId ?? null, summary, otherParty, employeeId, adminId]
       );
       if (rows[0]) {
         await logMove(organizationId, by, rows[0].id, "open", null, first);
@@ -440,7 +498,9 @@ export async function updateFile(
     const current = await readFile(organizationId, id, true);
     if (!current) return null;
     if (current.closedAt) return { closed: true };
-    if (fields.assignedEmployeeId && !(await isStaff(organizationId, fields.assignedEmployeeId))) return { refused: NOT_STAFF };
+    const fieldProblem = fileFieldsProblem(fields);
+    if (fieldProblem) return { refused: fieldProblem };
+    if (fields.assignedEmployeeId &&!(await isStaff(organizationId, fields.assignedEmployeeId))) return { refused: NOT_STAFF };
     if (fields.serviceId && !(await serviceOnLane(organizationId, fields.serviceId, current.lane))) return { refused: NOT_THIS_LANE };
     const { conflictChecked, ...rest } = fields;
     const { sql, args } = setClause(rest, FILE_COLUMNS, 5);
@@ -590,11 +650,18 @@ function toStatus(row: Row): ClientFileStatus {
  * One client's open files across the businesses given (the JurisPrime family),
  * read one business at a time, each in its own scope. Only what the client may
  * be told is selected.
+ *
+ * THE SCOPE IS SWITCHED PER BUSINESS (fix round 1, 1 Dec 2026). The AI asks
+ * from inside the conversation's transaction, scoped to one business, and a
+ * nested withTenant reuses that scope: the sister business's files would read
+ * as none at all. withServingTenant switches the open connection to each
+ * business in turn (only one sharing the number, checked against the data) and
+ * puts it back; with no transaction open it is an ordinary withTenant.
  */
 export async function fileStatusForContact(organizationIds: string[], contactId: string): Promise<ClientFileStatus[]> {
   const statuses: ClientFileStatus[] = [];
   for (const businessId of organizationIds) {
-    const rows = await withTenant(businessId, async () => {
+    const rows = await withServingTenant(businessId, async () => {
       const { rows } = await getPool().query(
         `select o.slug as business, f.lane, f.step, s.name as service_name,
                 coalesce(s.documents, '{}') as documents_required, f.documents_in,
