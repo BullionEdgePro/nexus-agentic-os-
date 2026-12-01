@@ -1,6 +1,7 @@
 import { completeText } from "./anthropic-text.js";
 import { getPool } from "@nexus/db";
 import { scoreLead } from "@nexus/leads";
+import { LANES, QUOTE_EXPIRES_DAYS, STUCK_DAYS, type LaneId } from "@nexus/shared";
 
 /**
  * Ask a question about a business in plain language.
@@ -382,6 +383,124 @@ const QUESTIONS: Question[] = [
           category: row.category,
           contact: row.wa,
           note: row.note ? row.note.slice(0, 80) : null,
+        })),
+      };
+    },
+  },
+  {
+    id: "unpaid_quotes",
+    describes:
+      "Client-desk quotes sent and not yet paid, oldest first, with the expired ones flagged",
+    // Not a window question: an unpaid quote is unpaid however old it is, so
+    // `days` is ignored. Reads only the money columns and the client's name,
+    // nothing about the other side of a matter.
+    run: async (organizationId) => {
+      const { rows } = await getPool().query<{
+        who: string;
+        service: string | null;
+        amount: string;
+        days_since: string;
+      }>(
+        `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
+                s.name as service,
+                f.quote_aed::text as amount,
+                floor(extract(epoch from (now() - f.quote_sent_at)) / 86400.0)::text as days_since
+           from client_files f
+           join contacts ct on ct.id = f.contact_id
+           left join desk_services s on s.id = f.service_id
+          where f.organization_id = $1
+            and f.closed_at is null
+            and f.quote_sent_at is not null
+            and f.paid_on is null
+          order by f.quote_sent_at asc
+          limit 20`,
+        [organizationId]
+      );
+      if (rows.length === 0) return { answer: "No unpaid quotes.", rows: [] };
+      const expired = rows.filter((row) => Number(row.days_since) > QUOTE_EXPIRES_DAYS).length;
+      return {
+        answer:
+          `${rows.length} unpaid quote${rows.length === 1 ? "" : "s"}` +
+          (expired > 0 ? `, ${expired} expired (sent more than ${QUOTE_EXPIRES_DAYS} days ago)` : "") +
+          `. The oldest is ${rows[0].who}, ${rows[0].days_since} days.`,
+        rows: rows.map((row) => ({
+          who: row.who,
+          service: row.service,
+          amountAed: Number(row.amount),
+          daysSinceSent: Number(row.days_since),
+          expired: Number(row.days_since) > QUOTE_EXPIRES_DAYS ? "yes" : "no",
+        })),
+      };
+    },
+  },
+  {
+    id: "stuck_files",
+    describes: "Client-desk files that have sat on the same step for 7 days or more",
+    run: async (organizationId) => {
+      const { rows } = await getPool().query<{
+        who: string;
+        lane: LaneId;
+        step: string;
+        days: string;
+      }>(
+        `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
+                f.lane, f.step,
+                floor(extract(epoch from (now() - f.in_step_since)) / 86400.0)::text as days
+           from client_files f
+           join contacts ct on ct.id = f.contact_id
+          where f.organization_id = $1
+            and f.closed_at is null
+            and f.in_step_since <= now() - ($2::integer * interval '1 day')
+          order by f.in_step_since asc
+          limit 20`,
+        [organizationId, STUCK_DAYS]
+      );
+      if (rows.length === 0) return { answer: "No stuck files.", rows: [] };
+      return {
+        answer:
+          `${rows.length} file${rows.length === 1 ? "" : "s"} stuck for ${STUCK_DAYS} days or more. ` +
+          `The longest is ${rows[0].who}, ${rows[0].days} days.`,
+        rows: rows.map((row) => ({
+          who: row.who,
+          lane: LANES[row.lane]?.name ?? row.lane,
+          step: LANES[row.lane]?.steps.find((s) => s.id === row.step)?.name ?? row.step,
+          days: Number(row.days),
+        })),
+      };
+    },
+  },
+  {
+    id: "files_due",
+    describes: "Client-desk files due in the next 7 days",
+    run: async (organizationId) => {
+      const { rows } = await getPool().query<{
+        who: string;
+        lane: LaneId;
+        step: string;
+        due_on: string;
+      }>(
+        `select coalesce(ct.display_name, '+' || ct.wa_id) as who,
+                f.lane, f.step, f.due_on::text as due_on
+           from client_files f
+           join contacts ct on ct.id = f.contact_id
+          where f.organization_id = $1
+            and f.closed_at is null
+            and f.due_on is not null
+            and f.due_on between current_date and current_date + 7
+          order by f.due_on asc
+          limit 20`,
+        [organizationId]
+      );
+      if (rows.length === 0) return { answer: "No files due in the next 7 days.", rows: [] };
+      return {
+        answer:
+          `${rows.length} file${rows.length === 1 ? "" : "s"} due in the next 7 days. ` +
+          `The soonest is ${rows[0].who}, ${rows[0].due_on}.`,
+        rows: rows.map((row) => ({
+          who: row.who,
+          lane: LANES[row.lane]?.name ?? row.lane,
+          step: LANES[row.lane]?.steps.find((s) => s.id === row.step)?.name ?? row.step,
+          dueOn: row.due_on,
         })),
       };
     },
