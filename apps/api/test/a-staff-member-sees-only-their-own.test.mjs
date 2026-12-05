@@ -69,7 +69,8 @@ test("the business inbox list is filtered to the staff member on the server", ()
   // 500, and the chat a link asks for, since 5 Dec 2026; the viewer rule is unchanged.
   assert.match(body, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
   const fn = CONVERSATIONS.slice(CONVERSATIONS.indexOf("export async function getConversationsForOrganization("));
-  assert.match(fn.slice(0, 6000), /c\.employee_id = \$\d+[\s\S]{0,80}collaborator_ids/);
+  // 12000: the source columns (5 Dec 2026) moved the where clause further down.
+  assert.match(fn.slice(0, 12000), /c\.employee_id = \$\d+[\s\S]{0,80}collaborator_ids/);
 });
 
 test("the live socket is pinned to the session's business and the person's own chats", () => {

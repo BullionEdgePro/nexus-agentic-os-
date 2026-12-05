@@ -22,6 +22,7 @@ import { TagEditor } from "./tag-editor";
 import { DetailsPanel, type PanelTab } from "./details-panel";
 import { ScheduledMessages } from "./scheduled-messages";
 import { QuickReplies } from "./quick-replies";
+import { SOURCE_KINDS, sourceLabel, sourceTag } from "@/lib/chat-source";
 import "./inbox.css";
 
 // ============================================================
@@ -346,6 +347,7 @@ export default function InboxPage() {
   const messagesByConversation = useInboxStore((s) => s.messagesByConversation);
   const timelineByConversation = useInboxStore((s) => s.timelineByConversation);
   const loadConversations = useInboxStore((s) => s.loadConversations);
+  const includeConversation = useInboxStore((s) => s.includeConversation);
   const loadInboxSettings = useInboxStore((s) => s.loadInboxSettings);
   const inboxSettings = useInboxStore((s) => s.inboxSettings);
   const loadError = useInboxStore((s) => s.loadError);
@@ -438,10 +440,13 @@ export default function InboxPage() {
   // Which teammate's threads ("__none" = unassigned), and how recent.
   const [ownerFilter, setOwnerFilter] = useState<string>("");
   const [dateRange, setDateRange] = useState<DateRange>("any");
+  // Where the chat came from: an ad, a campaign, a staff link... (5 Dec 2026).
+  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
   useEffect(() => {
     setTagFilter(null);
     setStageFilter(null);
     setChannelFilter(null);
+    setSourceFilter(null);
     setOwnerFilter("");
     setSearch("");
   }, [selectedOrg]);
@@ -478,6 +483,7 @@ export default function InboxPage() {
   // opened only if it is in that list (a notification tap, or a shared link,
   // must never open a chat the signed-in person cannot see).
   const pendingConversation = useRef<string | null>(null);
+  const askedForPending = useRef(false);
 
   useEffect(() => {
     if (applied.current) return;
@@ -493,7 +499,12 @@ export default function InboxPage() {
     if (business && businesses.some((option) => option.slug === business)) {
       if (business !== selectedOrg) setSelectedOrg(business as typeof selectedOrg);
     }
-    if (conversation) pendingConversation.current = conversation;
+    if (conversation) {
+      pendingConversation.current = conversation;
+      // Empty chats are left out of the list (5 Dec 2026); the one a link points
+      // at is asked for by id, so a brand-new customer's chat still opens.
+      includeConversation(conversation);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
@@ -503,6 +514,10 @@ export default function InboxPage() {
     if (conversations.some((c) => c.id === pending)) {
       selectConversation(pending);
       pendingConversation.current = null;
+    } else if (conversations.length > 0 && !askedForPending.current) {
+      // The list came in before the link was read: ask once more, with the chat.
+      askedForPending.current = true;
+      void loadConversations();
     } else if (conversations.length > 0) {
       // The list is in and the chat is not in it: not this person's to open.
       pendingConversation.current = null;
@@ -542,7 +557,7 @@ export default function InboxPage() {
   const filterCount = activeFilterCount(
     { folder, tag: tagFilter, channel: channelFilter, dateRange, stage: stageFilter, owner: ownerFilter },
     myEmployeeId ? QUEUE_KEYS : null
-  );
+  ) + (sourceFilter ? 1 : 0);
   // On a phone an open chat's header is one row (26 Nov 2026, piece 3): ⋯ shows
   // the rest — customer panel, Assign, Snooze, Not a customer, Ask a colleague —
   // and the labels. Each chat opens folded.
@@ -647,7 +662,13 @@ export default function InboxPage() {
     acc[c.channel] = (acc[c.channel] ?? 0) + 1;
     return acc;
   }, {});
-  const filtered = stageFiltered.filter((c) => !channelFilter || c.channel === channelFilter);
+  const channelFiltered = stageFiltered.filter((c) => !channelFilter || c.channel === channelFilter);
+  const sourceCounts = channelFiltered.reduce<Record<string, number>>((acc, c) => {
+    const kind = c.source?.kind ?? "whatsapp";
+    acc[kind] = (acc[kind] ?? 0) + 1;
+    return acc;
+  }, {});
+  const filtered = channelFiltered.filter((c) => !sourceFilter || c.source?.kind === sourceFilter);
   // Newest activity first, as served — or flipped, to work a backlog oldest-first.
   const visibleConversations = oldestFirst ? [...filtered].reverse() : filtered;
 
@@ -1030,6 +1051,22 @@ export default function InboxPage() {
             </select>
           </label>
           <label className="ibx-filter">
+            <span>Came from</span>
+            <select
+              className="ibx-filter-sel"
+              value={sourceFilter ?? ""}
+              onChange={(e) => setSourceFilter(e.target.value || null)}
+              aria-label="Filter by where the chat came from"
+            >
+              <option value="">Anywhere ({channelFiltered.length})</option>
+              {SOURCE_KINDS.filter((kind) => sourceCounts[kind]).map((kind) => (
+                <option key={kind} value={kind}>
+                  {sourceLabel(kind)} ({sourceCounts[kind]})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ibx-filter">
             <span>Date range</span>
             <select
               className="ibx-filter-sel"
@@ -1158,12 +1195,18 @@ export default function InboxPage() {
           />
         ) : null}
 
-        {tagFilter || channelFilter || ownerFilter || stageFilter || dateRange !== "any" ? (
+        {tagFilter || channelFilter || sourceFilter || ownerFilter || stageFilter || dateRange !== "any" ? (
           <div className="ibx-active-filters">
             {stageFilter ? <FilterChip label={stageFilter} onClear={() => setStageFilter(null)} /> : null}
             {tagFilter ? <FilterChip label={`# ${tagFilter}`} onClear={() => setTagFilter(null)} /> : null}
             {channelFilter ? (
               <FilterChip label={channelLabel(channelFilter)} onClear={() => setChannelFilter(null)} />
+            ) : null}
+            {sourceFilter ? (
+              <FilterChip
+                label={sourceLabel(sourceFilter as (typeof SOURCE_KINDS)[number])}
+                onClear={() => setSourceFilter(null)}
+              />
             ) : null}
             {ownerFilter ? (
               <FilterChip
@@ -1295,8 +1338,14 @@ export default function InboxPage() {
                         isResolvedStatus(conversation) ||
                         conversation.hasOverdueFollowup ||
                         conversation.leadStage ||
+                        sourceTag(conversation.source) ||
                         conversation.tags.length ? (
                           <span className="ibx-convo-meta">
+                            {sourceTag(conversation.source) ? (
+                              <span className={`ibx-row-source ${conversation.source?.kind ?? ""}`}>
+                                {sourceTag(conversation.source)}
+                              </span>
+                            ) : null}
                             {conversation.leadCategory && REASON[conversation.leadCategory] ? (
                               <span className={`ibx-reason ${REASON[conversation.leadCategory]!.tone}`}>
                                 {REASON[conversation.leadCategory]!.label}

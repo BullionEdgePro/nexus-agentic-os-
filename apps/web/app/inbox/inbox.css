@@ -428,6 +428,7 @@
 .ibx-convo-meta > * { flex: 0 0 auto; }
 .ibx-row-stage,
 .ibx-row-tag,
+.ibx-row-source,
 .ibx-flag {
   font-size: 10.5px;
   font-weight: 600;
@@ -437,6 +438,12 @@
 }
 .ibx-row-stage { background: var(--sky-soft); color: var(--signal-deep); }
 .ibx-row-tag { background: var(--good-soft); color: var(--good); }
+/* Where the chat came from (5 Dec 2026): first on the line, and it may shrink
+   with an ellipsis so a long ad headline never pushes the rest off the row. */
+.ibx-convo-meta > .ibx-row-source { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibx-row-source { background: var(--signal-soft); color: var(--signal-deep); }
+.ibx-row-source.ad { background: var(--warn-soft); color: var(--warn); }
+.ibx-row-source.campaign { background: var(--sky-soft); color: var(--signal-deep); }
 .ibx-row-tag-more { background: var(--pebble); color: var(--slate); }
 .ibx-flag { background: var(--warn-soft); color: var(--warn); }
 .ibx-flag-done { background: var(--pebble); color: var(--slate); }

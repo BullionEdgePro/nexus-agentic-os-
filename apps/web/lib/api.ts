@@ -310,8 +310,16 @@ export function deleteQuickReply(orgSlug: BusinessSlug, id: string): Promise<{ o
   return request(`/api/organizations/${orgSlug}/quick-replies/${id}`, { method: "DELETE" });
 }
 
-export function getConversations(orgSlug: BusinessSlug): Promise<{ conversations: ConversationSummary[] }> {
-  return request(`/api/organizations/${orgSlug}/conversations`);
+/**
+ * The business's chats. `include` is a chat to list even when it is empty —
+ * the one a link points at, so a brand-new customer's chat still opens.
+ */
+export function getConversations(
+  orgSlug: BusinessSlug,
+  include?: string | null
+): Promise<{ conversations: ConversationSummary[] }> {
+  const query = include ? `?with=${encodeURIComponent(include)}` : "";
+  return request(`/api/organizations/${orgSlug}/conversations${query}`);
 }
 
 /** Where a messaging channel stands — mirrors the API's ChannelStatus. */

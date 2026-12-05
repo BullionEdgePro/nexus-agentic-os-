@@ -63,6 +63,9 @@ interface InboxState {
   /** Leave the open thread — the phone layout's way back to the list. */
   closeConversation: () => void;
   loadConversations: () => Promise<void>;
+  /** A chat to list even when empty: the one a link points at (5 Dec 2026). */
+  includeConversationId: string | null;
+  includeConversation: (conversationId: string | null) => void;
   loadInboxSettings: () => Promise<void>;
   setInboxSettings: (settings: InboxSettings) => void;
   loadMessages: (conversationId: string) => Promise<void>;
@@ -131,10 +134,13 @@ export const useInboxStore = create<InboxState>((set, get) => ({
 
   closeConversation: () => set({ selectedConversationId: null, sendError: "" }),
 
+  includeConversationId: null,
+  includeConversation: (conversationId) => set({ includeConversationId: conversationId }),
+
   loadConversations: async () => {
     set({ isLoadingConversations: true, loadError: "" });
     try {
-      const { conversations } = await api.getConversations(get().selectedOrg);
+      const { conversations } = await api.getConversations(get().selectedOrg, get().includeConversationId);
       set({ conversations });
     } catch (err) {
       // Recorded rather than thrown into an effect nobody listens to. The list
