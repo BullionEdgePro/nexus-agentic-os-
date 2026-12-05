@@ -115,6 +115,10 @@ const TAB_API = {
   // Staff-only in the rail and only for a business with a desk; admins reach it
   // from Business HQ.
   "/deck/desk": "/api/organizations/",
+  // Bayut (5 Dec 2026): /api/organizations/:slug/workflow-board/bayut and the
+  // board, for admins and for staff of a business with a workflow (their own
+  // listings); requireTenantScope keeps staff to their own business.
+  "/deck/bayut": "/api/organizations/",
   // The marketplace. Operator-only, and the odd one out among the three
   // "material" tabs: Knowledge and How we answer are the business's own
   // material and its own staff are trusted with them, but installing a pack

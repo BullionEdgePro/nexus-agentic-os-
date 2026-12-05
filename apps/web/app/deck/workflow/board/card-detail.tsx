@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { offeredElsewhere } from "@/lib/workflow/own-listings";
 import {
   AMENITIES,
   AMENITY_WORDS,
@@ -344,6 +345,8 @@ export function CardDetail({
 
   const offered = card.kind === "deal" ? board.units.filter((u) => card.unitIds.includes(u.id)) : [];
   const offerable = card.kind === "deal" ? board.units.filter((u) => !card.unitIds.includes(u.id)) : [];
+  // Staff see only the units they list: the deal still counts the others (5 Dec 2026).
+  const hiddenOffered = card.kind === "deal" ? offeredElsewhere(card.unitIds, board.units) : 0;
   const offeredTo = card.kind === "unit" ? board.deals.filter((d) => card.dealIds.includes(d.id)) : [];
 
   return (
@@ -431,9 +434,14 @@ export function CardDetail({
                   </li>
                 ))}
               </ul>
-            ) : (
+            ) : hiddenOffered === 0 ? (
               <p className="wf-board-empty">None yet.</p>
-            )}
+            ) : null}
+            {hiddenOffered > 0 ? (
+              <p className="wf-board-empty">
+                {hiddenOffered === 1 ? "1 more unit offered, listed by another agent." : `${hiddenOffered} more units offered, listed by another agent.`}
+              </p>
+            ) : null}
             {offerable.length > 0 ? (
               <select aria-label="Offer a unit" value="" onChange={(e) => e.target.value && onLink(e.target.value)}>
                 <option value="">Offer a unit…</option>

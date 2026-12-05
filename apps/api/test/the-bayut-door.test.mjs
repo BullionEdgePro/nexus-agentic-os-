@@ -43,6 +43,8 @@ const order = (name) => calls.findIndex(([n]) => n === name);
 
 mock.module("@nexus/db", {
   exports: {
+    // Staff reach only the units they list (5 Dec 2026): the guard on every units/:id route.
+    seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     getBoard: stub("getBoard"),
     createUnit: stub("createUnit"),
@@ -670,13 +672,36 @@ test("a queue that is down never fails the write or the check, and one portal's 
 
 // Bayut listings come in (5 Dec 2026): the admin's switch and "Check Bayut now", and
 // "Take off Bayut" on a brought-in card. Spec: 2026-12-05-bayut-listings-come-in-design.md §1, §2a, §2b
-test("only an admin turns bringing listings in on or off, or asks for a check now", async () => {
+test("only an admin turns bringing listings in on or off; a look-only preview cannot ask for a check", async () => {
   for (const scope of [STAFF, PREVIEW]) {
     assert.equal((await json(scope, "PUT", "/portal-settings/bayut/import", { on: true })).status, 403);
-    assert.equal((await json(scope, "POST", "/portal-settings/bayut/sync", {})).status, 403);
   }
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  assert.equal((await json(PREVIEW, "POST", "/portal-settings/bayut/sync", {})).status, 403);
   assert.equal(called("setBayutImport").length, 0);
   assert.equal(called("queueBayutCycle").length, 0);
+});
+
+// SFS staff use the Bayut page too (5 Dec 2026): they see the connection and the
+// switch's state, ask for a check now and take listings off; the switch stays an admin's.
+test("staff ask Bayut to be checked now, like an admin", async () => {
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  assert.equal((await json(STAFF, "POST", "/portal-settings/bayut/sync", {})).status, 200);
+  assert.equal(called("queueBayutCycle").length, 1);
+});
+
+test("the Bayut status: staff see the connection and the switch, never the token's ending, users or links", async () => {
+  answers.bayutConnectionView = SAVED;
+  answers.bayutImportSummary = { on: true, ranAt: "2026-12-05T12:52:00.000Z", cards: 151 };
+  const staff = await json(STAFF, "GET", "/bayut");
+  assert.equal(staff.status, 200);
+  assert.deepEqual(await staff.json(), {
+    bayut: { saved: true, agencyName: AGENCY_NAME, tokenEnding: null, checkedAt: SAVED.checkedAt, checkError: null },
+    bayutImport: { on: true, ranAt: "2026-12-05T12:52:00.000Z", cards: 151 },
+  });
+  const admin = await (await json(ADMIN, "GET", "/bayut")).json();
+  assert.equal(admin.bayut.tokenEnding, "9z8y");
+  assert.equal((await json(PREVIEW, "GET", "/bayut")).status, 200, "a preview looks");
 });
 
 test("the switch on saves and runs a cycle at once; off only saves; the settings carry the summary", async () => {

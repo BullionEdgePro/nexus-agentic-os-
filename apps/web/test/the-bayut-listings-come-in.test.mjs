@@ -16,7 +16,8 @@ import { WorkflowCard } from "@/app/deck/workflow/board/board-card";
 import { BayutListingsView, connectionLine } from "@/app/deck/bayut/view";
 import { bayutCounts, bayutRows, canTakeOff, rowMatches } from "@/lib/workflow/bayut-listings";
 import { NAV, NAV_GROUPS } from "@/lib/nav";
-import { checkBayutNow, setBayutImportOn, takeOffBayut } from "@/lib/api";
+import { checkBayutNow, getBayutStatus, setBayutImportOn, takeOffBayut } from "@/lib/api";
+import { offeredElsewhere } from "@/lib/workflow/own-listings";
 
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
 const TZ = "Asia/Dubai";
@@ -147,10 +148,11 @@ test("without a token the page says so and offers no switch", () => {
   assert.match(html, /No Bayut listings on the board yet/);
 });
 
-test("admins have a Bayut door in the Work section; staff do not", () => {
+test("everyone at a business with a workflow has a Bayut door in the Work section", () => {
   const door = NAV.find((n) => n.href === "/deck/bayut");
   assert.equal(door?.label, "Bayut");
-  assert.equal(door?.operatorOnly, true);
+  assert.equal(door?.operatorOnly, undefined, "staff use the page too (5 Dec 2026)");
+  assert.equal(door?.needsWorkflow, true, "only where there is a board: SFS");
   assert.ok(NAV_GROUPS.find((g) => g.title === "Work")?.hrefs.includes("/deck/bayut"));
   const settings = readFileSync(new URL("../app/deck/workflow/board/portal-settings.tsx", import.meta.url), "utf8");
   assert.match(settings, /href="\/deck\/bayut"/, "the board's admin buttons link to it too");
@@ -167,6 +169,7 @@ test("the three web callers reach the API's new routes", async () => {
     await setBayutImportOn("sfs-international", true);
     await checkBayutNow("sfs-international");
     await takeOffBayut("sfs-international", "u 1");
+    await getBayutStatus("sfs-international");
   } finally {
     globalThis.fetch = real;
   }
@@ -174,6 +177,7 @@ test("the three web callers reach the API's new routes", async () => {
     ["PUT", "/api/organizations/sfs-international/workflow-board/portal-settings/bayut/import", '{"on":true}'],
     ["POST", "/api/organizations/sfs-international/workflow-board/portal-settings/bayut/sync", null],
     ["POST", "/api/organizations/sfs-international/workflow-board/units/u%201/bayut-import/take-off", null],
+    ["GET", "/api/organizations/sfs-international/workflow-board/bayut", null],
   ]);
 });
 
@@ -185,4 +189,38 @@ test("a brought-in card's Portals offers only Property Finder; Bayut and dubizzl
   assert.doesNotMatch(html, /Before it can go on Bayut and dubizzle/);
   const made = render(PortalsSection, { unit: MADE, board: BOARD, canEdit: true, timezone: TZ, now: 0, onSwitch: noop });
   assert.doesNotMatch(made, /this listing came from Bayut/);
+});
+
+// Staff see only the properties they list (5 Dec 2026): the Bayut page is theirs too,
+// with their own listings; the switch stays an admin's.
+const STAFF_STATUS = { bayut: { ...SETTINGS.bayut, tokenEnding: null, users: undefined, links: undefined }, bayutImport: { on: true, ranAt: "2026-12-05T08:00:00.000Z", cards: 151 } };
+const STAFF_BOARD = { ...BOARD, viewer: { employeeId: "e1", seesAll: false }, units: [UNIT] };
+
+test("staff see their own Bayut listings, Check Bayut now and Take off; the switch is an admin's", () => {
+  const html = render(BayutListingsView, {
+    settings: STAFF_STATUS, board: STAFF_BOARD, timezone: TZ, message: "", photoSrc, canSwitch: false,
+    cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
+  });
+  assert.match(html, /Connected to Sfs International Real Estate/);
+  assert.doesNotMatch(html, /token ending/);
+  assert.match(html, /type="checkbox"[^>]*checked=""[^>]*disabled=""|disabled=""[^>]*checked=""/);
+  assert.match(html, /An admin turns this on or off/);
+  assert.match(html, /1 of your listings is from Bayut/);
+  assert.doesNotMatch(html, /151/, "the business's total is an admin's");
+  assert.match(html, />Check Bayut now</);
+  assert.equal((html.match(/>Take off Bayut</g) ?? []).length, 1);
+});
+
+test("staff without a connection are told to ask an admin, not to paste a token", () => {
+  const s = { ...STAFF_STATUS, bayut: { ...STAFF_STATUS.bayut, saved: false, agencyName: null, checkedAt: null } };
+  assert.match(connectionLine(s, TZ, false), /Ask an admin to connect Bayut/);
+  assert.match(connectionLine(s, TZ), /Paste the API token/);
+});
+
+test("a deal says how many of its offered units are listed by another agent", () => {
+  assert.equal(offeredElsewhere(["u1", "u9", "u8"], [UNIT, MADE]), 2);
+  assert.equal(offeredElsewhere(["u1"], [UNIT]), 0);
+  const detail = readFileSync(new URL("../app/deck/workflow/board/card-detail.tsx", import.meta.url), "utf8");
+  assert.match(detail, /offeredElsewhere\(/);
+  assert.match(detail, /listed by another agent/);
 });

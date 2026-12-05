@@ -111,6 +111,8 @@ const TAB_API = {
   // The client desk: /api/organizations/:slug/desk, staff-only and only for a
   // business with a desk, like the workflow audit above (1 Dec 2026).
   "/deck/desk": "/api/organizations",
+  // Bayut: /api/organizations/:slug/workflow-board/bayut, admins and SFS staff (5 Dec 2026).
+  "/deck/bayut": "/api/organizations",
   "/deck/catalogue": "/api/catalog",
   "/deck/channels": "/api/channels",
   // Phone notifications: each person's own phones, for staff and admins alike,

@@ -61,7 +61,9 @@ const [A, B, C, D, E, F, O] = [id(21), id(22), id(23), id(24), id(25), id(26), i
 const TZ = "Asia/Dubai";
 const TODAY = "2026-11-23";
 const aisha = { employeeId: AISHA };
-const asAisha = { employeeId: AISHA, seesAll: false };
+// Who sees which unit is the-workflow-board-records' business (5 Dec 2026): here the
+// office looks, so Bayut's rules are tried on every agent's units.
+const asAisha = { employeeId: AISHA, seesAll: true };
 const TOKEN = "bayut-sandbox-token-0000-7c3d";
 const url = (photoId) => `https://api.nexusagenticos.com/portal-photos/${photoId}.jpg`;
 const BAY_SQUARE = "UAE › Dubai › Business Bay › Bay Square";

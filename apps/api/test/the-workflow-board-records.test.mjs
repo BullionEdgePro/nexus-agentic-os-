@@ -145,7 +145,9 @@ let dealA; // Lead A, rent
 let dealB; // Owner B, sale
 let unitU1;
 
-test("1. a staff member sees their own book's deals and the whole inventory", db, async () => {
+// Staff see only the properties they list (5 Dec 2026): a unit they made or are the
+// agent of; an admin sees every unit.
+test("1. a staff member sees their own book's deals and only the units they list", db, async () => {
   dealA = await lib.createDeal(SFS, aisha, asAisha, { contactId: CA, purpose: "rent" });
   assert.equal(dealA.step, "D4");
   assert.equal(dealA.agent?.name, "Aisha");
@@ -156,20 +158,40 @@ test("1. a staff member sees their own book's deals and the whole inventory", db
   const mine = await board(asAisha);
   assert.deepEqual(mine.deals.map((d) => d.contact.name), ["Lead A"]);
   assert.equal(mine.hidden.D3, 1);
-  const theirs = mine.units.find((u) => u.id === ownersUnit.id);
-  assert.equal(theirs.owner.contactId, CB);
-  assert.equal(theirs.owner.name, null);
-  assert.equal(theirs.agent.name, "Bilal");
+  assert.equal(mine.units.find((u) => u.id === ownersUnit.id), undefined, "Bilal's listing is not Aisha's");
 
   assert.equal((await board(asBilal)).units.find((u) => u.id === ownersUnit.id).owner.name, "Owner B");
+  assert.equal((await board(asOperator)).units.find((u) => u.id === ownersUnit.id).agent.name, "Bilal");
   assert.deepEqual((await board(asOperator)).deals.map((d) => d.contact.name).sort(), ["Lead A", "Owner B"]);
   assert.deepEqual(Object.keys((await board(asOperator)).hidden), []);
 
-  // "View as staff" names nobody, so it holds no book: units, counts, no deals.
+  // "View as staff" names nobody, so it holds no book and lists nothing: counts only.
   const preview = await board(asPreview);
   assert.equal(preview.deals.length, 0);
   assert.equal(preview.hidden.D4, 1);
-  assert.ok(preview.units.length >= 1);
+  assert.equal(preview.units.length, 0);
+});
+
+test("1c. a unit is a staff member's when they made it or are its agent; an admin's pick moves it", db, async () => {
+  const made = await lib.createUnit(SFS, aisha, asAisha, { reference: "Made by Aisha for Bilal", agentEmployeeId: STAFF_B });
+  const byAdmin = await lib.createUnit(SFS, { adminId: null }, asOperator, { reference: "Admin's, nobody's agent" });
+  const ids = async (viewer) => (await board(viewer)).units.map((u) => u.id);
+
+  assert.ok((await ids(asAisha)).includes(made.id), "she listed it");
+  assert.ok((await ids(asBilal)).includes(made.id), "he is its agent");
+  assert.ok(!(await ids(asAisha)).includes(byAdmin.id));
+  assert.ok(!(await ids(asBilal)).includes(byAdmin.id));
+  assert.ok((await ids(asOperator)).includes(byAdmin.id));
+
+  assert.equal(await lib.seesUnit(SFS, asBilal, byAdmin.id), false);
+  assert.equal(await lib.seesUnit(SFS, asOperator, byAdmin.id), true);
+  await lib.updateUnit(SFS, { adminId: null }, asOperator, byAdmin.id, { agentEmployeeId: STAFF_B });
+  assert.equal(await lib.seesUnit(SFS, asBilal, byAdmin.id), true);
+  assert.ok((await ids(asBilal)).includes(byAdmin.id), "the admin made him its agent");
+
+  // Someone else's unit opens nothing: no write, no history.
+  assert.equal(await lib.updateUnit(SFS, aisha, asAisha, byAdmin.id, { title: "Probe" }), null);
+  assert.equal(await lib.cardHistory(SFS, asAisha, "unit", byAdmin.id), null);
 });
 
 test("1b. a colleague's client cannot be put on the board, or named as an owner, by id (final review)", db, async () => {
@@ -218,7 +240,9 @@ test("4. a move lands once, on the step it set out from, and classifies a unit",
   assert.equal(first.ok.step, "S6");
   assert.equal(first.ok.purpose, "rent");
   assert.ok(Date.now() - Date.parse(first.ok.inStepSince) < 60_000);
-  assert.deepEqual(await lib.moveUnit(SFS, TZ, bilal, asBilal, unitU1.id, "S5", "S6"), { moved: "S6" });
+  assert.deepEqual(await lib.moveUnit(SFS, TZ, aisha, asOperator, unitU1.id, "S5", "S6"), { moved: "S6" });
+  // Bilal does not list it, so he cannot reach it at all.
+  assert.equal(await lib.moveUnit(SFS, TZ, bilal, asBilal, unitU1.id, "S6", "S7"), null);
   const moves = await movesOf("unit_id", unitU1.id);
   assert.deepEqual(
     moves.map((m) => [m.kind, m.from_step, m.to_step, m.by_employee_id]),
@@ -254,7 +278,8 @@ test("6. a permit that lapsed while advertised is still on the board, against th
      values ($1, 'S10', 'Lapsed listing', 'sale', '2026-01-01', '70001', ((now() at time zone 'Asia/Dubai')::date - 1)) returning id`,
     [SFS]
   );
-  const b = await board(asAisha);
+  // Nobody's listing: only an admin sees it.
+  const b = await board(asOperator);
   assert.equal(b.today, dubaiToday());
   const lapsed = b.units.find((u) => u.id === rows[0].id);
   assert.ok(lapsed);
@@ -309,7 +334,7 @@ test("11. units matched to a deal, and only to a deal you can see", db, async ()
   const linked = await lib.linkUnit(SFS, aisha, asAisha, deal.id, unitU1.id);
   assert.deepEqual(linked.unitIds, [unitU1.id]);
   assert.deepEqual((await board(asAisha)).units.find((u) => u.id === unitU1.id).dealIds, [deal.id]);
-  assert.deepEqual((await board(asBilal)).units.find((u) => u.id === unitU1.id).dealIds, []);
+  assert.equal((await board(asBilal)).units.find((u) => u.id === unitU1.id), undefined);
   assert.equal(await lib.linkUnit(SFS, aisha, asAisha, dealB.id, unitU1.id), null);
   assert.deepEqual((await lib.unlinkUnit(SFS, aisha, asAisha, deal.id, unitU1.id)).unitIds, []);
 });

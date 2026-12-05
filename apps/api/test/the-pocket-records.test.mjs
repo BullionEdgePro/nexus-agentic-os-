@@ -97,6 +97,8 @@ before(async () => {
     `insert into property_units (id, organization_id, step, reference, closed_at, closed_reason) values ($1, $2, 'S5', 'Closed · 1', now(), 'withdrawn')`,
     [C, SFS]
   );
+  // Staff see only the properties they list (5 Dec 2026): the units Aisha works here are hers.
+  await owner.query(`update property_units set agent_employee_id = $1 where id = any($2::uuid[])`, [AISHA, [U, C]]);
   await owner.query(
     `insert into contacts (id, organization_id, wa_id, display_name, owner_employee_id) values
        ($1, $4, '971501112233', 'Sara Khan', $5), ($2, $4, '971502223344', 'Omar Haddad', $6), ($3, $4, '971503334455', 'Rana Ali', $5)`,

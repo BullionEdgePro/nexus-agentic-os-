@@ -203,7 +203,7 @@ test("8. the buyer's own agent is their contact and hears of their interest (fin
   await owner.query(`insert into contacts (id, organization_id, wa_id, display_name, owner_employee_id) values ($1, $2, '971502223344', 'Omar Haddad', $3)`, [OMAR, SFS, BILAL]);
   await owner.query(`insert into property_deals (id, organization_id, contact_id, step, purpose, budget_aed) values ($1, $2, $3, 'D4', 'sale', 1200000)`, [D_OMAR, SFS, OMAR]);
   // Bilal shares Aisha's listing with his own client.
-  const bilalsToken = (await lib.createPocketShare(SFS, R, D_OMAR, { employeeId: BILAL }, { employeeId: BILAL, seesAll: false }, TODAY)).token;
+  const bilalsToken = (await lib.createPocketShare(SFS, R, D_OMAR, { employeeId: BILAL }, { employeeId: BILAL, seesAll: true }, TODAY)).token; // an admin shares it on Bilal's behalf: R is not his listing
   const { view } = await lib.pocketShareView(bilalsToken);
   assert.deepEqual(view.agent, { name: "Aisha Khan", firstName: "Aisha", brn: "45678", whatsapp: "971500000001" }, "the listing agent and licence stay");
   assert.deepEqual(view.contact, { name: "Bilal Ahmed", firstName: "Bilal", whatsapp: "971500000002" });

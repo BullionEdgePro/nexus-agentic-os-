@@ -26,6 +26,8 @@ const stub = (name) => async (...args) => {
 
 mock.module("@nexus/db", {
   exports: {
+    // Staff reach only the units they list (5 Dec 2026): the guard on every units/:id route.
+    seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => ({ [SFS.slug]: SFS, [ZIP.slug]: ZIP })[slug] ?? null,
     getBoard: stub("getBoard"),
     createUnit: stub("createUnit"),
@@ -254,4 +256,35 @@ test("fields are checked; unknown ones, and the step and purpose, are dropped", 
     fields: { reference: "Tower 1" },
   });
   assert.deepEqual(parseDealFields({ kycDone: true, ejariNumber: " ", step: "D9" }), { fields: { kycDone: true, ejariNumber: null } });
+});
+
+// Staff see only the properties they list (5 Dec 2026): a unit they do not list is
+// not found on every unit route, and nothing behind the guard runs. An admin is not asked.
+test("staff reach only the units they list: every unit route answers Card not found", async () => {
+  answers.seesUnit = false;
+  const B = `/${SFS.slug}/workflow-board/units/u-bilal`;
+  for (const [method, path, body] of [
+    ["PATCH", B, { title: "Probe" }],
+    ["POST", `${B}/move`, { from: "S5", to: "S6" }],
+    ["POST", `${B}/close`, { reason: "withdrawn" }],
+    ["GET", `${B}/photos/p1`],
+    ["POST", `${B}/photos/order`, { ids: ["p1"] }],
+    ["DELETE", `${B}/photos/p1`],
+    ["POST", `${B}/portals/bayut`, { wanted: true }],
+    ["POST", `${B}/bayut-import/take-off`, {}],
+    ["POST", `${B}/pocket`, { pocket: true }],
+    ["POST", `${B}/pocket/shares`, { dealId: "d1" }],
+    ["DELETE", `${B}/pocket/shares/s1`],
+  ]) {
+    const res = await send(STAFF, method, path, body);
+    assert.equal(res.status, 404, `${method} ${path}`);
+    assert.deepEqual(await res.json(), { error: "Card not found" }, `${method} ${path}`);
+  }
+  assert.deepEqual([...new Set(calls.map(([name]) => name))], ["seesUnit"]);
+  assert.deepEqual(calls[0][1], [SFS.id, { employeeId: "emp-aisha", seesAll: false }, "u-bilal"]);
+
+  calls.length = 0;
+  answers.unitPhotoBytes = Buffer.from("jpeg");
+  assert.equal((await send(OPERATOR, "GET", `${B}/photos/p1`)).status, 200);
+  assert.ok(!calls.some(([name]) => name === "seesUnit"), "an admin sees every unit");
 });

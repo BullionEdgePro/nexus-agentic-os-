@@ -44,7 +44,9 @@ const ASLEEP = id(3); // an inactive business
 const AISHA = id(11);
 const [A, B, C, D] = [id(21), id(22), id(23), id(24)];
 const TZ = "Asia/Dubai";
-const asAisha = { employeeId: AISHA, seesAll: false };
+// Who sees which unit is the-workflow-board-records' business (5 Dec 2026): here the
+// office looks, so Property Finder's rules are tried on every agent's units.
+const asAisha = { employeeId: AISHA, seesAll: true };
 const KEY = "pfkey-0000-1a2b";
 const SECRET = "pf-secret-value-9";
 

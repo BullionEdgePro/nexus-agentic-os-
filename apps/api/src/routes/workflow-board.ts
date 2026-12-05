@@ -45,6 +45,7 @@ import {
   type UnitFields,
   type Viewer,
   bayutImportCard,
+  seesUnit,
   bayutImportSummary,
   setBayutImport,
 } from "@nexus/db";
@@ -315,6 +316,24 @@ function closeBody(raw: Record<string, unknown>): { reason: string; note: string
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
+
+/**
+ * Staff see only the properties they list (5 Dec 2026): before any route on one
+ * unit, a staff member who neither made it nor is its agent is told it is not
+ * found, and nothing behind it runs. An admin sees every unit.
+ */
+async function unitGuard(c: Context, next: () => Promise<void>) {
+  const scope = scopeOf(c);
+  // An admin sees every unit; "View as staff" names nobody and is an admin
+  // looking, whose writes already answer look-only.
+  if (scope.role === "operator" || !scope.employeeId) return next();
+  const organization = await findOrganizationBySlug(c.req.param("slug") ?? "");
+  if (!organization) return next();
+  if (!(await seesUnit(organization.id, viewerOf(scope), c.req.param("id") ?? ""))) return c.json({ error: "Card not found" }, 404);
+  return next();
+}
+workflowBoardRoute.use("/:slug/workflow-board/units/:id", unitGuard);
+workflowBoardRoute.use("/:slug/workflow-board/units/:id/*", unitGuard);
 
 workflowBoardRoute.get("/:slug/workflow-board", async (c) => {
   const { organization, answer } = await boardBusiness(c);
@@ -870,6 +889,26 @@ workflowBoardRoute.post("/:slug/workflow-board/portal-settings/bayut/check", asy
   return c.json({ ...(await settingsView(organization.id)), accountChanged });
 });
 
+// The Bayut page for everyone at the business (5 Dec 2026): whether Bayut is
+// connected and whether listings are brought in. Never the token; its ending
+// and the account's users and agent links stay an admin's.
+workflowBoardRoute.get("/:slug/workflow-board/bayut", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const view = await bayutConnectionView(organization.id);
+  const admin = scopeOf(c).role === "operator";
+  return c.json({
+    bayut: {
+      saved: view.saved,
+      agencyName: view.agencyName,
+      tokenEnding: admin ? view.tokenEnding : null,
+      checkedAt: view.checkedAt,
+      checkError: view.checkError,
+    },
+    bayutImport: await bayutImportSummary(organization.id),
+  });
+});
+
 // "Bring our Bayut listings onto the board" (5 Dec 2026): on runs a cycle at once.
 workflowBoardRoute.put("/:slug/workflow-board/portal-settings/bayut/import", async (c) => {
   const { organization, answer } = await adminBusiness(c);
@@ -881,10 +920,12 @@ workflowBoardRoute.put("/:slug/workflow-board/portal-settings/bayut/import", asy
   return c.json(await settingsView(organization.id));
 });
 
-// "Check Bayut now": one sync cycle, queued (the queue keeps one at a time).
+// "Check Bayut now": one sync cycle, queued (the queue keeps one at a time). Staff
+// ask for it too (5 Dec 2026); a look-only preview does not.
 workflowBoardRoute.post("/:slug/workflow-board/portal-settings/bayut/sync", async (c) => {
-  const { organization, answer } = await adminBusiness(c);
-  if (!organization) return answer;
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const organization = w.organization;
   if (!(await bayutToken(organization.id))) return c.json({ error: BAYUT_NO_TOKEN }, 404);
   if (!mayCheckBayut(organization.id)) return c.json({ error: CHECKING }, 409);
   await queueBayutCycle();

@@ -157,6 +157,9 @@ const KEEP_PERMIT = "An advertised unit keeps its Form A date, Trakheesi permit 
 
 // $1 business, $2 sees all, $3 the viewer's employee id.
 export const SEES_DEAL = `($2::boolean or ct.owner_employee_id = $3::uuid or d.agent_employee_id = $3::uuid)`;
+// Staff see only the properties they list (5 Dec 2026): a unit they made or are the agent of.
+// An admin sees every unit; "View as staff" names nobody, so it sees none.
+export const SEES_UNIT = `($2::boolean or u.agent_employee_id = $3::uuid or u.created_by_employee_id = $3::uuid)`;
 
 const UNIT_SELECT = `
   select u.id, u.step, u.in_step_since, u.reference, u.community, u.property_type, u.bedrooms, u.purpose,
@@ -204,7 +207,7 @@ const UNIT_SELECT = `
     from property_units u
     left join contacts oc on oc.id = u.owner_contact_id
     left join employees ag on ag.id = u.agent_employee_id
-   where u.organization_id = $1`;
+   where u.organization_id = $1 and ${SEES_UNIT}`;
 
 const DEAL_SELECT = `
   select d.id, d.step, d.in_step_since, d.contact_id, d.purpose,
@@ -383,6 +386,18 @@ async function readUnit(organizationId: string, viewer: Viewer, id: string, lock
  * parameters start at $4). For the portal listings module; the caller runs it
  * inside withTenant.
  */
+/** Whether this viewer may see the unit at all (staff: only the ones they list). */
+export async function seesUnit(organizationId: string, viewer: Viewer, unitId: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(unitId)) return false;
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(
+      `select 1 from property_units u where u.organization_id = $1 and u.id = $4 and ${SEES_UNIT}`,
+      [...viewArgs(organizationId, viewer), unitId]
+    );
+    return rows.length > 0;
+  });
+}
+
 export async function unitsWhere(
   organizationId: string,
   viewer: Viewer,

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Board } from "@nexus/shared";
-import type { PortalSettingsData } from "@/lib/api";
+import type { BayutStatusData } from "@/lib/api";
 import { WHERE_WORD, bayutCounts, bayutRows, canTakeOff, rowMatches, type BayutRow } from "@/lib/workflow/bayut-listings";
 
 /** Profolio, Bayut's own dashboard (5 Dec 2026): opened in a new tab, never driven by Nexus. */
@@ -19,12 +19,15 @@ const when = (iso: string, timezone: string) => {
 };
 const aed = (n: number | null) => (n === null ? "—" : `AED ${Math.round(n).toLocaleString("en-US")}`);
 
-/** The connection, in one line. */
-export function connectionLine(s: PortalSettingsData, timezone: string): string {
+/** The connection, in one line. Staff are not shown the token's ending, nor told to paste one. */
+export function connectionLine(s: BayutStatusData, timezone: string, admin = true): string {
   const b = s.bayut;
-  if (!b.saved) return "Bayut is not connected. Paste the API token in Portal settings on the Workflow board.";
+  if (!b.saved) {
+    return admin ? "Bayut is not connected. Paste the API token in Portal settings on the Workflow board." : "Bayut is not connected yet. Ask an admin to connect Bayut.";
+  }
   if (b.checkError) return `Bayut token saved, but the last check did not pass: ${b.checkError}`;
-  return `Connected to ${b.agencyName ?? "Bayut"} — token ending ${b.tokenEnding ?? "····"}${b.checkedAt ? `, checked ${when(b.checkedAt, timezone)}` : ""}`;
+  const ending = admin ? ` — token ending ${b.tokenEnding ?? "····"}` : "";
+  return `Connected to ${b.agencyName ?? "Bayut"}${ending}${b.checkedAt ? `, checked ${when(b.checkedAt, timezone)}` : ""}`;
 }
 
 export function BayutListingsView({
@@ -34,13 +37,16 @@ export function BayutListingsView({
   message,
   photoSrc,
   cardHref,
+  canSwitch = true,
   onImport,
   onCheckNow,
   onRefresh,
   onTakeOff,
 }: {
-  settings: PortalSettingsData;
+  settings: BayutStatusData;
   board: Board;
+  /** An admin's: the switch. Staff see it, and their own listings only (5 Dec 2026). */
+  canSwitch?: boolean;
   timezone: string;
   message: string;
   photoSrc: (unitId: string, photoId: string) => string;
@@ -70,17 +76,26 @@ export function BayutListingsView({
   return (
     <>
       <section className="wf-window-part wf-bayut-top">
-        <p className={connected ? "wf-board-status" : "wf-board-portal-warn"}>{connectionLine(settings, timezone)}</p>
+        <p className={connected ? "wf-board-status" : "wf-board-portal-warn"}>{connectionLine(settings, timezone, canSwitch)}</p>
         {settings.bayut.saved ? (
           <>
             <label className="wf-board-flag wf-bayut-switch">
-              <input type="checkbox" checked={imp.on} disabled={!connected} onChange={(e) => onImport(e.target.checked)} />{" "}
+              <input
+                type="checkbox"
+                checked={imp.on}
+                disabled={!connected || !canSwitch}
+                onChange={(e) => onImport(e.target.checked)}
+              />{" "}
               <strong>Bring our Bayut listings onto the board</strong>
             </label>
             <p className="wf-board-empty">
-              {imp.on
-                ? `${imp.cards} ${imp.cards === 1 ? "card" : "cards"} brought in from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : " · reading Bayut now"}. Checked every 10 minutes.`
-                : "Off: only units made in Nexus show here. On: every listing on your Bayut account becomes a card on Rent units or Sale units, kept up to date from Bayut."}
+              {!canSwitch
+                ? imp.on
+                  ? `${counts.fromBayut} of your listings ${counts.fromBayut === 1 ? "is" : "are"} from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : ""}. Checked every 10 minutes. An admin turns this on or off.`
+                  : "Off: your Bayut listings are not brought onto the board yet. An admin turns this on or off."
+                : imp.on
+                  ? `${imp.cards} ${imp.cards === 1 ? "card" : "cards"} brought in from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : " · reading Bayut now"}. Checked every 10 minutes.`
+                  : "Off: only units made in Nexus show here. On: every listing on your Bayut account becomes a card on Rent units or Sale units, kept up to date from Bayut."}
             </p>
             <div className="kit-pills">
               <button type="button" className="kit-pill" disabled={!connected} onClick={onCheckNow}>
@@ -131,7 +146,9 @@ export function BayutListingsView({
         />
         {rows.length === 0 ? (
           <p className="wf-board-empty">
-            No Bayut listings on the board yet.{imp.on ? "" : " Turn on “Bring our Bayut listings onto the board” to see the ones already on Bayut."}
+            {canSwitch
+              ? `No Bayut listings on the board yet.${imp.on ? "" : " Turn on “Bring our Bayut listings onto the board” to see the ones already on Bayut."}`
+              : "None of your listings are on Bayut. A listing shows here when you made it in Nexus or Bayut names you as its agent."}
           </p>
         ) : shown.length === 0 ? (
           <p className="wf-board-empty">Nothing matches “{query}”.</p>

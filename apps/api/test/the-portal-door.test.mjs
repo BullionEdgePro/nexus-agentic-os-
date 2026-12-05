@@ -22,6 +22,8 @@ const stub = (name) => async (...args) => {
 
 mock.module("@nexus/db", {
   exports: {
+    // Staff reach only the units they list (5 Dec 2026): the guard on every units/:id route.
+    seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     getBoard: stub("getBoard"),
     createUnit: stub("createUnit"),

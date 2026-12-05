@@ -2923,7 +2923,6 @@ export function linkBayutAgent(slug: BusinessSlug, employeeId: string, bayutUser
   });
 }
 
-/** Bayut's deep locations matching `q` (3+ characters) in the unit's city (blank is Dubai), for a card's Bayut location. */
 /** "Bring our Bayut listings onto the board" (5 Dec 2026); on runs a check at once. */
 export function setBayutImportOn(slug: BusinessSlug, on: boolean): Promise<PortalSettingsData> {
   return request(`/api/organizations/${slug}/workflow-board/portal-settings/bayut/import`, { method: "PUT", body: JSON.stringify({ on }) });
@@ -2939,6 +2938,17 @@ export function takeOffBayut(slug: BusinessSlug, unitId: string): Promise<BoardU
   return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/bayut-import/take-off`, { method: "POST" });
 }
 
+/** What everyone at the business sees on the Bayut page (5 Dec 2026): never the token; its ending only for an admin. */
+export type BayutStatusData = {
+  bayut: { saved: boolean; agencyName: string | null; tokenEnding: string | null; checkedAt: string | null; checkError: string | null };
+  bayutImport: PortalSettingsData["bayutImport"];
+};
+
+export function getBayutStatus(slug: BusinessSlug): Promise<BayutStatusData> {
+  return request(`/api/organizations/${slug}/workflow-board/bayut`);
+}
+
+/** Bayut's deep locations matching `q` (3+ characters) in the unit's city (blank is Dubai), for a card's Bayut location. */
 export function searchBayutLocations(slug: BusinessSlug, q: string, city: string): Promise<BayutLocation[]> {
   return request(`/api/organizations/${slug}/workflow-board/bayut/locations?q=${encodeURIComponent(q)}&city=${encodeURIComponent(city)}`);
 }

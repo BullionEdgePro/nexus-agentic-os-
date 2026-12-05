@@ -29,6 +29,8 @@ const called = (name) => calls.filter(([n]) => n === name).map(([, a]) => a);
 
 mock.module("@nexus/db", {
   exports: {
+    // Staff reach only the units they list (5 Dec 2026): the guard on every units/:id route.
+    seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     getBoard: stub("getBoard"), createUnit: stub("createUnit"), updateUnit: stub("updateUnit"), moveUnit: stub("moveUnit"),
     closeUnit: stub("closeUnit"), createDeal: stub("createDeal"), updateDeal: stub("updateDeal"), moveDeal: stub("moveDeal"),
