@@ -90,7 +90,13 @@ organizationsRoute.get("/:slug/conversations", async (c) => {
   const reader = readerOf(scope);
   // A staff member gets their own conversations only; the admin, the business.
   const viewer = scope?.role === "employee" ? scope.employeeId ?? "00000000-0000-0000-0000-000000000000" : null;
-  const conversations = await getConversationsForOrganization(organization.id, 200, reader, viewer);
+  // The chat a link points at is listed even when empty, so a brand-new
+  // customer's chat still opens; the staff rule above still decides who may
+  // see it. 500, not 200: empty chats are now left out, and SFS alone has
+  // ~300 real ones (5 Dec 2026).
+  const asked = c.req.query("with") ?? "";
+  const include = /^[0-9a-f-]{36}$/i.test(asked) ? asked : null;
+  const conversations = await getConversationsForOrganization(organization.id, 500, reader, viewer, include);
   return c.json({ conversations });
 });
 

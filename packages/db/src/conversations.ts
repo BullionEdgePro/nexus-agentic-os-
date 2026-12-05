@@ -1,5 +1,5 @@
 import { getPool, withAllTenants } from "./client.js";
-import type { BusinessSlug, ConversationSummary, ConversationChannel } from "@nexus/shared";
+import type { BusinessSlug, ConversationSummary, ConversationChannel, ConversationSourceKind } from "@nexus/shared";
 
 interface ConversationSummaryRow {
   id: string;
@@ -22,6 +22,8 @@ interface ConversationSummaryRow {
   snoozed_until?: string | null;
   snoozed_at?: string | null;
   lead_category?: string | null;
+  source_kind?: string | null;
+  source_detail?: string | null;
 }
 
 /**
@@ -86,6 +88,7 @@ function toSummary(row: ConversationSummaryRow): ConversationSummary {
     snoozedUntil: row.snoozed_until ?? null,
     snoozedAt: row.snoozed_at ?? null,
     leadCategory: row.lead_category ?? null,
+    source: { kind: (row.source_kind ?? "whatsapp") as ConversationSourceKind, detail: row.source_detail ?? null },
   };
 }
 
@@ -106,7 +109,14 @@ export async function getConversationsForOrganization(
    * SQL, not by the screen — the inbox's "My chats" used to be a client-side
    * filter over the whole business (22 Oct 2026).
    */
-  viewer: string | null = null
+  viewer: string | null = null,
+  /**
+   * A chat to list even when it is empty: the one a link points at (5 Dec
+   * 2026). Empty chats are otherwise left out — every customer added to a
+   * business gets one, and an import of 2,284 filled SFS's whole list with
+   * them, hiding 295 staff chats from the admin. The viewer rule still applies.
+   */
+  include: string | null = null
 ): Promise<ConversationSummary[]> {
   const { rows } = await getPool().query<ConversationSummaryRow>(
     `select
@@ -131,6 +141,25 @@ export async function getConversationsForOrganization(
        (select la.category from lead_assessments la
          where la.conversation_id = c.id
          order by la.created_at desc limit 1) as lead_category,
+       -- WHERE IT CAME FROM (5 Dec 2026), most specific first, from what is
+       -- already recorded: the ad Meta named (116), a staff member's link
+       -- (074), a campaign sent before they first wrote, the channel, then the
+       -- staff member whose own number the chat is on (079).
+       case
+         when c.ad_referral is not null then 'ad'
+         when c.referred_by_employee_id is not null then 'staff_link'
+         when camp.name is not null then 'campaign'
+         when c.channel in ('facebook', 'instagram', 'email') then c.channel
+         when held.full_name is not null then 'staff_number'
+         else 'whatsapp'
+       end as source_kind,
+       case
+         when c.ad_referral is not null then nullif(left(c.ad_referral->>'headline', 120), '')
+         when c.referred_by_employee_id is not null then refr.full_name
+         when camp.name is not null then camp.name
+         when c.channel in ('facebook', 'instagram', 'email') then null
+         else held.full_name
+       end as source_detail,
        -- UNREAD FOR THIS READER: customer messages after their last look. A
        -- thread they have never opened counts from our last reply instead, so
        -- old history does not arrive as 40 unread.
@@ -154,6 +183,30 @@ export async function getConversationsForOrganization(
      from conversations c
      join contacts ct on ct.id = c.contact_id
      left join employees e on e.id = c.employee_id
+     left join employees refr on refr.id = c.referred_by_employee_id
+     -- The latest campaign this customer was sent BEFORE they first wrote (or
+     -- at all, if they never have). One sent after they wrote did not bring them.
+     left join lateral (
+       select coalesce(nullif(b.email_subject, ''), mt.meta_template_name, 'A campaign') as name
+         from broadcast_recipients br
+         join broadcasts b on b.id = br.broadcast_id
+         left join message_templates mt on mt.id = b.template_id
+        where br.contact_id = c.contact_id
+          and br.sent_at is not null
+          and br.sent_at <= coalesce(
+                (select min(mi.created_at) from messages mi
+                  where mi.conversation_id = c.id and mi.direction = 'inbound'),
+                now())
+        order by br.sent_at desc
+        limit 1
+     ) camp on true
+     -- The staff member whose own WhatsApp line this chat is on.
+     left join lateral (
+       select eh.full_name from employees eh
+        where c.phone_number_id is not null and eh.whatsapp_phone_number_id = c.phone_number_id
+        order by eh.is_active desc
+        limit 1
+     ) held on true
      left join conversation_reads rd on rd.conversation_id = c.id and rd.reader = $3
      left join lateral (
        select body, created_at, direction from messages
@@ -173,9 +226,10 @@ export async function getConversationsForOrganization(
      -- at all; this decides which of them are its own.
      where coalesce(c.routed_organization_id, c.organization_id) = $1
        and ($4::uuid is null or c.employee_id = $4::uuid or $4::uuid = any(coalesce(c.collaborator_ids, '{}')))
+       and (lm.created_at is not null or c.id = $5::uuid)
      order by coalesce(lm.created_at, c.opened_at) desc
      limit $2`,
-    [organizationId, limit, reader, viewer]
+    [organizationId, limit, reader, viewer, include]
   );
   return rows.map(toSummary);
 }
@@ -653,4 +707,30 @@ export async function pauseAiForContact(contactId: string, hours = 24): Promise<
  */
 export async function resumeAiForContact(contactId: string): Promise<void> {
   await getPool().query(`update contacts set ai_paused_until = null where id = $1`, [contactId]);
+}
+
+/**
+ * Keep the Facebook/Instagram ad that brought this customer (5 Dec 2026).
+ *
+ * Meta sends a `referral` on the first message of a "click to WhatsApp" ad
+ * chat. Only the FIRST ad is kept — a later one never overwrites it — and only
+ * the fields the inbox shows, each capped. Anything that is not an ad referral
+ * (absent, not an object, nothing usable in it) is ignored.
+ */
+export async function recordAdReferral(conversationId: string, referral: unknown): Promise<boolean> {
+  if (!referral || typeof referral !== "object") return false;
+  const r = referral as Record<string, unknown>;
+  const pick = (key: string, max: number) => (typeof r[key] === "string" && r[key] ? String(r[key]).slice(0, max) : undefined);
+  const kept = {
+    source_type: pick("source_type", 20),
+    source_id: pick("source_id", 80),
+    source_url: pick("source_url", 500),
+    headline: pick("headline", 200),
+  };
+  if (!kept.source_type && !kept.source_url && !kept.headline) return false;
+  const { rowCount } = await getPool().query(
+    `update conversations set ad_referral = $2::jsonb where id = $1 and ad_referral is null`,
+    [conversationId, JSON.stringify(kept)]
+  );
+  return (rowCount ?? 0) > 0;
 }

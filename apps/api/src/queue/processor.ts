@@ -41,6 +41,7 @@ import {
   assignContactOwnerIfUnowned,
   isolated,
   withRecovery,
+  recordAdReferral,
 } from "@nexus/db";
 import type { SharedNumberBusiness } from "@nexus/db";
 import { findEmployeeByCode, attributeConversation, optOutOfReengagement } from "@nexus/db";
@@ -827,6 +828,17 @@ async function answerOneMessage(
   // `isHumanHandoff` is reassigned below when the flag turns out to be stale.
   const { conversationId, contactId, messageId, replayOf, aiPausedUntil } = inboundResult;
   let { isHumanHandoff } = inboundResult;
+
+  // THE AD THAT BROUGHT THEM (5 Dec 2026). A "click to WhatsApp" Facebook or
+  // Instagram ad arrives as Meta's `referral` on the message; it was thrown
+  // away, so the inbox could not say a chat came from an ad. Kept here, before
+  // any early return (a staff member's own line, an opt-out, triage), and
+  // isolated: a failure must never cost the customer their reply.
+  if (message.referral) {
+    await isolated(() => recordAdReferral(conversationId, message.referral)).catch((err) =>
+      logger.warn({ err, conversationId }, "Could not keep the ad that brought this customer")
+    );
+  }
 
   // SEEN BEFORE IS NOT THE SAME AS ANSWERED, and treating them as one thing
   // dropped customer messages.

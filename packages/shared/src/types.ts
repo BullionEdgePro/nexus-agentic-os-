@@ -178,6 +178,27 @@ export interface AgentConfig {
 // Unified Inbox REST/WS DTOs
 // ============================================================
 
+/**
+ * Where a chat came from (5 Dec 2026), most specific first: a Facebook or
+ * Instagram ad, a reply to a campaign, a staff member's referral link, a staff
+ * member's own number, or the channel itself.
+ */
+export type ConversationSourceKind =
+  | "ad"
+  | "campaign"
+  | "staff_link"
+  | "staff_number"
+  | "whatsapp"
+  | "facebook"
+  | "instagram"
+  | "email";
+
+export interface ConversationSource {
+  kind: ConversationSourceKind;
+  /** The ad's headline, the campaign, or the staff member — when there is one. */
+  detail: string | null;
+}
+
 export interface ConversationSummary {
   id: string;
   contactId: string;
@@ -240,6 +261,8 @@ export interface ConversationSummary {
   snoozedAt?: string | null;
   /** The latest lead assessment's category — the queue's reason tag. */
   leadCategory?: string | null;
+  /** Where the chat came from (5 Dec 2026); worked out by the list query. */
+  source?: ConversationSource;
 }
 
 /** Something that happened to a thread, as opposed to something said in it. */

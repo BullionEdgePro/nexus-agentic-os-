@@ -1,0 +1,203 @@
+// An admin sees every staff member's chats, and where each one came from.
+//
+// FOUND 5 DEC 2026 (the owner: "lets the admin can monitor all the employees
+// chat to their client"). The admin inbox loads a business's newest 200 chats,
+// and every customer added to a business gets an empty chat. That day 2,284
+// Damac owners were added to SFS for Bulk: 198 of the 200 slots went to empty
+// chats, and 295 staff chats with real messages could not be seen at all. The
+// staff filter, built from the loaded list, offered only two people.
+//
+// And the owner: "add the tab also where we can find out where is that came
+// from facebook, email, whatsapp etc be smart on it". Each chat now carries
+// where it came from, worked out from what Nexus already records: a Facebook
+// or Instagram ad (kept from now on), a staff member's referral link, a reply
+// to a campaign, a staff member's own number, or the channel itself.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const OWNER_URL = process.env.AUDIT_TEST_OWNER_URL;
+const APP_URL = process.env.AUDIT_TEST_APP_URL;
+const db = { skip: !(OWNER_URL && APP_URL) && "set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL" };
+
+const ORG = "95959595-0000-4000-8000-000000000001";
+const BUSINESS_NUMBER = "959001";
+const ATIF = "95959595-0000-4000-8000-0000000000e1";
+const POOJA = "95959595-0000-4000-8000-0000000000e2";
+const ATIF_NUMBER = "959011";
+const person = (n) => `95959595-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+
+let owner;
+let dbTurn;
+let lib;
+const chat = {};
+
+/** A customer and their chat; `messages` 0 leaves it empty, as an import does. */
+async function customer(key, n, { channel = "whatsapp", employee = null, number = null, messages = 1, minutesAgo = 30 } = {}) {
+  await owner.query(`insert into contacts (id, organization_id, wa_id, channel, display_name) values ($1, $2, $3, $4, $5)`, [
+    person(n),
+    ORG,
+    `9715959000${String(n).padStart(2, "0")}`,
+    channel,
+    `Customer ${n}`,
+  ]);
+  const id = (
+    await owner.query(
+      `insert into conversations (organization_id, contact_id, channel, employee_id, phone_number_id)
+       values ($1, $2, $3, $4, $5) returning id`,
+      [ORG, person(n), channel, employee, number]
+    )
+  ).rows[0].id;
+  for (let m = 0; m < messages; m++) {
+    await owner.query(
+      `insert into messages (organization_id, conversation_id, contact_id, direction, sender_type, body, created_at)
+       values ($1, $2, $3, 'inbound', 'contact', 'Hello', now() - make_interval(mins => $4))`,
+      [ORG, id, person(n), minutesAgo - m]
+    );
+  }
+  chat[key] = id;
+  return id;
+}
+
+before(async () => {
+  if (db.skip) return;
+  const pg = (await import("pg")).default;
+  owner = new pg.Pool({ connectionString: OWNER_URL });
+  dbTurn = await owner.connect();
+  await dbTurn.query("select pg_advisory_lock(20261102)");
+  await owner.query(
+    `insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id, timezone, is_number_owner)
+     values ($1, 'monitor-org', 'Monitor Homes', $2, '859001', 'Asia/Dubai', true)`,
+    [ORG, BUSINESS_NUMBER]
+  );
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, is_active, whatsapp_phone_number_id)
+     values ($1, $3, 'MON1', 'Atif Ali', true, $4), ($2, $3, 'MON2', 'Pooja', true, null)`,
+    [ATIF, POOJA, ORG, ATIF_NUMBER]
+  );
+
+  await customer("atifs", 1, { employee: ATIF, number: ATIF_NUMBER, minutesAgo: 300 });
+  await customer("poojas", 2, { employee: POOJA, minutesAgo: 200 });
+  for (let n = 3; n <= 6; n++) await customer(`empty${n}`, n, { messages: 0 }); // the import: newest, empty
+  await customer("facebook", 7, { channel: "facebook", minutesAgo: 100 });
+  await customer("plain", 8, { minutesAgo: 90 });
+  await customer("linked", 9, { employee: POOJA, minutesAgo: 80 });
+  await owner.query(`update conversations set referred_by_employee_id = $1, referred_at = now() where id = $2`, [POOJA, chat.linked]);
+  await customer("ad", 10, { minutesAgo: 70 });
+  await owner.query(
+    `update conversations set ad_referral = '{"source_type":"ad","headline":"Damac Lagoons from AED 1.5M","source_url":"https://fb.me/abc"}'::jsonb
+      where id = $1`,
+    [chat.ad]
+  );
+
+  // A campaign sent an hour ago: customer 11 replied after it, customer 12 had
+  // written first (the campaign did not bring them).
+  const template = (
+    await owner.query(
+      `insert into message_templates (organization_id, meta_template_name, language, status, is_approved, body_param_count)
+       values ($1, 'damac_lagoons_launch', 'en', 'APPROVED', true, 0) returning id`,
+      [ORG]
+    )
+  ).rows[0].id;
+  const campaign = (
+    await owner.query(
+      `insert into broadcasts (organization_id, template_id, status, from_phone_number_id, audience_filter)
+       values ($1, $2, 'completed', $3, '{"scope":"admin-bulk"}') returning id`,
+      [ORG, template, ATIF_NUMBER]
+    )
+  ).rows[0].id;
+  await customer("replied", 11, { number: ATIF_NUMBER, minutesAgo: 20 });
+  await customer("wroteFirst", 12, { minutesAgo: 600 });
+  for (const n of [11, 12]) {
+    await owner.query(
+      `insert into broadcast_recipients (broadcast_id, contact_id, status, sent_at) values ($1, $2, 'sent', now() - interval '1 hour')`,
+      [campaign, person(n)]
+    );
+  }
+
+  process.env.DATABASE_URL = APP_URL;
+  lib = await import("@nexus/db");
+});
+
+after(async () => {
+  if (db.skip) return;
+  try {
+    await owner.query(`delete from broadcast_recipients where contact_id in (select id from contacts where organization_id = $1)`, [ORG]);
+    await owner.query(`delete from broadcasts where organization_id = $1`, [ORG]);
+    await owner.query(`delete from message_templates where organization_id = $1`, [ORG]);
+    await owner.query(`delete from messages where organization_id = $1`, [ORG]);
+    await owner.query(`delete from conversations where organization_id = $1`, [ORG]);
+    await owner.query(`delete from contacts where organization_id = $1`, [ORG]);
+    await owner.query(`delete from employees where organization_id = $1`, [ORG]);
+    await owner.query(`delete from organizations where id = $1`, [ORG]);
+  } finally {
+    if (dbTurn) {
+      await dbTurn.query("select pg_advisory_unlock(20261102)");
+      dbTurn.release();
+    }
+    await owner?.end();
+    await lib?.getPool().end();
+  }
+});
+
+const list = (opts = {}) =>
+  lib.withTenant(ORG, () =>
+    lib.getConversationsForOrganization(ORG, opts.limit ?? 500, null, opts.viewer ?? null, opts.include ?? null)
+  );
+
+test("an admin sees every staff member's chats; empty chats from an import do not crowd them out", db, async () => {
+  const ids = (await list({ limit: 4 })).map((c) => c.id);
+  // The four newest by date are the empty imported chats; they are left out,
+  // so the four newest chats with something in them are what fill the page.
+  for (const n of [3, 4, 5, 6]) assert.ok(!ids.includes(chat[`empty${n}`]), `empty chat ${n} left out`);
+  assert.equal(ids.length, 4);
+  const all = (await list()).map((c) => c.id);
+  assert.ok(all.includes(chat.atifs) && all.includes(chat.poojas), "both staff members' chats are there");
+});
+
+test("an empty chat asked for by id is still there, so a link to a new customer's chat opens", db, async () => {
+  const ids = (await list({ include: chat.empty3 })).map((c) => c.id);
+  assert.ok(ids.includes(chat.empty3));
+  assert.ok(!ids.includes(chat.empty4));
+});
+
+test("a staff member still sees only their own chats", db, async () => {
+  const ids = (await list({ viewer: POOJA, include: chat.atifs })).map((c) => c.id);
+  assert.deepEqual(new Set(ids), new Set([chat.poojas, chat.linked]));
+});
+
+test("each chat says where it came from", db, async () => {
+  const by = Object.fromEntries((await list()).map((c) => [c.id, c.source]));
+  assert.deepEqual(by[chat.ad], { kind: "ad", detail: "Damac Lagoons from AED 1.5M" });
+  assert.deepEqual(by[chat.linked], { kind: "staff_link", detail: "Pooja" });
+  assert.deepEqual(by[chat.replied], { kind: "campaign", detail: "damac_lagoons_launch" });
+  assert.deepEqual(by[chat.atifs], { kind: "staff_number", detail: "Atif Ali" });
+  assert.deepEqual(by[chat.facebook], { kind: "facebook", detail: null });
+  assert.deepEqual(by[chat.plain], { kind: "whatsapp", detail: null });
+  assert.deepEqual(by[chat.wroteFirst], { kind: "whatsapp", detail: null }, "a campaign sent after they wrote did not bring them");
+});
+
+test("an ad is remembered once: the first ad that brought them, never overwritten", db, async () => {
+  await lib.withTenant(ORG, () =>
+    lib.recordAdReferral(chat.plain, { source_type: "ad", headline: "First ad", source_url: "https://fb.me/1", body: "x".repeat(5000) })
+  );
+  await lib.withTenant(ORG, () => lib.recordAdReferral(chat.plain, { source_type: "ad", headline: "Second ad" }));
+  const row = (await owner.query(`select ad_referral from conversations where id = $1`, [chat.plain])).rows[0].ad_referral;
+  assert.equal(row.headline, "First ad");
+  assert.equal(row.body, undefined, "only the fields the inbox shows are kept");
+  const by = Object.fromEntries((await list()).map((c) => [c.id, c.source]));
+  assert.deepEqual(by[chat.plain], { kind: "ad", detail: "First ad" });
+});
+
+test("the inbox route passes the chat a link asks for, and loads 500", () => {
+  const orgs = readFileSync(new URL("../src/routes/organizations.ts", import.meta.url), "utf8");
+  const handler = orgs.slice(orgs.indexOf('organizationsRoute.get("/:slug/conversations"'));
+  const body = handler.slice(0, handler.indexOf("\n});"));
+  assert.match(body, /c\.req\.query\("with"\)/);
+  assert.match(body, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
+});
+
+test("an inbound WhatsApp message's ad referral is kept on its chat", () => {
+  const processor = readFileSync(new URL("../src/queue/processor.ts", import.meta.url), "utf8");
+  assert.match(processor, /recordAdReferral\(conversationId, message\.referral/);
+});
