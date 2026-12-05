@@ -2,6 +2,7 @@ import type { Lane, Workflow, WorkflowStep } from "./types.js";
 import type { PfConnection, PfState } from "../portals/pf-sync.js";
 import type { BayutConnection, BayutState } from "../portals/bayut-sync.js";
 import type { PocketShare } from "../portals/pocket.js";
+import type { BayutImportView } from "../portals/bayut-import.js";
 
 /**
  * The workflow board's rules (3 Nov 2026): SFS staff move units through the
@@ -90,6 +91,11 @@ export type BoardUnit = {
   >;
   /** The Bayut location this unit is placed in, once chosen (23 Nov 2026). */
   bayutLocation: { id: number; name: string } | null;
+  /**
+   * A listing brought in from Bayut (5 Dec 2026): what its "From Bayut" box shows;
+   * null for a card made in Nexus. Nexus never writes to such a listing.
+   */
+  bayutImport: BayutImportView | null;
   /** Off-market (pocket listings, 7 Nov 2026): never on the portals, shared privately, one link per buyer. */
   pocket: { on: boolean; since: string | null; shares: PocketShare[] };
 };

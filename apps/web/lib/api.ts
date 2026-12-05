@@ -2824,6 +2824,8 @@ export type PortalSettingsData = {
   };
   /** Bayut's token (23 Nov 2026): whether one is saved, its last four characters, the account the last check read — never the token. */
   bayut: BayutSettings;
+  /** Bayut listings brought onto the board (5 Dec 2026): the switch, the last run, how many cards. */
+  bayutImport: { on: boolean; ranAt: string | null; cards: number };
 };
 export type PfEnvironment = "sandbox" | "live";
 
@@ -2922,6 +2924,21 @@ export function linkBayutAgent(slug: BusinessSlug, employeeId: string, bayutUser
 }
 
 /** Bayut's deep locations matching `q` (3+ characters) in the unit's city (blank is Dubai), for a card's Bayut location. */
+/** "Bring our Bayut listings onto the board" (5 Dec 2026); on runs a check at once. */
+export function setBayutImportOn(slug: BusinessSlug, on: boolean): Promise<PortalSettingsData> {
+  return request(`/api/organizations/${slug}/workflow-board/portal-settings/bayut/import`, { method: "PUT", body: JSON.stringify({ on }) });
+}
+
+/** "Check Bayut now": one sync run, queued. */
+export function checkBayutNow(slug: BusinessSlug): Promise<{ queued: true }> {
+  return request(`/api/organizations/${slug}/workflow-board/portal-settings/bayut/sync`, { method: "POST" });
+}
+
+/** "Take off Bayut" on a card brought in from Bayut: Bayut's soft delete; the card comes back. A 409 carries Bayut's words. */
+export function takeOffBayut(slug: BusinessSlug, unitId: string): Promise<BoardUnit> {
+  return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/bayut-import/take-off`, { method: "POST" });
+}
+
 export function searchBayutLocations(slug: BusinessSlug, q: string, city: string): Promise<BayutLocation[]> {
   return request(`/api/organizations/${slug}/workflow-board/bayut/locations?q=${encodeURIComponent(q)}&city=${encodeURIComponent(city)}`);
 }

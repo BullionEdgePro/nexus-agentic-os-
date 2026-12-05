@@ -67,6 +67,11 @@ mock.module("@nexus/db", {
     bayutAgentLinks: stub("bayutAgentLinks"),
     linkBayutAgent: stub("linkBayutAgent"),
     autoLinkBayutAgents: stub("autoLinkBayutAgents"),
+    bayutImportCard: stub("bayutImportCard"),
+    bayutImportSummary: async () => ({ on: false, ranAt: null, cards: 0 }),
+    setBayutImport: stub("setBayutImport"),
+    bayutImportOf: stub("bayutImportOf"),
+    recordBayutTakeOff: stub("recordBayutTakeOff"),
   },
 });
 // Bayut follows every unit write (the-bayut-door.test.mjs); no Redis here.

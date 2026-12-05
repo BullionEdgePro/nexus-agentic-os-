@@ -65,6 +65,11 @@ mock.module("@nexus/db", {
     bayutAgentLinks: async () => [],
     linkBayutAgent: stub("linkBayutAgent"),
     autoLinkBayutAgents: stub("autoLinkBayutAgents"),
+    bayutImportCard: stub("bayutImportCard"),
+    bayutImportSummary: async () => ({ on: false, ranAt: null, cards: 0 }),
+    setBayutImport: stub("setBayutImport"),
+    bayutImportOf: stub("bayutImportOf"),
+    recordBayutTakeOff: stub("recordBayutTakeOff"),
   },
 });
 

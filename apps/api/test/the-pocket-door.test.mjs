@@ -48,6 +48,11 @@ mock.module("@nexus/db", {
     bayutConnectionView: stub("bayutConnectionView"), saveBayutConnection: stub("saveBayutConnection"),
     recordBayutCheck: stub("recordBayutCheck"), clearBayutConnection: stub("clearBayutConnection"), bayutToken: stub("bayutToken"),
     bayutAgentLinks: stub("bayutAgentLinks"), linkBayutAgent: stub("linkBayutAgent"), autoLinkBayutAgents: stub("autoLinkBayutAgents"),
+    bayutImportCard: stub("bayutImportCard"),
+    bayutImportSummary: async () => ({ on: false, ranAt: null, cards: 0 }),
+    setBayutImport: stub("setBayutImport"),
+    bayutImportOf: stub("bayutImportOf"),
+    recordBayutTakeOff: stub("recordBayutTakeOff"),
   },
 });
 mock.module(new URL("../src/lib/property-finder.ts", import.meta.url).href, {

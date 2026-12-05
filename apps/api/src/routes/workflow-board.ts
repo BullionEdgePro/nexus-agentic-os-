@@ -44,6 +44,9 @@ import {
   type DealFields,
   type UnitFields,
   type Viewer,
+  bayutImportCard,
+  bayutImportSummary,
+  setBayutImport,
 } from "@nexus/db";
 import {
   AMENITIES,
@@ -67,6 +70,7 @@ import { jpegSize } from "../lib/jpeg-size.js";
 import { pfClient, type PfAnswer } from "../lib/property-finder.js";
 import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
 import { queueBayutCycle, queueBayutUnit } from "../queue/bayut-sync-queue.js";
+import { takeOffBayut } from "../services/bayut-take-off.js";
 import { queuePfCycle, queuePfUnit } from "../queue/pf-sync-queue.js";
 import type { SessionScope } from "../lib/session.js";
 
@@ -518,6 +522,19 @@ workflowBoardRoute.post("/:slug/workflow-board/units/:id/portals/:portal", async
   return followOnPortals(answerCard(c, result), w.organization.id, c.req.param("id"));
 });
 
+// A card brought in from Bayut, taken off Bayut from Nexus (5 Dec 2026): the only write
+// Nexus makes to such a listing, asked by a person. Same right as the card's portal switch.
+// Spec: docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md §2a
+workflowBoardRoute.post("/:slug/workflow-board/units/:id/bayut-import/take-off", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const unitId = c.req.param("id");
+  if (!(await bayutImportCard(w.organization.id, w.viewer, unitId))) return c.json({ error: "Card not found" }, 404);
+  const done = await takeOffBayut(w.organization.id, unitId, { client: bayutClient });
+  if ("refused" in done) return c.json({ error: done.refused }, 409);
+  return answerCard(c, await bayutImportCard(w.organization.id, w.viewer, unitId));
+});
+
 // Pocket listings (7 Nov 2026): a unit kept off-market, shared one buyer at a time.
 // Spec: docs/superpowers/specs/2026-11-07-pocket-listings-design.md §2, §4, §9
 
@@ -578,6 +595,8 @@ async function settingsView(organizationId: string) {
     propertyFinder: { ...(await pfConnectionView(organizationId)), listingCallsReady: PF_LISTING_CALLS_READY },
     // Never the token: as Property Finder's, with the account's Bayut users and the agent links.
     bayut: await bayutSettings(organizationId),
+    // Bayut listings brought onto the board (5 Dec 2026): the switch, the last run, how many cards.
+    bayutImport: await bayutImportSummary(organizationId),
   };
 }
 
@@ -849,6 +868,27 @@ workflowBoardRoute.post("/:slug/workflow-board/portal-settings/bayut/check", asy
   if (!mayCheckBayut(organization.id)) return c.json({ error: CHECKING }, 409);
   const accountChanged = await checkAndRecord(organization.id, saved.token, (check) => recordBayutCheck(organization.id, check));
   return c.json({ ...(await settingsView(organization.id)), accountChanged });
+});
+
+// "Bring our Bayut listings onto the board" (5 Dec 2026): on runs a cycle at once.
+workflowBoardRoute.put("/:slug/workflow-board/portal-settings/bayut/import", async (c) => {
+  const { organization, answer } = await adminBusiness(c);
+  if (!organization) return answer;
+  const on = (await body(c)).on;
+  if (typeof on !== "boolean") return c.json({ error: "on must be true or false." }, 400);
+  await setBayutImport(organization.id, on);
+  if (on) void queueBayutCycle().catch((err) => console.error("[bayut] could not queue a cycle:", err instanceof Error ? err.message : err));
+  return c.json(await settingsView(organization.id));
+});
+
+// "Check Bayut now": one sync cycle, queued (the queue keeps one at a time).
+workflowBoardRoute.post("/:slug/workflow-board/portal-settings/bayut/sync", async (c) => {
+  const { organization, answer } = await adminBusiness(c);
+  if (!organization) return answer;
+  if (!(await bayutToken(organization.id))) return c.json({ error: BAYUT_NO_TOKEN }, 404);
+  if (!mayCheckBayut(organization.id)) return c.json({ error: CHECKING }, 409);
+  await queueBayutCycle();
+  return c.json({ queued: true });
 });
 
 // Listings already on Bayut stay there until removed in Profolio.

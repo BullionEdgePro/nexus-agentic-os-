@@ -165,7 +165,7 @@ const UNIT_SELECT = `
          u.live_on, u.owner_contact_id, u.notes, u.closed_at, u.updated_at,
          u.title, u.description, u.size_sqft::text as size_sqft, u.bathrooms, u.furnishing, u.city,
          u.sub_community, u.building, u.parking, u.amenities, u.available_from::text as available_from,
-         u.bayut_location_id, u.bayut_location_name,
+         u.bayut_location_id, u.bayut_location_name, u.bayut_import,
          coalesce((
            select json_agg(json_build_object('id', p.id, 'width', p.width, 'height', p.height) order by p.position)
              from unit_photos p
@@ -278,6 +278,7 @@ function toUnit(row: Row): BoardUnit {
       row.bayut_location_id === null || row.bayut_location_id === undefined
         ? null
         : { id: Number(row.bayut_location_id), name: String(row.bayut_location_name) },
+    bayutImport: importView(row.bayut_import),
     pocket: {
       on: Boolean(row.pocket),
       since: row.pocket_since ? iso(row.pocket_since) : null,
@@ -287,6 +288,24 @@ function toUnit(row: Row): BoardUnit {
 }
 
 const isoOrNull = (v: unknown) => (v ? iso(v) : null);
+
+/** The "From Bayut" box as the card shows it; the Bayut user it carries stays in the database. */
+function importView(v: unknown): BoardUnit["bayutImport"] {
+  if (!v || typeof v !== "object") return null;
+  const b = v as Record<string, unknown>;
+  const portals = (b.portals ?? {}) as Record<string, unknown>;
+  const state = (s: unknown) => (typeof s === "string" ? s : null);
+  return {
+    bayutId: String(b.bayutId),
+    bayutReference: str(b.bayutReference),
+    portals: { bayut: state(portals.bayut), dubizzle: state(portals.dubizzle) },
+    permitStatus: str(b.permitStatus),
+    photos: Array.isArray(b.photos) ? b.photos.filter((p): p is string => typeof p === "string") : [],
+    updatedAt: str(b.updatedAt),
+    seenAt: String(b.seenAt),
+    gone: b.gone === true,
+  };
+}
 function toPocketShare(s: Record<string, unknown>): PocketShare {
   return {
     id: String(s.id),

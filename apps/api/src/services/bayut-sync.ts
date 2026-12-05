@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import {
   BAYUT_PORTALS,
   bayutNextSteps,
+  fromBayutListing,
+  type BayutImportCard,
   matchAmenities,
   toBayutListing,
   type Amenity,
@@ -15,6 +17,7 @@ import {
 import {
   bayutBusinesses,
   bayutBusinessesToCheckAgain,
+  bayutImportOn,
   bayutListings,
   bayutPublishAsked,
   bayutTakenOff,
@@ -23,6 +26,7 @@ import {
   bayutUnitsToSync,
   recordBayutCheck,
   recordBayutStep,
+  saveBayutImports,
 } from "@nexus/db";
 import type { BayutAnswer, BayutClient } from "../lib/bayut.js";
 import { bayutBudget, bayutRedis, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
@@ -292,8 +296,13 @@ async function syncBusiness(
       stopped: false,
       syncedAt: u.syncedAt,
     }));
+    // Bayut's list is read for the listings Nexus made, and for bringing the others in (5 Dec 2026).
+    const importOn = await bayutImportOn(organizationId);
+    if (onBayut.length === 0 && !importOn) return run.done;
+    const listed = await readList(run);
+    if (onBayut.length > 0) await states(run, onBayut, wanted, listed);
+    if (importOn) await bringIn(run, listed);
     if (onBayut.length === 0) return run.done;
-    await states(run, onBayut, wanted);
     await rejections(run, onBayut);
     await permitChecks(run, onBayut);
   } catch (err) {
@@ -570,9 +579,11 @@ async function send(
   return false;
 }
 
-/** (3) Bayut's state list, one call per 100 listings, read for every unit Nexus holds a ref for. */
-async function states(run: Run, units: Unit[], wanted: Map<string, Wanted>): Promise<void> {
-  const seen = new Map<string, { name: string; state: string }[]>();
+type Listed = Map<string, { portals: { name: string; state: string }[]; listing: Record<string, unknown> }>;
+
+/** Bayut's list for the run's account, one call per 100 listings; `run.statesRead` once every page was read. */
+async function readList(run: Run): Promise<Listed> {
+  const seen: Listed = new Map();
   for (let page = 1; page <= MAX_PAGES; page++) {
     const a = await ask(run, (c, t) => c.list(t, run.agencyId, page));
     if (!a.ok) {
@@ -583,14 +594,19 @@ async function states(run: Run, units: Unit[], wanted: Map<string, Wanted>): Pro
       );
       break;
     }
-    for (const item of a.data.items) seen.set(item.id, item.portals);
+    for (const item of a.data.items) seen.set(item.id, { portals: item.portals, listing: item.listing ?? {} });
     if (!a.data.next) {
       run.statesRead = true;
       break;
     }
   }
+  return seen;
+}
+
+/** (3) Bayut's state list, read for every unit Nexus holds a ref for. */
+async function states(run: Run, units: Unit[], wanted: Map<string, Wanted>, seen: Listed): Promise<void> {
   for (const unit of units) {
-    const portals = seen.get(unit.held.ref!);
+    const portals = seen.get(unit.held.ref!)?.portals;
     if (!portals) continue; // missing from Bayut's answer: left as it is
     await each(run, unit, async () => {
       for (const p of BAYUT_PORTALS) {
@@ -633,6 +649,23 @@ async function readState(run: Run, unit: Unit, p: BayutPortal, theirs: string, s
     if (state === "live" || state === null) await record(run, unit, p, { state: "draft", ...words });
   }
   // Any other word from Bayut: left as it is.
+}
+
+/**
+ * (3b) The listings made outside Nexus, brought onto the board from the list
+ * just read — no extra Bayut call. Never written back to Bayut (the ids stay off
+ * unit_portals). One that has left Bayut is marked so only when the whole list
+ * was read. A failure here is logged and never stops the checks after it.
+ * Spec: docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md §2, §5
+ */
+async function bringIn(run: Run, listed: Listed): Promise<void> {
+  const cards = [...listed.values()].map((v) => fromBayutListing(v.listing)).filter((c): c is BayutImportCard => c !== null);
+  try {
+    const done = await saveBayutImports(run.organizationId, run.agencyId, cards, { wholeList: run.statesRead, seenAt: run.now });
+    if (done) logger.info({ organizationId: run.organizationId, ...done, listed: listed.size }, "Bayut listings brought onto the board");
+  } catch (err) {
+    logger.warn({ organizationId: run.organizationId, err: why(err) }, "Could not bring Bayut's listings onto the board — tried again next cycle");
+  }
 }
 
 /**
@@ -680,3 +713,4 @@ async function permitChecks(run: Run, units: Unit[]): Promise<void> {
     });
   }
 }
+

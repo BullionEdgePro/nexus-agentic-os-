@@ -392,6 +392,21 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/bayut",
+    label: "Bayut",
+    operatorOnly: true,
+    // Every Bayut listing on the board, the switch that brings the account's
+    // Bayut listings in, and "Take off Bayut" (5 Dec 2026). Admins only: it
+    // holds the business's Bayut connection.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M4 11.5L12 5l8 6.5" />
+        <path d="M6 10v9.5h12V10" />
+        <path d="M10 19.5v-5h4v5" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/desk",
     label: "Desk",
     staffOnly: true,
@@ -452,7 +467,7 @@ export const NAV: NavItem[] = [
 // ("on the How we answer screen"), and a renamed door would break that promise.
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/desk"] },
+  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/bayut", "/deck/desk"] },
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },

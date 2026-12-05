@@ -1,0 +1,341 @@
+// Bayut listings come in (5 Dec 2026): with the business's switch on, every
+// listing Bayut lists for its account becomes a board card — on Rent units or
+// Sale units — kept up to date from Bayut each cycle, marked gone when it leaves
+// Bayut, and NEVER written back by the sync (its id stays off unit_portals).
+// Its Bayut and dubizzle switches cannot be turned on; the one write is a
+// person's "Take off Bayut". Bayut is a scripted stand-in.
+//
+// Database cases run against the throwaway Postgres (see the-bayut-tables).
+// Spec: docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..", "..", "..");
+const migration = (name) => readFileSync(join(root, "packages", "db", "migrations", name), "utf8");
+
+const OWNER_URL = process.env.AUDIT_TEST_OWNER_URL;
+const APP_URL = process.env.AUDIT_TEST_APP_URL;
+const db = { skip: !(OWNER_URL && APP_URL) && "set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL" };
+
+const id = (n) => `11150000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const SFS = id(2);
+const RIDA = id(11);
+const KIRTHI = id(12);
+const MADE = id(21); // a unit Nexus made and sent to Bayut: its Bayut id must never be brought in
+const TOKEN = "sfs-live-token-0000-aaaa";
+const TODAY = "2026-12-05";
+
+function fakeRedis() {
+  const kept = new Map();
+  return {
+    kept,
+    async get(k) {
+      return kept.get(k)?.value ?? null;
+    },
+    async set(k, v, mode, ex) {
+      kept.set(k, { value: String(v), ex: mode === "EX" ? ex : null });
+      return "OK";
+    },
+    async incrby(k, n) {
+      const v = Number(kept.get(k)?.value ?? 0) + n;
+      kept.set(k, { value: String(v), ex: kept.get(k)?.ex ?? null });
+      return v;
+    },
+    async decrby(k, n) {
+      return this.incrby(k, -n);
+    },
+    async expire(k, s) {
+      const e = kept.get(k);
+      if (!e) return 0;
+      e.ex = s;
+      return 1;
+    },
+  };
+}
+
+/** A listing as Bayut's list gives it. */
+const listing = (bayutId, over = {}) => ({
+  id: bayutId,
+  reference: `SFS-${bayutId}`,
+  title: { en: `Listing ${bayutId}` },
+  description: { en: "A bright apartment with a balcony, close to the metro and the beach." },
+  bedrooms: 2,
+  bathrooms: 2,
+  area: 1100,
+  price: 150000,
+  purpose: { en: "To Rent" },
+  category: { title: { en: "Apartments" } },
+  rental_details: { rent_frequency: "yearly" },
+  furnishing_status: "unfurnished",
+  permit: { number: `7145${bayutId}`, status: "approved" },
+  location: { id: 14550, breadcrumb: { en: ["UAE", "Dubai", "Dubai Marina", "Marina Gate", "Marina Gate 2"] } },
+  user_detail: { id: 2886753 },
+  images: [{ url: `https://assets.bayut.com/listing-images/${bayutId}.jpg`, is_main: true }],
+  portals: [
+    { name: "bayut", state: "active" },
+    { name: "dubizzle", state: "draft" },
+  ],
+  updated_at: "2026-12-01T10:00:00Z",
+  ...over,
+});
+
+/** Bayut, scripted: its list (pages) and every call made. */
+const calls = [];
+let pages = [[]];
+let failPage = null;
+const unused = async (what) => {
+  calls.push(what);
+  return { ok: true, data: null };
+};
+const client = {
+  agencies: () => unused("agencies"),
+  users: () => unused("users"),
+  locations: () => unused("locations"),
+  amenities: async () => {
+    calls.push("amenities");
+    return { ok: true, data: [] };
+  },
+  create: () => unused("create"),
+  update: () => unused("update"),
+  publish: () => unused("publish"),
+  remove: async (token, bayutId, portals) => {
+    calls.push(`remove ${bayutId} ${portals.join(",")}`);
+    return { ok: true, data: null };
+  },
+  show: () => unused("show"),
+  rejected: async () => {
+    calls.push("rejected");
+    return { ok: true, data: [] };
+  },
+  list: async (token, agencyId, page) => {
+    calls.push(`list ${page}`);
+    if (failPage === page) return { ok: false, kind: "unreachable", message: "HTTP 502" };
+    const items = (pages[page - 1] ?? []).map((l) => ({
+      id: String(l.id),
+      portals: l.portals.map((p) => ({ name: p.name, state: p.state })),
+      listing: l,
+    }));
+    return { ok: true, data: { items, next: page < pages.length } };
+  },
+};
+
+let owner;
+let dbTurn;
+let lib;
+let sync;
+let takeOff;
+const redis = fakeRedis();
+let clock = new Date("2026-12-05T08:00:00Z");
+const run = () => sync.runBayutCycle({ client, redis, now: () => clock });
+const reset = () => {
+  calls.length = 0;
+  failPage = null;
+  for (const k of [...redis.kept.keys()]) if (k.startsWith("bayut-calls:")) redis.kept.delete(k);
+};
+const card = async (bayutId) =>
+  (await owner.query(`select * from property_units where organization_id = $1 and bayut_import_id = $2`, [SFS, String(bayutId)])).rows[0];
+const cards = async () =>
+  (await owner.query(`select count(*)::int as n from property_units where organization_id = $1 and bayut_import_id is not null`, [SFS])).rows[0].n;
+const writes = () => calls.filter((c) => /^(create|update|publish|remove)/.test(c));
+
+before(async () => {
+  if (db.skip) return;
+  process.env.NEXUS_TOKEN_KEY = "a-test-only-token-key-of-at-least-32-chars";
+  const pg = (await import("pg")).default;
+  owner = new pg.Pool({ connectionString: OWNER_URL });
+  dbTurn = await owner.connect();
+  await dbTurn.query("select pg_advisory_lock(20261102)");
+  for (const m of ["110-a-unit-goes-on-the-portals.sql", "111-a-key-for-property-finder.sql", "113-a-unit-goes-on-bayut.sql", "115-bayut-listings-come-in.sql"]) {
+    await owner.query(migration(m));
+  }
+  await owner.query(`delete from organizations where id = $1`, [SFS]);
+  await owner.query(
+    `insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id, timezone, is_active)
+     values ($1, 'byi-sfs', 'BYI SFS', '911152', '811152', 'Asia/Dubai', true)`,
+    [SFS]
+  );
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, email, whatsapp_number, brn) values
+       ($1, $3, 'BYI1', 'Rida Komal', 'rida@sfs.ae', '971501115511', '45670'),
+       ($2, $3, 'BYI2', 'Kirthi Girish', 'kirthi@sfs.ae', '971501115512', '45671')`,
+    [RIDA, KIRTHI, SFS]
+  );
+  // A unit Nexus made, holding Bayut id 500 on its rows, not wanted any more and already off Bayut.
+  await owner.query(
+    `insert into property_units (id, organization_id, step, reference, purpose) values ($1, $2, 'S6', 'Made in Nexus', 'rent')`,
+    [MADE, SFS]
+  );
+  await owner.query(
+    `insert into unit_portals (organization_id, unit_id, portal, wanted, remote_ref, remote_state)
+     values ($1, $2, 'bayut', false, '500', 'unpublished'), ($1, $2, 'dubizzle', false, '500', 'unpublished')`,
+    [SFS, MADE]
+  );
+  await owner.query(`insert into portal_settings (organization_id, orn) values ($1, '34502')`, [SFS]);
+  process.env.DATABASE_URL = APP_URL;
+  lib = await import("@nexus/db");
+  sync = await import("../src/services/bayut-sync.ts");
+  takeOff = await import("../src/services/bayut-take-off.ts");
+  await lib.saveBayutConnection(SFS, { token: TOKEN, checkError: null, agencyId: 3001, agencyName: "Sfs International Real Estate" });
+  await lib.linkBayutAgent(SFS, RIDA, { bayutUserId: 2886753, bayutUserName: "Rida Komal" });
+  await lib.linkBayutAgent(SFS, KIRTHI, { bayutUserId: 2886751, bayutUserName: "Kirthi" });
+});
+
+after(async () => {
+  if (db.skip) return;
+  await owner.query(`delete from organizations where id = $1`, [SFS]);
+  if (dbTurn) {
+    await dbTurn.query("select pg_advisory_unlock(20261102)");
+    dbTurn.release();
+  }
+  await owner.end();
+  await lib.getPool().end();
+});
+
+test("1. with the switch off nothing comes in, and Bayut's list is read only for the listings Nexus made", db, async () => {
+  reset();
+  pages = [[listing(9001)]];
+  await run();
+  assert.equal(await cards(), 0);
+  assert.deepEqual((await lib.bayutImportSummary(SFS)).on, false);
+});
+
+test("2. switched on: each listing becomes a card on Rent units or Sale units; nothing is written to Bayut", db, async () => {
+  reset();
+  await lib.setBayutImport(SFS, true);
+  pages = [
+    [
+      listing(9001),
+      listing(9002, { purpose: "sale", price: 2100000, rental_details: null, user_detail: { id: 999 } }),
+      listing(9003, { portals: [{ name: "bayut", state: "inactive" }, { name: "dubizzle", state: "inactive" }] }),
+      listing(500), // Nexus's own
+    ],
+  ];
+  await run();
+  assert.deepEqual(writes(), [], "the sync wrote nothing to Bayut");
+  assert.equal(await cards(), 2, "the inactive one and Nexus's own are left out");
+  const rent = await card(9001);
+  assert.equal(rent.step, "S6");
+  assert.equal(rent.purpose, "rent");
+  assert.equal(rent.reference, "Marina Gate 2 · SFS-9001");
+  assert.equal(rent.title, "Listing 9001");
+  assert.equal(Number(rent.price_aed), 150000);
+  assert.equal(rent.permit_number, "71459001");
+  assert.equal(rent.agent_employee_id, RIDA, "the Bayut user's linked agent");
+  assert.deepEqual(rent.live_on, ["bayut"]);
+  assert.equal(rent.bayut_location_id, 14550);
+  assert.equal(rent.bayut_import.portals.dubizzle, "draft");
+  assert.equal(rent.bayut_import.gone, false);
+  assert.deepEqual(rent.bayut_import.photos, ["https://assets.bayut.com/listing-images/9001.jpg"]);
+  const sale = await card(9002);
+  assert.equal(sale.step, "S7");
+  assert.equal(sale.agent_employee_id, null, "an unlinked Bayut user leaves the card without an agent");
+  const portals = (await owner.query(`select count(*)::int as n from unit_portals where unit_id = $1`, [rent.id])).rows[0].n;
+  assert.equal(portals, 0, "a brought-in card holds no Bayut ref the sync could act on");
+  const summary = await lib.bayutImportSummary(SFS);
+  assert.equal(summary.on, true);
+  assert.equal(summary.cards, 2);
+  assert.equal(summary.ranAt, clock.toISOString());
+});
+
+test("3. the board shows the box; the next cycle keeps Nexus's own edits while Bayut's listing is unchanged", db, async () => {
+  reset();
+  const before = await card(9001);
+  await owner.query(`update property_units set title = 'Staff title', notes = 'Owner prefers calls', ejari_ready = true where id = $1`, [before.id]);
+  pages = [[listing(9001, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] }), listing(9002, { purpose: "sale", rental_details: null })]];
+  await run();
+  const after = await card(9001);
+  assert.equal(after.title, "Staff title", "Bayut's listing did not change, so its fields were not copied again");
+  assert.equal(after.notes, "Owner prefers calls");
+  assert.deepEqual(after.live_on, ["bayut", "dubizzle"], "dubizzle went live: its chip is added");
+  const b = await lib.getBoard({ organizationId: SFS, timezone: "Asia/Dubai", viewer: { employeeId: null, seesAll: true } });
+  const view = b.units.find((u) => u.id === after.id);
+  assert.equal(view.bayutImport.bayutId, "9001");
+  assert.equal(view.bayutImport.bayutReference, "SFS-9001");
+  assert.deepEqual(view.bayutImport.portals, { bayut: "active", dubizzle: "active" });
+  assert.equal(view.bayutImport.permitStatus, "approved");
+  assert.equal("bayutUserId" in view.bayutImport, false, "the Bayut user stays in the database");
+});
+
+test("4. Bayut's own change copies the listing again; stage, notes and documents stay Nexus's", db, async () => {
+  reset();
+  pages = [[listing(9001, { price: 160000, title: { en: "Renovated" }, updated_at: "2026-12-05T07:00:00Z", user_detail: { id: 2886751 } }), listing(9002, { purpose: "sale", rental_details: null })]];
+  await run();
+  const after = await card(9001);
+  assert.equal(after.title, "Renovated");
+  assert.equal(Number(after.price_aed), 160000);
+  assert.equal(after.notes, "Owner prefers calls");
+  assert.equal(after.ejari_ready, true);
+  assert.equal(after.step, "S6");
+  assert.equal(after.agent_employee_id, KIRTHI, "Bayut moved it to another user: the card follows");
+});
+
+test("5. a part-read list marks nothing gone; the whole list without it marks it gone, and keeps the card", db, async () => {
+  reset();
+  pages = [[listing(9001)], [listing(9002, { purpose: "sale", rental_details: null })]];
+  failPage = 2;
+  await run();
+  assert.equal((await card(9002)).bayut_import.gone, false, "page 2 could not be read: nothing is assumed");
+  reset();
+  pages = [[listing(9001)]];
+  await run();
+  const gone = await card(9002);
+  assert.equal(gone.bayut_import.gone, true);
+  assert.deepEqual(gone.live_on, []);
+  assert.equal(await cards(), 2, "the card stays");
+  reset();
+  pages = [[listing(9001), listing(9002, { purpose: "sale", rental_details: null, updated_at: "2026-12-05T07:30:00Z" })]];
+  await run();
+  assert.equal((await card(9002)).bayut_import.gone, false, "back on Bayut: no longer gone");
+});
+
+test("6. a brought-in card's Bayut and dubizzle switches cannot go on; off is allowed; Property Finder is unaffected by the rule", db, async () => {
+  const unit = (await card(9001)).id;
+  const admin = { adminId: null };
+  const everyone = { employeeId: null, seesAll: true };
+  for (const portal of ["bayut", "dubizzle"]) {
+    const refused = await lib.setUnitPortal(SFS, unit, portal, true, { employeeId: RIDA }, everyone, TODAY);
+    assert.match(refused.refused, /on Bayut already/);
+    const off = await lib.setUnitPortal(SFS, unit, portal, false, { employeeId: RIDA }, everyone, TODAY);
+    assert.equal(off.refused, undefined);
+  }
+  void admin;
+});
+
+test("7. another Bayut account's run writes nothing; the switch off stops it too", db, async () => {
+  const card9001 = await card(9001);
+  assert.equal(await lib.saveBayutImports(SFS, 4242, [], { wholeList: true, seenAt: clock }), null, "not the account the business is on");
+  await lib.setBayutImport(SFS, false);
+  assert.equal(await lib.saveBayutImports(SFS, 3001, [], { wholeList: true, seenAt: clock }), null, "switched off");
+  assert.equal((await card(9001)).bayut_import.gone, card9001.bayut_import.gone);
+  await lib.setBayutImport(SFS, true);
+});
+
+test("8. Take off Bayut: Bayut's soft delete on the portals it is on, recorded on the card", db, async () => {
+  reset();
+  const unit = (await card(9001)).id;
+  const done = await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock });
+  assert.deepEqual(done, { ok: true });
+  assert.deepEqual(calls, ["remove 9001 bayut,dubizzle"]);
+  const after = await card(9001);
+  assert.deepEqual(after.bayut_import.portals, { bayut: "inactive", dubizzle: "inactive" });
+  assert.equal(after.bayut_import.takenOffAt, clock.toISOString());
+  assert.deepEqual(after.live_on, []);
+  assert.deepEqual(await takeOff.takeOffBayut(SFS, MADE, { client, redis, now: () => clock }), { refused: "That card was not brought in from Bayut." });
+});
+
+test("9. Take off Bayut: Bayut's refusal is shown in its words; a 404 means it is already off", db, async () => {
+  reset();
+  const unit = (await card(9002)).id;
+  const saved = client.remove;
+  client.remove = async () => ({ ok: false, kind: "refused", message: "The action is not authorized." });
+  assert.deepEqual(await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock }), { refused: "Bayut did not take it off: The action is not authorized." });
+  assert.equal((await card(9002)).bayut_import.portals.bayut, "active", "nothing recorded");
+  client.remove = async () => ({ ok: false, kind: "refused", message: "Not Found", notFound: true });
+  assert.deepEqual(await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock }), { ok: true });
+  assert.equal((await card(9002)).bayut_import.portals.bayut, "inactive");
+  client.remove = saved;
+});

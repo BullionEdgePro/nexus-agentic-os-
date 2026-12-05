@@ -62,6 +62,11 @@ mock.module("@nexus/db", {
     bayutAgentLinks: async () => [],
     linkBayutAgent: stub("linkBayutAgent"),
     autoLinkBayutAgents: stub("autoLinkBayutAgents"),
+    bayutImportCard: stub("bayutImportCard"),
+    bayutImportSummary: async () => ({ on: false, ranAt: null, cards: 0 }),
+    setBayutImport: stub("setBayutImport"),
+    bayutImportOf: stub("bayutImportOf"),
+    recordBayutTakeOff: stub("recordBayutTakeOff"),
   },
 });
 // Bayut follows every unit write (the-bayut-door.test.mjs); no Redis here.
@@ -248,6 +253,7 @@ test("an admin reads and sets the ORN and the feed address", async () => {
     agents: [{ id: "emp-aisha", name: "Aisha Khan", brn: "45678" }],
     propertyFinder: { saved: false, environment: null, keyEnding: null, checkedAt: null, checkError: null, listingCallsReady: false },
     bayut: { saved: false, agencyName: null, tokenEnding: null, checkedAt: null, checkError: null, users: [], links: [] },
+    bayutImport: { on: false, ranAt: null, cards: 0 },
   });
   res = await json(OPERATOR, "PATCH", "/portal-settings", { orn: "12AB" });
   assert.deepEqual([res.status, (await res.json()).error], [400, "Invalid orn."]);

@@ -89,6 +89,9 @@ export function WorkflowCard({
   const lines = cardLines(card, now, timezone);
   const badge = card.kind === "unit" ? permitBadge(card, today) : null;
   const pocket = card.kind === "unit" && card.pocket?.on === true;
+  // Brought in from Bayut (5 Dec 2026): live there, or no longer.
+  const fromBayut = card.kind === "unit" ? card.bayutImport ?? null : null;
+  const bayutLive = fromBayut ? fromBayut.portals.bayut === "active" || fromBayut.portals.dubizzle === "active" : false;
   const interested = card.kind === "deal" && pocketInterest;
   const missing = isMissing(card, published);
   const label = [
@@ -128,6 +131,9 @@ export function WorkflowCard({
         </span>
       ) : null}
       {pocket ? <span className="wf-board-badge wf-board-pocket">Pocket</span> : null}
+      {fromBayut ? (
+        <span className={`wf-board-tile-bayut${bayutLive ? "" : " off"}`}>{bayutLive ? "From Bayut · live" : "From Bayut · off"}</span>
+      ) : null}
       {interested ? <span className="wf-board-badge wf-board-interested">Interested in a pocket listing</span> : null}
     </button>
   );

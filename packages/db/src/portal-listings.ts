@@ -173,6 +173,9 @@ const isBayutPortal = (portal: PortalTarget): portal is BayutPortal => (BAYUT_PO
  * unless the unit is ready — for Bayut and dubizzle, by Bayut's rule too, in the
  * same sentence (23 Nov 2026); off is always allowed. "closed" for a closed card.
  */
+export const BROUGHT_IN_STAYS_OFF =
+  "This listing is on Bayut already: it was brought in from Bayut. Turning it on here would put it on Bayut twice. To remove it from Bayut, use Take off Bayut on this card.";
+
 export async function setUnitPortal(
   organizationId: string,
   unitId: string,
@@ -188,6 +191,8 @@ export async function setUnitPortal(
     if (current.closed) return "closed";
     // A pocket listing is off-market: its switches only ever go off (pocket listings, 7 Nov 2026).
     if (wanted && current.pocket.on) return { refused: POCKET_STAYS_OFF };
+    // A card brought in from Bayut is that listing already: on here would list it twice (5 Dec 2026).
+    if (wanted && isBayutPortal(portal) && current.bayutImport) return { refused: BROUGHT_IN_STAYS_OFF };
     if (wanted) {
       const problems = portalProblems(current, await listingContext(organizationId, current, today, false));
       if (isBayutPortal(portal)) problems.push(...bayutProblems(current, await bayutContextFor(organizationId, current)));

@@ -1,0 +1,240 @@
+import { bayutImportPortals, type BayutImportCard, type BayutImportView, type BayutPortal as BayutPortalName } from "@nexus/shared";
+import { getPool, withTenant } from "./client.js";
+import { unitsWhere, type Viewer } from "./workflow-board.js";
+import type { BoardUnit } from "@nexus/shared";
+
+/**
+ * Bayut listings brought onto the board (5 Dec 2026): the business's switch,
+ * and each listing Bayut lists for its account saved as a unit card — added
+ * when new, its box refreshed every cycle, its listing fields copied again when
+ * Bayut's own last change moves, and marked gone when Bayut's whole list no
+ * longer has it. The Bayut id is kept on property_units.bayut_import_id, never on
+ * unit_portals, so the Bayut sync never creates, updates, publishes or removes it.
+ * A listing whose id is a ref Nexus holds is one Nexus made: never brought in.
+ * Spec: docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md §2, §3, §4, §5
+ */
+
+export type BayutImportSummary = { on: boolean; ranAt: string | null; cards: number };
+export type BayutImportResult = { added: number; updated: number; gone: number };
+
+/** The stored box: what the card shows, with the Bayut user it was last given. */
+type Stored = BayutImportView & { bayutUserId: number | null };
+
+const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+
+export async function bayutImportOn(organizationId: string): Promise<boolean> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ on: boolean }>(
+      `select bayut_import_on as on from portal_settings where organization_id = $1`,
+      [organizationId]
+    );
+    return rows[0]?.on === true;
+  });
+}
+
+export async function setBayutImport(organizationId: string, on: boolean): Promise<void> {
+  return withTenant(organizationId, async () => {
+    await getPool().query(
+      `insert into portal_settings (organization_id, bayut_import_on) values ($1, $2)
+       on conflict (organization_id) do update set bayut_import_on = excluded.bayut_import_on`,
+      [organizationId, on]
+    );
+  });
+}
+
+export async function bayutImportSummary(organizationId: string): Promise<BayutImportSummary> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ on: boolean | null; ran_at: Date | null; cards: string }>(
+      `select (select bayut_import_on from portal_settings where organization_id = $1) as on,
+              (select bayut_import_ran_at from portal_settings where organization_id = $1) as ran_at,
+              (select count(*) from property_units where organization_id = $1 and bayut_import_id is not null and closed_at is null) as cards`,
+      [organizationId]
+    );
+    const r = rows[0];
+    return { on: r?.on === true, ranAt: iso(r?.ran_at ?? null), cards: Number(r?.cards ?? 0) };
+  });
+}
+
+/** live_on with bayut and dubizzle as Bayut says; the other chips left as they are. */
+function liveOn(current: string[], live: string[]): string[] {
+  return [...current.filter((p) => p !== "bayut" && p !== "dubizzle"), ...live];
+}
+
+/**
+ * Saves what one sync run read from Bayut's list for the account `agencyId`.
+ * Writes nothing (returns null) when the business is no longer on that account
+ * or the switch is off. `wholeList`: the run read every page, so a brought-in
+ * listing missing from it has left Bayut.
+ */
+export async function saveBayutImports(
+  organizationId: string,
+  agencyId: number,
+  cards: BayutImportCard[],
+  { wholeList, seenAt }: { wholeList: boolean; seenAt: Date }
+): Promise<BayutImportResult | null> {
+  return withTenant(organizationId, async () => {
+    const pool = getPool();
+    const settings = await pool.query<{ ok: boolean }>(
+      `select (bayut_agency_id = $2 and bayut_import_on) as ok from portal_settings where organization_id = $1 for share`,
+      [organizationId, agencyId]
+    );
+    if (settings.rows[0]?.ok !== true) return null;
+
+    const held = await pool.query<{ ref: string }>(
+      `select distinct remote_ref as ref from unit_portals
+        where organization_id = $1 and portal in ('bayut', 'dubizzle') and remote_ref is not null`,
+      [organizationId]
+    );
+    const nexusMade = new Set(held.rows.map((r) => String(r.ref)));
+    const mine = cards.filter((c) => !nexusMade.has(c.bayutId));
+
+    const existing = await pool.query<{ id: string; bayut_import_id: string; bayut_import: Stored; live_on: string[] }>(
+      `select id, bayut_import_id, bayut_import, live_on from property_units
+        where organization_id = $1 and bayut_import_id is not null`,
+      [organizationId]
+    );
+    const byBayutId = new Map(existing.rows.map((r) => [String(r.bayut_import_id), r]));
+
+    const links = await pool.query<{ employee_id: string; bayut_user_id: number }>(
+      `select employee_id, bayut_user_id from bayut_agents where organization_id = $1`,
+      [organizationId]
+    );
+    const agentOf = new Map(links.rows.map((l) => [Number(l.bayut_user_id), String(l.employee_id)]));
+    const agent = (userId: number | null) => (userId === null ? null : (agentOf.get(userId) ?? null));
+
+    const result: BayutImportResult = { added: 0, updated: 0, gone: 0 };
+    const seen = new Set<string>();
+    for (const card of mine) {
+      if (seen.has(card.bayutId)) continue;
+      seen.add(card.bayutId);
+      const f = card.fields;
+      const box: Stored = { ...card.box, seenAt: seenAt.toISOString(), gone: false, bayutUserId: card.bayutUserId };
+      const live = bayutImportPortals(card.box.portals);
+      const before = byBayutId.get(card.bayutId);
+
+      if (!before) {
+        await pool.query(
+          `insert into property_units (
+             organization_id, step, reference, purpose, price_aed, title, description, bedrooms, bathrooms, size_sqft,
+             furnishing, property_type, permit_number, city, community, sub_community, building,
+             bayut_location_id, bayut_location_name, agent_employee_id, live_on,
+             bayut_import_id, bayut_import, bayut_imported_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+          [
+            organizationId, f.purpose === "rent" ? "S6" : "S7", f.reference, f.purpose, f.priceAed, f.title, f.description,
+            f.bedrooms, f.bathrooms, f.sizeSqft, f.furnishing, f.propertyType, f.permitNumber, f.city, f.community,
+            f.subCommunity, f.building, f.bayutLocationId, f.bayutLocationName, agent(card.bayutUserId), live,
+            card.bayutId, JSON.stringify(box), seenAt,
+          ]
+        );
+        result.added += 1;
+        continue;
+      }
+
+      const old = before.bayut_import;
+      const listingChanged = old.updatedAt !== card.box.updatedAt || old.gone;
+      const userChanged = (old.bayutUserId ?? null) !== card.bayutUserId;
+      const chips = liveOn(before.live_on ?? [], live);
+      const chipsChanged = chips.join(",") !== (before.live_on ?? []).join(",");
+      if (listingChanged) {
+        // The fields Bayut owns; stage, notes, owner, documents, dates and cheques stay Nexus's own.
+        await pool.query(
+          `update property_units
+              set reference = $3, price_aed = $4, title = $5, description = $6, bedrooms = $7, bathrooms = $8,
+                  size_sqft = $9, furnishing = $10, property_type = $11, permit_number = $12, city = $13,
+                  community = $14, sub_community = $15, building = $16, bayut_location_id = $17, bayut_location_name = $18,
+                  updated_at = now()
+            where organization_id = $1 and id = $2`,
+          [
+            organizationId, before.id, f.reference, f.priceAed, f.title, f.description, f.bedrooms, f.bathrooms,
+            f.sizeSqft, f.furnishing, f.propertyType, f.permitNumber, f.city, f.community, f.subCommunity, f.building,
+            f.bayutLocationId, f.bayutLocationName,
+          ]
+        );
+      }
+      await pool.query(
+        `update property_units
+            set bayut_import = $3, live_on = $4,
+                agent_employee_id = case when $5::boolean then $6::uuid else agent_employee_id end,
+                updated_at = case when $7::boolean then now() else updated_at end
+          where organization_id = $1 and id = $2`,
+        [organizationId, before.id, JSON.stringify(box), chips, userChanged, agent(card.bayutUserId), chipsChanged || userChanged]
+      );
+      if (listingChanged || userChanged || chipsChanged) result.updated += 1;
+    }
+
+    if (wholeList) {
+      for (const row of existing.rows) {
+        const id = String(row.bayut_import_id);
+        if (seen.has(id) || row.bayut_import.gone) continue;
+        // Gone from Bayut: inactive on every portal, or no longer listed at all.
+        const box: Stored = { ...row.bayut_import, gone: true, portals: { bayut: null, dubizzle: null } };
+        await pool.query(
+          `update property_units set bayut_import = $3, live_on = $4, updated_at = now() where organization_id = $1 and id = $2`,
+          [organizationId, row.id, JSON.stringify(box), liveOn(row.live_on ?? [], [])]
+        );
+        result.gone += 1;
+      }
+    }
+
+    await pool.query(`update portal_settings set bayut_import_ran_at = $2 where organization_id = $1`, [organizationId, seenAt]);
+    return result;
+  });
+}
+
+/** A brought-in card's Bayut id and where Bayut last said it is; null for any other card. */
+export async function bayutImportOf(
+  organizationId: string,
+  unitId: string
+): Promise<{ bayutId: string; portals: BayutImportView["portals"]; gone: boolean } | null> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ bayut_import_id: string | null; bayut_import: Stored | null }>(
+      `select bayut_import_id, bayut_import from property_units where organization_id = $1 and id = $2`,
+      [organizationId, unitId]
+    );
+    const r = rows[0];
+    if (!r?.bayut_import_id || !r.bayut_import) return null;
+    return { bayutId: String(r.bayut_import_id), portals: r.bayut_import.portals, gone: r.bayut_import.gone === true };
+  });
+}
+
+/**
+ * A person took the listing off Bayut from Nexus (Bayut's soft delete): those
+ * portals inactive, their chips off, and when. Only while the card still holds
+ * that Bayut id.
+ */
+export async function recordBayutTakeOff(
+  organizationId: string,
+  unitId: string,
+  bayutId: string,
+  portals: BayutPortalName[],
+  at: Date
+): Promise<void> {
+  return withTenant(organizationId, async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ bayut_import: Stored; live_on: string[] }>(
+      `select bayut_import, live_on from property_units where organization_id = $1 and id = $2 and bayut_import_id = $3 for update`,
+      [organizationId, unitId, bayutId]
+    );
+    const row = rows[0];
+    if (!row) return;
+    const states = { ...row.bayut_import.portals };
+    for (const p of portals) states[p] = "inactive";
+    const box: Stored = { ...row.bayut_import, portals: states, takenOffAt: at.toISOString() };
+    const chips = (row.live_on ?? []).filter((c) => !(portals as string[]).includes(c));
+    await pool.query(
+      `update property_units set bayut_import = $3, live_on = $4, updated_at = now() where organization_id = $1 and id = $2`,
+      [organizationId, unitId, JSON.stringify(box), chips]
+    );
+  });
+}
+
+/** The card as this viewer sees it, or null when they may not see it. */
+export async function bayutImportCard(organizationId: string, viewer: Viewer, unitId: string): Promise<BoardUnit | null> {
+  return withTenant(organizationId, async () => {
+    const [card] = await unitsWhere(organizationId, viewer, "u.id = $4", [unitId]);
+    if (!card) return null;
+    const { closed: _closed, ...unit } = card;
+    return unit;
+  });
+}

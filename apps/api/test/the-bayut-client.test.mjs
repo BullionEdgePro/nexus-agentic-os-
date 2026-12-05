@@ -109,7 +109,14 @@ test("list asks for one page of the agency and says whether there is a next", as
   assert.equal(f.calls[0].url, "https://api.bayut.com/v1/properties?agency_id=12&per_page=100&page=2");
   assert.deepEqual(a, {
     ok: true,
-    data: { items: [{ id: "7", portals: [{ name: "bayut", state: "active" }] }, { id: "8", portals: [] }], next: true },
+    data: {
+      items: [
+        // Each item also carries Bayut's whole listing, for bringing it onto the board (5 Dec 2026).
+        { id: "7", portals: [{ name: "bayut", state: "active" }], listing: { id: 7, portals: [{ name: "Bayut", state: "active" }] } },
+        { id: "8", portals: [], listing: { id: 8, portals: [] } },
+      ],
+      next: true,
+    },
   });
   const last = await client(fakeFetch(200, { data: [], links: { next: null } })).list(TOKEN, 12, 3);
   assert.deepEqual(last, { ok: true, data: { items: [], next: false } });

@@ -219,12 +219,16 @@ export function PortalsSection({
   const pocket = unit.pocket?.on === true;
   // A pocket unit's switches are locked off; the Pocket section says what it needs.
   const sentence = pocket ? POCKET_STAYS_OFF : portalProblemSentence(problems);
-  const bayutSentence = pocket ? null : portalProblemSentence(bayutNeeds, "Before it can go on Bayut and dubizzle");
+  // A card brought in from Bayut is on Bayut already (5 Dec 2026): only Property Finder is offered here.
+  const broughtIn = unit.bayutImport != null;
+  const bayutSentence = pocket || broughtIn ? null : portalProblemSentence(bayutNeeds, "Before it can go on Bayut and dubizzle");
+  const targets = broughtIn ? PORTAL_TARGETS.filter((p) => p === "property_finder") : PORTAL_TARGETS;
   return (
     <section className="wf-window-part">
       <h3>Portals</h3>
+      {broughtIn ? <p className="wf-board-empty">Bayut and dubizzle: this listing came from Bayut — see From Bayut above.</p> : null}
       <ul className="wf-board-portals">
-        {PORTAL_TARGETS.map((portal) => {
+        {targets.map((portal) => {
           const wanted = unit.portals[portal].wanted;
           const state = portalState(unit, portal, board, timezone, now);
           return (

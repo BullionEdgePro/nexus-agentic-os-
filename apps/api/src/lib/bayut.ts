@@ -57,7 +57,7 @@ export type BayutClient = {
     token: string,
     agencyId: number,
     page: number,
-  ): Promise<BayutAnswer<{ items: { id: string; portals: Portals }[]; next: boolean }>>;
+  ): Promise<BayutAnswer<{ items: { id: string; portals: Portals; listing: Record<string, unknown> }[]; next: boolean }>>;
   /** `at`: when Bayut rejected it (ISO), null when Bayut gives no date. */
   rejected(token: string): Promise<BayutAnswer<{ id: string; reason: string; at: string | null }[]>>;
 };
@@ -255,7 +255,8 @@ export function makeBayutClient(fetchFn: typeof fetch = fetch): BayutClient {
     list: (token, agencyId, page) =>
       ask(token, "GET", `/properties?agency_id=${agencyId}&per_page=100&page=${page}`, undefined, (j) => ({
         items: items(j).flatMap((p) =>
-          p.id === undefined || p.id === null ? [] : [{ id: String(p.id), portals: portalsOf(p.portals) }],
+          // The whole listing too: the board brings in listings made outside Nexus from it (5 Dec 2026).
+          p.id === undefined || p.id === null ? [] : [{ id: String(p.id), portals: portalsOf(p.portals), listing: p }],
         ),
         next: isObj(j.links) && typeof j.links.next === "string" && j.links.next !== "",
       })),

@@ -46,9 +46,15 @@ function when(iso: string, timezone: string): string {
 export function PortalSettingsButton({ isAdmin, onOpen }: { isAdmin: boolean; onOpen: () => void }) {
   if (!isAdmin) return null;
   return (
-    <button type="button" className="kit-pill quiet" onClick={onOpen}>
-      Portal settings
-    </button>
+    <>
+      <button type="button" className="kit-pill quiet" onClick={onOpen}>
+        Portal settings
+      </button>
+      {/* The admin's Bayut page (5 Dec 2026): every Bayut listing, bring them in, take one off. */}
+      <a className="kit-pill quiet" href="/deck/bayut">
+        Bayut listings
+      </a>
+    </>
   );
 }
 

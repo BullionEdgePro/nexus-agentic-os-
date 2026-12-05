@@ -88,6 +88,11 @@ mock.module("@nexus/db", {
     bayutAgentLinks: async () => answers.bayutAgentLinks ?? [],
     linkBayutAgent: stub("linkBayutAgent"),
     autoLinkBayutAgents: stub("autoLinkBayutAgents"),
+    bayutImportCard: stub("bayutImportCard"),
+    bayutImportSummary: async () => answers.bayutImportSummary ?? { on: false, ranAt: null, cards: 0 },
+    setBayutImport: stub("setBayutImport"),
+    bayutImportOf: stub("bayutImportOf"),
+    recordBayutTakeOff: stub("recordBayutTakeOff"),
   },
 });
 
@@ -117,6 +122,10 @@ mock.module(new URL("../src/lib/bayut.ts", import.meta.url).href, {
       locations: async (...args) => {
         calls.push(["locations", args]);
         return answers.locations ?? { ok: true, data: [] };
+      },
+      remove: async (...args) => {
+        calls.push(["remove", args]);
+        return answers.remove ?? { ok: true, data: null };
       },
     },
   },
@@ -657,4 +666,69 @@ test("a queue that is down never fails the write or the check, and one portal's 
   } finally {
     errors.mock.restore();
   }
+});
+
+// Bayut listings come in (5 Dec 2026): the admin's switch and "Check Bayut now", and
+// "Take off Bayut" on a brought-in card. Spec: 2026-12-05-bayut-listings-come-in-design.md §1, §2a, §2b
+test("only an admin turns bringing listings in on or off, or asks for a check now", async () => {
+  for (const scope of [STAFF, PREVIEW]) {
+    assert.equal((await json(scope, "PUT", "/portal-settings/bayut/import", { on: true })).status, 403);
+    assert.equal((await json(scope, "POST", "/portal-settings/bayut/sync", {})).status, 403);
+  }
+  assert.equal(called("setBayutImport").length, 0);
+  assert.equal(called("queueBayutCycle").length, 0);
+});
+
+test("the switch on saves and runs a cycle at once; off only saves; the settings carry the summary", async () => {
+  assert.equal((await json(ADMIN, "PUT", "/portal-settings/bayut/import", { on: "yes" })).status, 400);
+  answers.bayutImportSummary = { on: true, ranAt: null, cards: 0 };
+  const res = await json(ADMIN, "PUT", "/portal-settings/bayut/import", { on: true });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).bayutImport, { on: true, ranAt: null, cards: 0 });
+  assert.deepEqual(called("setBayutImport"), [[SFS.id, true]]);
+  assert.equal(called("queueBayutCycle").length, 1);
+  calls.length = 0;
+  assert.equal((await json(ADMIN, "PUT", "/portal-settings/bayut/import", { on: false })).status, 200);
+  assert.deepEqual(called("setBayutImport"), [[SFS.id, false]]);
+  assert.equal(called("queueBayutCycle").length, 0);
+});
+
+test("Check Bayut now queues one cycle, needs a token, and is not sent twice in 10 seconds", async () => {
+  assert.equal((await json(ADMIN, "POST", "/portal-settings/bayut/sync", {})).status, 404);
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  mock.timers.tick(11_000);
+  assert.equal((await json(ADMIN, "POST", "/portal-settings/bayut/sync", {})).status, 200);
+  assert.equal((await json(ADMIN, "POST", "/portal-settings/bayut/sync", {})).status, 409);
+  assert.equal(called("queueBayutCycle").length, 1);
+});
+
+test("Take off Bayut: a card the person cannot see is not found, and Bayut is not called", async () => {
+  answers.bayutImportCard = null;
+  assert.equal((await json(STAFF, "POST", "/units/u-9/bayut-import/take-off", {})).status, 404);
+  assert.equal((await json(PREVIEW, "POST", "/units/u-9/bayut-import/take-off", {})).status, 403);
+  assert.equal(called("remove").length, 0);
+});
+
+test("Take off Bayut: Bayut's soft delete on the portals it is on; the card comes back", async () => {
+  const card = { id: "u-1", reference: "Marina Gate 2 · SFS-1" };
+  answers.bayutImportCard = card;
+  answers.bayutImportOf = { bayutId: "9001", portals: { bayut: "active", dubizzle: "inactive" }, gone: false };
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  const res = await json(STAFF, "POST", "/units/u-1/bayut-import/take-off", {});
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), card);
+  assert.deepEqual(called("remove"), [[TOKEN, "9001", ["bayut"]]]);
+  assert.equal(called("recordBayutTakeOff")[0].slice(0, 4).join(" "), `${SFS.id} u-1 9001 bayut`);
+});
+
+test("Take off Bayut: Bayut's refusal comes back in its words, and nothing is recorded", async () => {
+  answers.bayutImportCard = { id: "u-1" };
+  answers.bayutImportOf = { bayutId: "9001", portals: { bayut: "active", dubizzle: "draft" }, gone: false };
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  answers.remove = { ok: false, kind: "refused", message: "The action is not authorized." };
+  assert.deepEqual(await words(await json(STAFF, "POST", "/units/u-1/bayut-import/take-off", {})), [
+    409,
+    "Bayut did not take it off: The action is not authorized.",
+  ]);
+  assert.equal(called("recordBayutTakeOff").length, 0);
 });
