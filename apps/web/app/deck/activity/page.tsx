@@ -128,8 +128,7 @@ export default function StaffWorkPage() {
       setLoadError("");
       setLoadedAt(new Date().toISOString());
     } catch (err) {
-      if (asked !== businessRef.current) return;
-      setLoadError(readableError(err));
+      setLoadError((shown) => (asked === businessRef.current ? readableError(err) : shown)); // only for the business on screen
     } finally {
       if (asked === businessRef.current) setLoading(false);
     }

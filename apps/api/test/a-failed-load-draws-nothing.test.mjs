@@ -70,8 +70,14 @@ test("nothing below is drawn when the load failed", () => {
     const src = pageSource(name);
     // Either the gate before the loading branch, or — where the page's error
     // line sat inside the loaded branch — a loadError arm in the same ternary.
+    // One declared exception (Staff work, 6 Dec 2026, review fix): a failed
+    // FIRST load still draws nothing, but a failed background REFRESH keeps what
+    // the admin is reading under a dated "Couldn't refresh — showing what loaded
+    // at HH:MM" line, so nothing stale is ever shown as current.
+    const refreshKeepsDated =
+      /\{loadError && !hasData \? \(/.test(src) && /Couldn.t refresh — showing what loaded/.test(src);
     const gated =
-      /\{loadError \? null : loading \? \(/.test(src) || /\) : loadError \? \(/.test(src);
+      /\{loadError \? null : loading \? \(/.test(src) || /\) : loadError \? \(/.test(src) || refreshKeepsDated;
     assert.ok(gated, `${name} still draws its content after a failed load`);
   }
 });
