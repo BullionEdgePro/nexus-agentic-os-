@@ -95,7 +95,7 @@ organizationsRoute.get("/:slug/conversations", async (c) => {
   // see it. 500, not 200: empty chats are now left out, and SFS alone has
   // ~300 real ones (5 Dec 2026).
   const asked = c.req.query("with") ?? "";
-  const include = /^[0-9a-f-]{36}$/i.test(asked) ? asked : null;
+  const include = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(asked) ? asked : null;
   const conversations = await getConversationsForOrganization(organization.id, 500, reader, viewer, include);
   return c.json({ conversations });
 });

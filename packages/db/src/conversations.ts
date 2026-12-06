@@ -184,8 +184,15 @@ export async function getConversationsForOrganization(
      join contacts ct on ct.id = c.contact_id
      left join employees e on e.id = c.employee_id
      left join employees refr on refr.id = c.referred_by_employee_id
-     -- The latest campaign this customer was sent BEFORE they first wrote (or
-     -- at all, if they never have). One sent after they wrote did not bring them.
+     -- When the customer first wrote in this chat.
+     left join lateral (
+       select min(mi.created_at) as at from messages mi
+        where mi.conversation_id = c.id and mi.direction = 'inbound'
+     ) fi on true
+     -- The latest campaign this customer was sent on THIS chat's channel, in the
+     -- 30 days BEFORE they first wrote (or at all, if they never have). One sent
+     -- after they wrote, months before, or on another channel did not bring them
+     -- (review fix, 6 Dec 2026).
      left join lateral (
        select coalesce(nullif(b.email_subject, ''), mt.meta_template_name, 'A campaign') as name
          from broadcast_recipients br
@@ -193,10 +200,9 @@ export async function getConversationsForOrganization(
          left join message_templates mt on mt.id = b.template_id
         where br.contact_id = c.contact_id
           and br.sent_at is not null
-          and br.sent_at <= coalesce(
-                (select min(mi.created_at) from messages mi
-                  where mi.conversation_id = c.id and mi.direction = 'inbound'),
-                now())
+          and coalesce(b.channel, 'whatsapp') = coalesce(c.channel, 'whatsapp')
+          and br.sent_at <= coalesce(fi.at, now())
+          and (fi.at is null or br.sent_at >= fi.at - interval '30 days')
         order by br.sent_at desc
         limit 1
      ) camp on true
@@ -226,8 +232,12 @@ export async function getConversationsForOrganization(
      -- at all; this decides which of them are its own.
      where coalesce(c.routed_organization_id, c.organization_id) = $1
        and ($4::uuid is null or c.employee_id = $4::uuid or $4::uuid = any(coalesce(c.collaborator_ids, '{}')))
-       and (lm.created_at is not null or c.id = $5::uuid)
-     order by coalesce(lm.created_at, c.opened_at) desc
+       -- An empty chat is listed only when it is someone's customer waiting for
+       -- a first message, or the one a link asks for; an unassigned empty chat
+       -- (an import) stays out. Chats with something in them always come first,
+       -- so empty ones can never push a real conversation off the list.
+       and (lm.created_at is not null or c.employee_id is not null or c.id = $5::uuid)
+     order by (lm.created_at is null), coalesce(lm.created_at, c.opened_at) desc
      limit $2`,
     [organizationId, limit, reader, viewer, include]
   );

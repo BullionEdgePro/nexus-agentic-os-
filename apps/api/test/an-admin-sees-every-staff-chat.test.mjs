@@ -197,7 +197,74 @@ test("the inbox route passes the chat a link asks for, and loads 500", () => {
   assert.match(body, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
 });
 
-test("an inbound WhatsApp message's ad referral is kept on its chat", () => {
+test("an inbound WhatsApp message's ad referral is kept on its chat, on a business line and a staff member's own", () => {
   const processor = readFileSync(new URL("../src/queue/processor.ts", import.meta.url), "utf8");
   assert.match(processor, /recordAdReferral\(conversationId, message\.referral/);
+  // Review fix: a staff member's own line (SFS's main number is one) returns
+  // before the business path, so the ad was never kept there.
+  const staff = processor.slice(processor.indexOf("async function handleStaffNumberMessage("));
+  const body = staff.slice(0, staff.indexOf("\n}\n"));
+  assert.match(body, /withTenant\(employee\.organizationId, \(\) => isolated\(\(\) => recordAdReferral\(result\.conversationId, message\.referral\)\)\)/);
+});
+
+test("a malformed link id is ignored rather than breaking the list", () => {
+  const orgs = readFileSync(new URL("../src/routes/organizations.ts", import.meta.url), "utf8");
+  assert.ok(
+    orgs.includes("/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i"),
+    "the strict 8-4-4-4-12 shape, so 36 dashes never reach ::uuid"
+  );
+});
+
+test("migration 116 waits at most 5 seconds for its lock, and brings in past ads", () => {
+  const sql = readFileSync(new URL("../../../packages/db/migrations/116-where-a-chat-came-from.sql", import.meta.url), "utf8");
+  assert.match(sql, /begin;[\s\S]*set local lock_timeout = '5s';[\s\S]*alter table conversations add column if not exists ad_referral jsonb;[\s\S]*commit;/);
+  assert.match(sql, /raw_payload -> 'referral'/, "past ad chats are filled from the messages Nexus kept");
+});
+
+test("a staff member's customer who has not written yet is still listed, after every real chat; an unassigned import is not", db, async () => {
+  await customer("pendingMine", 21, { employee: POOJA, messages: 0 });
+  await customer("pendingNobody", 22, { messages: 0 });
+  try {
+    const rows = await list({ viewer: POOJA });
+    const ids = rows.map((c) => c.id);
+    assert.ok(ids.includes(chat.pendingMine), "her customer is there, so she can send the first message");
+    assert.equal(ids.at(-1), chat.pendingMine, "after every chat with something in it");
+    const admin = (await list()).map((c) => c.id);
+    assert.ok(admin.includes(chat.pendingMine));
+    assert.ok(!admin.includes(chat.pendingNobody), "an unassigned empty chat (an import) stays out");
+  } finally {
+    await owner.query(`delete from conversations where id in ($1, $2)`, [chat.pendingMine, chat.pendingNobody]);
+    await owner.query(`delete from contacts where id in ($1, $2)`, [person(21), person(22)]);
+  }
+});
+
+test("a campaign claims a chat only on its own channel and within 30 days before they wrote", db, async () => {
+  // Customer 23 was sent the WhatsApp campaign 40 days before writing: too old.
+  await customer("stale", 23, { minutesAgo: 10 });
+  const campaign = (await owner.query(`select id from broadcasts where organization_id = $1 limit 1`, [ORG])).rows[0].id;
+  await owner.query(
+    `insert into broadcast_recipients (broadcast_id, contact_id, status, sent_at) values ($1, $2, 'sent', now() - interval '40 days')`,
+    [campaign, person(23)]
+  );
+  // Customer 11 (who replied an hour after the WhatsApp campaign) writes by email too.
+  const email = (
+    await owner.query(
+      `insert into conversations (organization_id, contact_id, channel) values ($1, $2, 'email') returning id`,
+      [ORG, person(11)]
+    )
+  ).rows[0].id;
+  await owner.query(
+    `insert into messages (organization_id, conversation_id, contact_id, direction, sender_type, body)
+     values ($1, $2, $3, 'inbound', 'contact', 'About the launch')`,
+    [ORG, email, person(11)]
+  );
+  try {
+    const by = Object.fromEntries((await list()).map((c) => [c.id, c.source]));
+    assert.equal(by[chat.stale].kind, "whatsapp", "a campaign from 40 days before does not claim them");
+    assert.equal(by[email].kind, "email", "a WhatsApp campaign does not claim their email chat");
+    assert.equal(by[chat.replied].kind, "campaign", "the reply on WhatsApp still counts");
+  } finally {
+    await owner.query(`delete from messages where conversation_id = $1`, [email]);
+    await owner.query(`delete from conversations where id = $1`, [email]);
+  }
 });

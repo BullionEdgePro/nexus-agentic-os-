@@ -632,6 +632,15 @@ async function handleStaffNumberMessage(
   if (!result.messageId) return;
   const messageId = result.messageId;
 
+  // THE AD THAT BROUGHT THEM, on a staff member's own line too (review fix,
+  // 6 Dec 2026): SFS's main number is a person's, and this path returns before
+  // the business path ever sees the message. Best-effort, never costs the reply.
+  if (message.referral) {
+    await withTenant(employee.organizationId, () => isolated(() => recordAdReferral(result.conversationId, message.referral))).catch(
+      (err) => logger.warn({ err, conversationId: result.conversationId }, "Could not keep the ad that brought this customer")
+    );
+  }
+
   // STOP ON A PERSON'S NUMBER (audit, 4 Nov 2026). Every bulk offer now goes
   // out from an admin's number with a Stop button, and the tap comes back HERE —
   // where nothing recorded it, so the next campaign reached them again. Honoured
