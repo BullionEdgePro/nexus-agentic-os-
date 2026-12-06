@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ConversationSummary, ConversationChannel, MessageDto, TimelineItem } from "@nexus/shared";
 import { isBusinessScopedUserId, whatsAppAddressLabel } from "@nexus/shared";
@@ -443,6 +443,12 @@ export default function InboxPage() {
   const [dateRange, setDateRange] = useState<DateRange>("any");
   // Where the chat came from: an ad, a campaign, a staff link... (5 Dec 2026).
   const [sourceFilter, setSourceFilter] = useState<string | null>(null);
+  // The sideways rows fade at their right edge only while more is hidden there
+  // (6 Dec 2026, the owner: "why this also cut, i cant see whole tab").
+  const chipsRow = useMoreToTheRight();
+  const chipsMore = chipsRow.more;
+  const stagesRow = useMoreToTheRight();
+  const stagesMore = stagesRow.more;
   useEffect(() => {
     setTagFilter(null);
     setStageFilter(null);
@@ -920,7 +926,13 @@ export default function InboxPage() {
             ))}
           </select>
         ) : null}
-        <div className="ibx-stagebar-track" role="tablist">
+        <div
+          className="ibx-stagebar-track"
+          role="tablist"
+          ref={stagesRow.ref}
+          onScroll={stagesRow.measure}
+          data-more={stagesMore ? "" : undefined}
+        >
           <button
             type="button"
             role="tab"
@@ -1177,6 +1189,9 @@ export default function InboxPage() {
             role="tablist"
             aria-label={myEmployeeId ? "My queue" : "Folders"}
             onWheel={myEmployeeId ? undefined : wheelSideways}
+            ref={chipsRow.ref}
+            onScroll={chipsRow.measure}
+            data-more={chipsMore ? "" : undefined}
           >
             {(myEmployeeId ? QUEUE_CHIPS : ADMIN_CHIPS).map(([key, label]) => (
               <button
@@ -1885,6 +1900,30 @@ function FilterChip({ label, onClear }: { label: string; onClear: () => void }) 
  * admin's chip row): it has no scrollbar to grab, and a trackpad's own sideways
  * swipe is left alone.
  */
+/**
+ * Whether a sideways row has more hidden to its right, so its fade shows only
+ * then — at the end of the row, or when everything fits, nothing looks cut.
+ */
+function useMoreToTheRight() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => {
+    if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, [el]);
+  useEffect(() => {
+    if (!el) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el, measure]);
+  // The counts inside change the row's width; a same-value set does not re-render.
+  useEffect(() => {
+    measure();
+  });
+  return { ref: setEl, more, measure };
+}
+
 function wheelSideways(e: React.WheelEvent<HTMLElement>) {
   const row = e.currentTarget;
   if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;

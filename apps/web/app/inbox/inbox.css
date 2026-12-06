@@ -87,8 +87,8 @@
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #fff 92%, transparent);
 }
+.ibx-stagebar-track[data-more] { mask-image: linear-gradient(90deg, #fff 90%, transparent); }
 .ibx-stagebar-track::-webkit-scrollbar { display: none; }
 .ibx-stage {
   flex: 0 0 auto;
@@ -1892,7 +1892,10 @@ body:has(.ibx.has-thread) .as-open { bottom: max(22px, var(--ibx-composer-space,
 /* The admin's folder chips (30 Nov 2026): one row that scrolls sideways inside
    itself, never the page; like the stage bar, a soft fade says there is more
    (a mouse wheel moves it — wheelSideways in page.tsx). */
-.ibx-chips.ibx-chips-row { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; mask-image: linear-gradient(90deg, #fff 90%, transparent); padding: 8px 12px 8px; border-bottom: 1px solid var(--hairline); }
+.ibx-chips.ibx-chips-row { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 8px 12px 8px; border-bottom: 1px solid var(--hairline); }
+/* The fade only while more chips are hidden to the right (6 Dec 2026): an
+   always-on fade made the last chip look cut even at the end of the row. */
+.ibx-chips.ibx-chips-row[data-more] { mask-image: linear-gradient(90deg, #fff 88%, transparent); }
 .ibx-chips.ibx-chips-row::-webkit-scrollbar { display: none; }
 .ibx-chips-row .ibx-chip { flex: 0 0 auto; padding: 4px 10px; font-size: 12px; }
 .ibx-chips-row .ibx-chip span { margin-left: 3px; }

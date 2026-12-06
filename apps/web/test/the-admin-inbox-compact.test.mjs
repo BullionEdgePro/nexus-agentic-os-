@@ -43,8 +43,16 @@ test("the admin's chip row never wraps: it scrolls sideways inside itself, a mou
   const c = css();
   assert.match(c, /\.ibx-chips\.ibx-chips-row \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;[^}]*\}/);
   assert.match(c, /\.ibx-chips-row \.ibx-chip \{[^}]*flex: 0 0 auto;[^}]*\}/);
-  // Like the stage bar: no scrollbar line, a soft fade says there is more.
-  assert.match(c, /\.ibx-chips\.ibx-chips-row \{[^}]*scrollbar-width: none;[^}]*mask-image:/);
+  // No scrollbar line; a soft fade says there is more — ONLY while there is
+  // more (6 Dec 2026, the owner: "why this also cut, i cant see whole tab"):
+  // an always-on fade made the last chip look cut even at the end of the row.
+  assert.match(c, /\.ibx-chips\.ibx-chips-row \{[^}]*scrollbar-width: none;[^}]*\}/);
+  assert.doesNotMatch(c, /\.ibx-chips\.ibx-chips-row \{[^}]*mask-image:/);
+  assert.match(c, /\.ibx-chips\.ibx-chips-row\[data-more\] \{[^}]*mask-image:/);
+  assert.doesNotMatch(c, /\.ibx-stagebar-track \{[^}]*mask-image:/);
+  assert.match(c, /\.ibx-stagebar-track\[data-more\] \{[^}]*mask-image:/);
+  assert.match(page(), /data-more=\{chipsMore \? "" : undefined\}/);
+  assert.match(page(), /data-more=\{stagesMore \? "" : undefined\}/);
   // A plain mouse wheel moves the row sideways (no sideways scrollbar to grab).
   const p = page();
   assert.match(p, /onWheel=\{myEmployeeId \? undefined : wheelSideways\}/);
