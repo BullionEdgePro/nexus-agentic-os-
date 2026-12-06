@@ -2,20 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BusinessTabs } from "@/lib/business-tabs";
-import type { BusinessSlug } from "@nexus/shared";
+import type { BusinessSlug, MessageDto } from "@nexus/shared";
 import {
   getStaffWork,
   getStaffMemberWork,
+  getMessages,
   readableError,
   type StaffWorkPerson,
   type StaffWorkAttention,
   type StaffConversation,
   type StaffTimelineItem,
 } from "@/lib/api";
+import { groupStaff, splitChats, dayGroups, staffFromSearch, senderLabel } from "@/lib/staff-monitor";
+import { PageLoading, LoadFailed } from "@/app/kit/load-states";
 import { fontVariables } from "@/lib/fonts";
 import { ResponseTimes } from "./response-times";
 import "../deck.css";
 import "./activity.css";
+import "./staff-monitor.css";
 import "../../kit/load-states.css";
 
 /**
@@ -23,10 +27,16 @@ import "../../kit/load-states.css";
  *
  * Replaces "Team activity", which was a table of counts: the owner asked to see
  * every chat from staff on WhatsApp, social media and email, and everything
- * they do in Nexus. Per person: their channels, their chats on every channel,
- * the customers waiting on them, their replies (from Nexus and from their
- * phone) and a timeline. Admin only — /api/activity is operatorOnly, and staff
- * see only their own work everywhere else.
+ * they do in Nexus. Admin only — /api/activity is operatorOnly, and staff see
+ * only their own work everywhere else.
+ *
+ * AS A MONITOR (6 Dec 2026). The owner: "i can browse each [staff] and see all
+ * their chat and all activity … make it reliable and creative", for "all staff
+ * in all businesses". A directory of everyone (grouped by business, searchable,
+ * people with customers waiting first) beside one person's workspace: Chats
+ * (read in place, read-only — the monitor never writes to a customer), Activity
+ * (by day) and Overview. The person chosen is in the address (?staff=), so a
+ * reload or a shared link opens the same person.
  */
 
 const CHANNEL: Record<string, string> = {
@@ -46,6 +56,19 @@ const CONNECTION: Record<string, string> = {
   instagram: "Instagram",
 };
 
+const KIND_MARK: Record<StaffTimelineItem["kind"], string> = {
+  reply: "↩",
+  note: "✎",
+  event: "•",
+  task: "✓",
+  booking: "◷",
+  campaign: "✉",
+  connected: "⚡",
+};
+
+/** Every business here keeps Dubai time. */
+const TIME_ZONE = "Asia/Dubai";
+
 function ago(iso: string | null): string {
   if (!iso) return "never";
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
@@ -55,6 +78,10 @@ function ago(iso: string | null): string {
   if (hours < 24) return `${hours} h ago`;
   const days = Math.round(hours / 24);
   return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
 }
 
 function initials(name: string): string {
@@ -72,6 +99,8 @@ const STATUS_WORDS: Record<StaffWorkPerson["status"], string> = {
   "never-signed-in": "Never signed in",
 };
 
+type Tab = "chats" | "activity" | "overview";
+
 export default function StaffWorkPage() {
   const [business, setBusiness] = useState<BusinessSlug | "">("");
   const [people, setPeople] = useState<StaffWorkPerson[]>([]);
@@ -81,6 +110,7 @@ export default function StaffWorkPage() {
   // arrive, nothing below is drawn as though it had (a-failed-load-draws-nothing).
   const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
     setLoadError("");
@@ -102,8 +132,24 @@ export default function StaffWorkPage() {
     return () => clearInterval(timer);
   }, [load]);
 
+  // The person in the address, once, so a reload or a shared link opens them.
+  useEffect(() => {
+    setSelected(staffFromSearch(window.location.search));
+  }, []);
+
+  const choose = useCallback((id: string | null) => {
+    setSelected(id);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("staff", id);
+    else url.searchParams.delete("staff");
+    history.replaceState(history.state, "", url.toString());
+  }, []);
+
+  const groups = useMemo(() => groupStaff(people, query), [people, query]);
   const person = useMemo(() => people.find((p) => p.employeeId === selected) ?? null, [people, selected]);
   const unownedTotal = attention?.unowned.reduce((sum, row) => sum + row.count, 0) ?? 0;
+  const waitingTotal = people.reduce((sum, p) => sum + p.waiting, 0);
+  const online = people.filter((p) => p.status === "online").length;
 
   return (
     <div className={`deck-root ${fontVariables}`}>
@@ -113,118 +159,129 @@ export default function StaffWorkPage() {
             <p className="sw-eyebrow">People</p>
             <h1 className="sw-title">Staff work</h1>
             <p className="sw-lede">
-              Every chat, email and social message your staff handle, and everything they do in Nexus —
-              in one place.
+              Pick anyone, in any business, and see every chat they handle and everything they do in Nexus.
             </p>
           </div>
-          <BusinessTabs value={business} onChange={(slug) => {
+          <BusinessTabs
+            value={business}
+            onChange={(slug) => {
               setLoading(true);
               setBusiness(slug);
-              setSelected(null);
-            }} />
+              choose(null);
+            }}
+          />
         </header>
 
         {loadError ? (
-          <p className="sw-error" role="alert">
-            {loadError} <button type="button" onClick={() => void load()}>Try again</button>
-          </p>
-        ) : null}
-
-        {loadError ? null : loading ? (
-          <p className="sw-note">Loading staff…</p>
+          <LoadFailed reason={loadError} onRetry={() => void load()} />
+        ) : loading ? (
+          <PageLoading rows={4} />
         ) : (
           <>
-        {attention ? (
-          <section className="sw-card sw-attention" aria-label="Needs your attention">
-            <h2>Needs your attention</h2>
-            <div className="sw-tiles">
-              <div className={`sw-tile ${attention.waitingLongTotal ? "crit" : "ok"}`}>
-                <strong>{attention.waitingLongTotal}</strong>
-                <span>Customers waiting more than 2 hours</span>
-              </div>
-              <a className={`sw-tile ${unownedTotal ? "warn" : "ok"}`} href="/inbox">
-                <strong>{unownedTotal}</strong>
-                <span>Open chats that belong to nobody — assign them in Conversations</span>
-              </a>
-              <a className={`sw-tile ${attention.staffWithoutNumber ? "plain" : "ok"}`} href="/deck/team">
-                <strong>{attention.staffWithoutNumber}</strong>
-                <span>Staff without their own WhatsApp number</span>
-              </a>
-              <div className={`sw-tile ${attention.pausedCampaigns ? "warn" : "ok"}`}>
-                <strong>{attention.pausedCampaigns}</strong>
-                <span>Campaigns paused because most messages were refused</span>
-              </div>
-            </div>
-            {attention.waitingLong.length ? (
-              <ul className="sw-waiting">
-                {attention.waitingLong.map((row) => (
-                  <li key={row.conversationId}>
-                    <a href={`/inbox?business=${row.businessSlug}&conversation=${row.conversationId}`}>
-                      <span className="sw-waiting-who">{row.contactName ?? "A customer"}</span>
-                      <span className="sw-waiting-on">waiting on {row.employeeName}</span>
-                      <span className="sw-waiting-since">waiting {ago(row.since).replace(" ago", "")}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+            {attention ? (
+              <section className="sw-card sw-attention" aria-label="Needs your attention">
+                <h2>Needs your attention</h2>
+                <div className="sw-tiles">
+                  <div className={`sw-tile ${attention.waitingLongTotal ? "crit" : "ok"}`}>
+                    <strong>{attention.waitingLongTotal}</strong>
+                    <span>Customers waiting more than 2 hours</span>
+                  </div>
+                  <a className={`sw-tile ${unownedTotal ? "warn" : "ok"}`} href="/inbox">
+                    <strong>{unownedTotal}</strong>
+                    <span>Open chats that belong to nobody — assign them in Conversations</span>
+                  </a>
+                  <a className={`sw-tile ${attention.staffWithoutNumber ? "plain" : "ok"}`} href="/deck/team">
+                    <strong>{attention.staffWithoutNumber}</strong>
+                    <span>Staff without their own WhatsApp number</span>
+                  </a>
+                  <div className={`sw-tile ${attention.pausedCampaigns ? "warn" : "ok"}`}>
+                    <strong>{attention.pausedCampaigns}</strong>
+                    <span>Campaigns paused because most messages were refused</span>
+                  </div>
+                </div>
+                {attention.waitingLong.length ? (
+                  <ul className="sw-waiting">
+                    {attention.waitingLong.map((row) => (
+                      <li key={row.conversationId}>
+                        <a href={`/inbox?business=${row.businessSlug}&conversation=${row.conversationId}`}>
+                          <span className="sw-waiting-who">{row.contactName ?? "A customer"}</span>
+                          <span className="sw-waiting-on">waiting on {row.employeeName}</span>
+                          <span className="sw-waiting-since">waiting {ago(row.since).replace(" ago", "")}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
             ) : null}
-          </section>
-        ) : null}
 
-        <section className="sw-grid" aria-label="Staff">
-          {people.map((p) => (
-            <article key={p.employeeId} className={`sw-card sw-person${selected === p.employeeId ? " on" : ""}`}>
-              <div className="sw-person-head">
-                <span className="sw-avatar" aria-hidden="true">{initials(p.fullName)}</span>
-                <div className="sw-person-name">
-                  <strong>{p.fullName}</strong>
+            <div className={`sm-layout${person ? " has-person" : ""}`}>
+              <aside className="sw-card sm-dir" aria-label="All staff">
+                <div className="sm-dir-head">
+                  <strong>{people.length} staff</strong>
                   <span>
-                    {p.businessName}
-                    {p.jobTitle ? ` · ${p.jobTitle}` : ""}
+                    {online} online · {waitingTotal} waiting
                   </span>
                 </div>
-                <span className={`sw-status ${p.status}`}>{STATUS_WORDS[p.status]}</span>
-              </div>
-              <div className="sw-chips">
-                {p.whatsappNumber ? <span>WhatsApp {p.whatsappNumber}</span> : <span className="muted">No own WhatsApp yet</span>}
-                {p.connections
-                  .filter((c) => c !== "whatsapp")
-                  .map((c) => (
-                    <span key={c}>{CONNECTION[c] ?? c}</span>
-                  ))}
-              </div>
-              <dl className="sw-stats">
-                <div>
-                  <dt>Chats</dt>
-                  <dd>{p.chats}</dd>
-                </div>
-                <div>
-                  <dt>Waiting on them</dt>
-                  <dd className={p.waiting ? "crit" : ""}>{p.waiting}</dd>
-                </div>
-                <div>
-                  <dt>Replies today</dt>
-                  <dd>{p.repliesToday}</dd>
-                </div>
-              </dl>
-              <p className="sw-meta">
-                {Object.entries(p.chatsByChannel)
-                  .map(([channel, n]) => `${CHANNEL[channel] ?? channel} ${n}`)
-                  .join(" · ") || "No chats yet"}
-                {p.openTasks ? ` · ${p.openTasks} task${p.openTasks === 1 ? "" : "s"}${p.overdueTasks ? ` (${p.overdueTasks} late)` : ""}` : ""}
-                {p.upcomingBookings ? ` · ${p.upcomingBookings} upcoming` : ""}
-              </p>
-              <div className="sw-person-foot">
-                <span>{p.status === "never-signed-in" ? "Never signed in" : `Active ${ago(p.lastActiveAt)}`}</span>
-                <button type="button" onClick={() => setSelected(selected === p.employeeId ? null : p.employeeId)}>
-                  {selected === p.employeeId ? "Close" : "Open their work"}
-                </button>
-              </div>
-            </article>
-          ))}
-        </section>
+                <input
+                  className="sm-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a person, a job or a number"
+                  aria-label="Find a staff member"
+                />
+                {groups.length === 0 ? <p className="sw-note">Nobody matches “{query}”.</p> : null}
+                {groups.map((group) => (
+                  <section key={group.businessSlug} className="sm-group" aria-label={group.businessName}>
+                    <h3>{group.businessName}</h3>
+                    <ul>
+                      {group.people.map((p) => (
+                        <li key={p.employeeId}>
+                          <button
+                            type="button"
+                            className={`sm-person${selected === p.employeeId ? " on" : ""}`}
+                            aria-pressed={selected === p.employeeId}
+                            onClick={() => choose(p.employeeId)}
+                          >
+                            <span className={`sm-avatar ${p.status}`} aria-hidden="true">
+                              {initials(p.fullName)}
+                            </span>
+                            <span className="sm-person-name">
+                              <strong>{p.fullName}</strong>
+                              <span>{p.jobTitle ?? STATUS_WORDS[p.status]}</span>
+                            </span>
+                            {p.waiting ? (
+                              <span className="sm-badge crit" title={`${p.waiting} customers waiting on them`}>
+                                {p.waiting}
+                              </span>
+                            ) : (
+                              <span className="sm-badge" title={`${p.chats} chats`}>
+                                {p.chats}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </aside>
 
-        {person ? <PersonWork key={person.employeeId} person={person} /> : null}
+              <section className="sm-work" aria-label="Their work">
+                {person ? (
+                  <PersonWorkspace key={person.employeeId} person={person} onBack={() => choose(null)} />
+                ) : (
+                  <div className="sw-card sm-empty">
+                    <span className="sm-empty-mark" aria-hidden="true">
+                      ◎
+                    </span>
+                    <h2>Pick someone on the left</h2>
+                    <p>Their chats on every channel, read in place, and a day-by-day record of what they did.</p>
+                  </div>
+                )}
+              </section>
+            </div>
           </>
         )}
 
@@ -234,15 +291,21 @@ export default function StaffWorkPage() {
   );
 }
 
-function PersonWork({ person }: { person: StaffWorkPerson }) {
+function PersonWorkspace({ person, onBack }: { person: StaffWorkPerson; onBack: () => void }) {
   const [conversations, setConversations] = useState<StaffConversation[]>([]);
   const [timeline, setTimeline] = useState<StaffTimelineItem[]>([]);
+  const [tab, setTab] = useState<Tab>("chats");
   const [channel, setChannel] = useState("all");
+  const [open, setOpen] = useState<StaffConversation | null>(null);
+  const [showNotYet, setShowNotYet] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setError("");
     getStaffMemberWork(person.employeeId)
       .then((data) => {
         if (cancelled) return;
@@ -254,95 +317,248 @@ function PersonWork({ person }: { person: StaffWorkPerson }) {
     return () => {
       cancelled = true;
     };
-  }, [person.employeeId]);
+  }, [person.employeeId, attempt]);
 
   const channels = useMemo(() => ["all", ...new Set(conversations.map((c) => c.channel))], [conversations]);
-  const shown = channel === "all" ? conversations : conversations.filter((c) => c.channel === channel);
+  const inChannel = channel === "all" ? conversations : conversations.filter((c) => c.channel === channel);
+  const { active, notYet } = splitChats(inChannel);
+  const days = useMemo(() => dayGroups(timeline, new Date(), TIME_ZONE), [timeline]);
+  const maxChannel = Math.max(1, ...Object.values(person.chatsByChannel));
 
   return (
-    <section className="sw-card sw-detail" aria-label={`${person.fullName}'s work`}>
-      <div className="sw-detail-chats">
-        <div className="sw-detail-head">
-          <h2>{person.fullName} · their chats</h2>
-          <div className="sw-filter" role="tablist" aria-label="Channel">
-            {channels.map((c) => (
-              <button
-                key={c}
-                type="button"
-                role="tab"
-                aria-selected={channel === c}
-                className={channel === c ? "on" : ""}
-                onClick={() => setChannel(c)}
-              >
-                {c === "all" ? "All" : CHANNEL[c] ?? c}
-              </button>
-            ))}
-          </div>
+    <article className="sw-card sm-person-work">
+      <header className="sm-work-head">
+        <button type="button" className="sm-back" onClick={onBack}>
+          ← All staff
+        </button>
+        <span className={`sm-avatar big ${person.status}`} aria-hidden="true">
+          {initials(person.fullName)}
+        </span>
+        <div className="sm-work-name">
+          <h2>{person.fullName}</h2>
+          <p>
+            {person.businessName}
+            {person.jobTitle ? ` · ${person.jobTitle}` : ""} ·{" "}
+            {person.status === "never-signed-in" ? "Never signed in" : `${STATUS_WORDS[person.status]}, active ${ago(person.lastActiveAt)}`}
+          </p>
         </div>
-        {error ? <p className="sw-error">{error}</p> : null}
-        {loading ? <p className="sw-note">Loading their chats…</p> : null}
-        {!loading && !shown.length ? <p className="sw-note">No chats here yet.</p> : null}
-        {shown.length ? (
-          <div className="sw-table-wrap">
-            <table className="sw-table">
-              <thead>
-                <tr>
-                  <th scope="col">Customer</th>
-                  <th scope="col">Channel</th>
-                  <th scope="col">Last message</th>
-                  <th scope="col">State</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      <a href={`/inbox?business=${c.businessSlug}&conversation=${c.id}`}>
-                        {c.contactName ?? c.contactWaId ?? "Unknown customer"}
-                      </a>
-                    </td>
-                    <td>{CHANNEL[c.channel] ?? c.channel}</td>
-                    <td className="sw-preview">
-                      {c.lastDirection === "outbound" ? "You: " : ""}
-                      {c.lastBody ?? "—"}
-                    </td>
-                    <td>
-                      <span className={`sw-state ${c.waiting ? "crit" : c.pitch || c.status === "resolved" ? "muted" : "ok"}`}>
-                        {c.waiting
-                          ? `Waiting ${ago(c.lastAt).replace(" ago", "")}`
-                          : c.pitch
-                            ? "Sales pitch"
-                            : c.status === "resolved"
-                              ? "Closed"
-                              : "Answered"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="sm-work-chips">
+          {person.whatsappNumber ? <span>WhatsApp {person.whatsappNumber}</span> : <span className="muted">No own WhatsApp yet</span>}
+          {person.connections
+            .filter((c) => c !== "whatsapp")
+            .map((c) => (
+              <span key={c}>{CONNECTION[c] ?? c}</span>
+            ))}
+        </div>
+      </header>
+
+      <div className="sm-tabs" role="tablist" aria-label={`${person.fullName}'s work`}>
+        {(
+          [
+            ["chats", "Chats", conversations.length],
+            ["activity", "Activity", timeline.length],
+            ["overview", "Overview", null],
+          ] as const
+        ).map(([key, label, count]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+            <span>{label}</span>
+            {count !== null && !loading ? <em>{count}</em> : null}
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <LoadFailed reason={error} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : loading ? (
+        <PageLoading rows={3} />
+      ) : tab === "chats" ? (
+        <div className={`sm-chats${open ? " reading" : ""}`}>
+          <div className="sm-chat-list">
+            <div className="sw-filter" role="tablist" aria-label="Channel">
+              {channels.map((c) => (
+                <button key={c} type="button" role="tab" aria-selected={channel === c} className={channel === c ? "on" : ""} onClick={() => setChannel(c)}>
+                  {c === "all" ? "All" : CHANNEL[c] ?? c}
+                </button>
+              ))}
+            </div>
+            {!active.length && !notYet.length ? <p className="sw-note">No chats here yet.</p> : null}
+            <ul className="sm-chat-rows">
+              {active.map((c) => (
+                <ChatRow key={c.id} chat={c} on={open?.id === c.id} onOpen={() => setOpen(c)} />
+              ))}
+            </ul>
+            {notYet.length ? (
+              <div className="sm-not-yet">
+                <button type="button" className="sm-fold" aria-expanded={showNotYet} onClick={() => setShowNotYet((v) => !v)}>
+                  {showNotYet ? "▾" : "▸"} {notYet.length} customer{notYet.length === 1 ? "" : "s"} not written to yet
+                </button>
+                {showNotYet ? (
+                  <ul className="sm-chat-rows">
+                    {notYet.map((c) => (
+                      <ChatRow key={c.id} chat={c} on={open?.id === c.id} onOpen={() => setOpen(c)} />
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-      <div className="sw-detail-timeline">
-        <h2>What they did</h2>
-        {!loading && !timeline.length ? <p className="sw-note">Nothing recorded yet.</p> : null}
-        <ol className="sw-timeline">
-          {timeline.map((t, i) => (
-            <li key={`${t.at}-${i}`}>
-              <span className="sw-dot" aria-hidden="true" />
-              <span>
-                {t.conversationId ? (
-                  <a href={`/inbox?business=${person.businessSlug}&conversation=${t.conversationId}`}>{t.what}</a>
-                ) : (
-                  t.what
-                )}
-                <time dateTime={t.at}>{ago(t.at)}</time>
-              </span>
-            </li>
+          {open ? <ChatReader key={open.id} chat={open} staffName={person.fullName} onClose={() => setOpen(null)} /> : null}
+        </div>
+      ) : tab === "activity" ? (
+        <div className="sm-activity">
+          <h3 className="sm-section-title">What they did</h3>
+          {!timeline.length ? <p className="sw-note">Nothing recorded yet.</p> : null}
+          {days.map((day) => (
+            <section key={day.label} className="sm-day">
+              <h4>{day.label}</h4>
+              <ol className="sm-timeline">
+                {day.items.map((t, i) => (
+                  <li key={`${t.at}-${i}`} className={`k-${t.kind}`}>
+                    <span className="sm-tl-mark" aria-hidden="true">
+                      {KIND_MARK[t.kind] ?? "•"}
+                    </span>
+                    <span className="sm-tl-what">
+                      {t.conversationId ? (
+                        <a href={`/inbox?business=${person.businessSlug}&conversation=${t.conversationId}`}>{t.what}</a>
+                      ) : (
+                        t.what
+                      )}
+                    </span>
+                    <time dateTime={t.at}>{clock(t.at)}</time>
+                  </li>
+                ))}
+              </ol>
+            </section>
           ))}
+        </div>
+      ) : (
+        <div className="sm-overview">
+          <div className="sm-stats">
+            <Stat label="Chats" value={person.chats} />
+            <Stat label="Waiting on them" value={person.waiting} tone={person.waiting ? "crit" : ""} />
+            <Stat label="Replies today" value={person.repliesToday} />
+            <Stat label="Replies this week" value={person.repliesWeek} />
+            <Stat label="Open tasks" value={person.openTasks} tone={person.overdueTasks ? "warn" : ""} note={person.overdueTasks ? `${person.overdueTasks} late` : undefined} />
+            <Stat label="Upcoming appointments" value={person.upcomingBookings} />
+          </div>
+          <h3 className="sm-section-title">Chats by channel</h3>
+          {Object.keys(person.chatsByChannel).length ? (
+            <ul className="sm-bars">
+              {Object.entries(person.chatsByChannel)
+                .sort((a, b) => b[1] - a[1])
+                .map(([ch, n]) => (
+                  <li key={ch}>
+                    <span>{CHANNEL[ch] ?? ch}</span>
+                    <span className="sm-bar" aria-hidden="true">
+                      <span style={{ width: `${Math.round((n / maxChannel) * 100)}%` }} />
+                    </span>
+                    <strong>{n}</strong>
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <p className="sw-note">No chats yet.</p>
+          )}
+          {person.oldestWaitingAt ? <p className="sm-callout">Their longest-waiting customer has waited {ago(person.oldestWaitingAt).replace(" ago", "")}.</p> : null}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Stat({ label, value, tone = "", note }: { label: string; value: number; tone?: string; note?: string }) {
+  return (
+    <div className={`sm-stat ${tone}`}>
+      <strong>{value}</strong>
+      <span>{label}</span>
+      {note ? <em>{note}</em> : null}
+    </div>
+  );
+}
+
+function ChatRow({ chat, on, onOpen }: { chat: StaffConversation; on: boolean; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" className={`sm-chat${on ? " on" : ""}`} onClick={onOpen}>
+        <span className={`sm-ch ${chat.channel}`}>{CHANNEL[chat.channel] ?? chat.channel}</span>
+        <span className="sm-chat-main">
+          <strong>{chat.contactName ?? chat.contactWaId ?? "Unknown customer"}</strong>
+          <span className="sm-chat-preview">
+            {chat.lastDirection === "outbound" ? "They: " : ""}
+            {chat.lastBody ?? "No messages yet"}
+          </span>
+        </span>
+        <span className="sm-chat-side">
+          <time>{chat.lastAt ? ago(chat.lastAt) : ""}</time>
+          <span className={`sw-state ${chat.waiting ? "crit" : chat.pitch || chat.status === "resolved" ? "muted" : "ok"}`}>
+            {chat.waiting ? "Waiting" : chat.pitch ? "Sales pitch" : chat.status === "resolved" ? "Closed" : chat.lastAt ? "Answered" : "New"}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** One chat, read in place and read-only: the monitor never writes to a customer. */
+function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; staffName: string; onClose: () => void }) {
+  const [messages, setMessages] = useState<MessageDto[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    getMessages(chat.id)
+      .then((data) => !cancelled && setMessages(data.messages))
+      .catch((err) => !cancelled && setError(readableError(err)));
+    return () => {
+      cancelled = true;
+    };
+  }, [chat.id, attempt]);
+
+  const customer = chat.contactName ?? chat.contactWaId ?? null;
+
+  return (
+    <section className="sm-reader" aria-label={`Chat with ${customer ?? "a customer"}`}>
+      <header>
+        <div>
+          <strong>{customer ?? "Unknown customer"}</strong>
+          <span>
+            {CHANNEL[chat.channel] ?? chat.channel} · handled by {staffName} · read-only
+          </span>
+        </div>
+        <a className="sm-open" href={`/inbox?business=${chat.businessSlug}&conversation=${chat.id}`}>
+          Open in Inbox
+        </a>
+        <button type="button" className="sm-close" onClick={onClose} aria-label="Close the chat">
+          ×
+        </button>
+      </header>
+      {error ? (
+        <LoadFailed reason={error} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : messages === null ? (
+        <PageLoading rows={4} />
+      ) : messages.length === 0 ? (
+        <p className="sw-note">Nobody has written here yet.</p>
+      ) : (
+        <ol className="sm-thread">
+          {messages.map((m, i) => {
+            const day = new Date(m.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: TIME_ZONE });
+            const prevDay =
+              i > 0 ? new Date(messages[i - 1].createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: TIME_ZONE }) : null;
+            return (
+              <li key={m.id} className={`sm-msg ${m.direction === "inbound" ? "in" : "out"} ${m.senderType}`}>
+                {day !== prevDay ? <span className="sm-msg-day">{day}</span> : null}
+                <span className="sm-bubble">
+                  <span className="sm-msg-who">{senderLabel(m, customer)}</span>
+                  <span className="sm-msg-body">{m.body ?? (m.attachment ? "📎 A file" : "—")}</span>
+                  <time dateTime={m.createdAt}>{clock(m.createdAt)}</time>
+                </span>
+              </li>
+            );
+          })}
         </ol>
-      </div>
+      )}
     </section>
   );
 }
