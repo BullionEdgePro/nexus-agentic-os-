@@ -29,7 +29,7 @@
 .sm-avatar.big { width: 48px; height: 48px; font-size: 16px; }
 
 /* ---- the workspace ---- */
-.sm-work { min-width: 0; }
+.sm-work { min-width: 0; container-type: inline-size; }
 .sm-empty { padding: 48px 24px; text-align: center; color: var(--slate); }
 .sm-empty-mark { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--signal-soft); color: var(--signal-text); font-size: 26px; margin-bottom: 12px; }
 .sm-empty h2 { color: var(--ink); font-size: 18px; margin: 0 0 6px; }
@@ -49,7 +49,14 @@
 
 /* ---- chats ---- */
 .sm-chats { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.sm-chats.reading { grid-template-columns: minmax(240px, 0.9fr) 1.1fr; }
+/* Reading a chat: side by side only when the workspace is wide enough;
+   otherwise the reader takes the whole width and × returns to the list
+   (found in the preview, 6 Dec 2026: at 800px the reader was one letter wide). */
+.sm-chats.reading .sm-chat-list { display: none; }
+@container (min-width: 760px) {
+  .sm-chats.reading { grid-template-columns: minmax(260px, 0.9fr) 1.1fr; }
+  .sm-chats.reading .sm-chat-list { display: block; }
+}
 .sm-chat-list { min-width: 0; }
 .sm-chat-rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .sm-chat { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--paper); text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
@@ -68,7 +75,8 @@
 
 /* ---- the reader ---- */
 .sm-reader { border: 1px solid var(--hairline); border-radius: var(--r); background: var(--marble); display: flex; flex-direction: column; max-height: 70vh; min-width: 0; }
-.sm-reader header { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--hairline); background: var(--paper); border-radius: var(--r) var(--r) 0 0; }
+.sm-reader header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--hairline); background: var(--paper); border-radius: var(--r) var(--r) 0 0; }
+.sm-reader header > div { flex: 1 1 180px; min-width: 0; }
 .sm-reader header strong { display: block; font-size: 14px; color: var(--ink); }
 .sm-reader header span { font-size: 12px; color: var(--slate); }
 .sm-open { font-size: 13px; font-weight: 600; color: var(--signal-text); text-decoration: none; padding: 6px 12px; border-radius: var(--r-pill); background: var(--signal-soft); white-space: nowrap; }
@@ -118,8 +126,6 @@
   .sm-layout.has-person .sm-dir { display: none; }
   .sm-back { display: inline-block; grid-column: 1 / -1; justify-self: start; }
   .sm-work-head { grid-template-columns: auto 1fr; }
-  .sm-chats.reading { grid-template-columns: 1fr; }
-  .sm-chats.reading .sm-chat-list { display: none; }
   .sm-reader { max-height: none; }
   .sm-stats { grid-template-columns: repeat(2, 1fr); }
 }
