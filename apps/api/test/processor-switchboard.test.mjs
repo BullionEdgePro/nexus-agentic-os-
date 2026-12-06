@@ -194,6 +194,8 @@ mock.module("@nexus/db", {
     recordOutboundEcho: async () => ({ conversationId: "conv-1", contactId: "contact-1", message: null }),
     importHistoryThread: async () => ({ conversationId: "conv-1", contactId: "contact-1", created: false, inserted: 0 }),
     nameContactIfUnnamed: async () => {},
+    // The ad that brought a customer (5 Dec 2026): kept best-effort; a stand-in here.
+    recordAdReferral: async () => false,
     recordInboundMessage: async () => ({
       conversationId: "conv-1",
       contactId: "contact-1",

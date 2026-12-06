@@ -87,7 +87,8 @@ test("unread is per person and counts from their last look", () => {
   // Filed under the SERVING business so the list query (run under that scope) sees it.
   assert.match(INBOX_DB, /coalesce\(routed_organization_id, organization_id\), now\(\)/);
   // `viewer` since 22 Oct 2026: a staff member's list is filtered to their own.
-  assert.match(ORG_ROUTE, /getConversationsForOrganization\(organization\.id, 200, reader, viewer\)/);
+  // 500, and the chat a link asks for (`include`), since 5 Dec 2026.
+  assert.match(ORG_ROUTE, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
 });
 
 test("only the owner changes the inbox settings, within bounds", () => {
