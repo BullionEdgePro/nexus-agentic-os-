@@ -21,6 +21,8 @@ export interface StaffGroup<P extends DirectoryPerson> {
 }
 
 const digits = (value: string) => value.replace(/\D/g, "");
+/** A UAE number without its prefix, so "050 480 5436", "+971 50 480 5436" and "00971…" match (review fix). */
+const local = (d: string) => d.replace(/^00/, "").replace(/^971/, "").replace(/^0/, "");
 
 /**
  * Everyone, grouped by business (businesses by name), people with customers
@@ -29,11 +31,11 @@ const digits = (value: string) => value.replace(/\D/g, "");
  */
 export function groupStaff<P extends DirectoryPerson>(people: P[], query: string): StaffGroup<P>[] {
   const q = query.trim().toLowerCase();
-  const qDigits = digits(q);
+  const qDigits = local(digits(q));
   const matches = (p: P) =>
     !q ||
     [p.fullName, p.jobTitle ?? "", p.businessName].some((field) => field.toLowerCase().includes(q)) ||
-    (qDigits.length >= 4 && digits(p.whatsappNumber ?? "").includes(qDigits));
+    (qDigits.length >= 4 && local(digits(p.whatsappNumber ?? "")).includes(qDigits));
   const groups = new Map<string, StaffGroup<P>>();
   for (const p of people.filter(matches)) {
     const group = groups.get(p.businessSlug) ?? { businessSlug: p.businessSlug, businessName: p.businessName, people: [] };

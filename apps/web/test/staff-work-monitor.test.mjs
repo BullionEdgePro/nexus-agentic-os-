@@ -57,7 +57,31 @@ test("search finds a person by name, job, business or number", () => {
   assert.deepEqual(names("leasing"), ["Pooja"]);
   assert.deepEqual(names("zipicka"), ["Zara"]);
   assert.deepEqual(names("4805436"), ["Atif Ali"], "digits match a number however it is spaced");
+  assert.deepEqual(names("050 480 5436"), ["Atif Ali"], "the local UAE form finds the +971 number (review fix)");
+  assert.deepEqual(names("00971504805436"), ["Atif Ali"]);
   assert.deepEqual(names("nobody"), []);
+});
+
+test("review fixes: a failed refresh keeps what the admin is reading; a late answer for another business is dropped", () => {
+  const page = read("app/deck/activity/page.tsx");
+  // The full-page failure only when nothing has loaded yet.
+  assert.match(page, /const hasData = people\.length > 0 \|\| attention !== null;/);
+  assert.match(page, /loadError && !hasData \?/);
+  assert.match(page, /Couldn.t refresh/);
+  // Each answer checks it is still for the business on screen.
+  assert.match(page, /if \(asked !== businessRef\.current\) return;/);
+});
+
+test("review fixes: the reader opens at the newest message and says when it shows only the latest 50", () => {
+  const page = read("app/deck/activity/page.tsx");
+  assert.match(page, /scrollTop = thread\.scrollHeight/);
+  assert.match(page, /Latest 50 messages/);
+  // Arabic names and messages run in their own direction.
+  assert.match(page, /className="sm-msg-body" dir="auto"/);
+  // A person no longer on the team is said so, and the address is cleared.
+  assert.match(page, /no longer on the team/);
+  // An empty directory says so plainly.
+  assert.match(page, /No staff here yet/);
 });
 
 test("chats nobody has written in yet are folded away from the real ones", () => {

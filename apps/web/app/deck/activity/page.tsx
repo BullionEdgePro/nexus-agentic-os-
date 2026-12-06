@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BusinessTabs } from "@/lib/business-tabs";
 import type { BusinessSlug, MessageDto } from "@nexus/shared";
 import {
@@ -111,19 +111,33 @@ export default function StaffWorkPage() {
   const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [loadedAt, setLoadedAt] = useState<string | null>(null);
+  // The business on screen, so an answer for one the admin has since left is
+  // dropped (review fix, 6 Dec 2026: an "All businesses" refresh could land
+  // after a switch to SFS and list everyone under the SFS tab).
+  const businessRef = useRef(business);
+  businessRef.current = business;
 
   const load = useCallback(async () => {
-    setLoadError("");
+    const asked = business;
     try {
-      const data = await getStaffWork(business);
+      const data = await getStaffWork(asked);
+      if (asked !== businessRef.current) return;
       setPeople(data.people);
       setAttention(data.attention);
+      setLoadError("");
+      setLoadedAt(new Date().toISOString());
     } catch (err) {
+      if (asked !== businessRef.current) return;
       setLoadError(readableError(err));
     } finally {
-      setLoading(false);
+      if (asked === businessRef.current) setLoading(false);
     }
   }, [business]);
+
+  // A failed refresh keeps what the admin is reading (review fix): the
+  // full-page failure is only for a first load that brought nothing.
+  const hasData = people.length > 0 || attention !== null;
 
   useEffect(() => {
     void load();
@@ -166,18 +180,29 @@ export default function StaffWorkPage() {
             value={business}
             onChange={(slug) => {
               setLoading(true);
+              setPeople([]);
+              setAttention(null);
+              setLoadError("");
               setBusiness(slug);
               choose(null);
             }}
           />
         </header>
 
-        {loadError ? (
+        {loadError && !hasData ? (
           <LoadFailed reason={loadError} onRetry={() => void load()} />
-        ) : loading ? (
+        ) : loading && !hasData ? (
           <PageLoading rows={4} />
         ) : (
           <>
+            {loadError ? (
+              <p className="sm-refresh" role="status">
+                Couldn't refresh — showing what loaded{loadedAt ? ` at ${clock(loadedAt)}` : ""}.{" "}
+                <button type="button" onClick={() => void load()}>
+                  Try again
+                </button>
+              </p>
+            ) : null}
             {attention ? (
               <section className="sw-card sw-attention" aria-label="Needs your attention">
                 <h2>Needs your attention</h2>
@@ -231,7 +256,7 @@ export default function StaffWorkPage() {
                   placeholder="Find a person, a job or a number"
                   aria-label="Find a staff member"
                 />
-                {groups.length === 0 ? <p className="sw-note">Nobody matches “{query}”.</p> : null}
+                {groups.length === 0 ? <p className="sw-note">{query.trim() ? `Nobody matches “${query.trim()}”.` : "No staff here yet."}</p> : null}
                 {groups.map((group) => (
                   <section key={group.businessSlug} className="sm-group" aria-label={group.businessName}>
                     <h3>{group.businessName}</h3>
@@ -248,7 +273,7 @@ export default function StaffWorkPage() {
                               {initials(p.fullName)}
                             </span>
                             <span className="sm-person-name">
-                              <strong>{p.fullName}</strong>
+                              <strong dir="auto">{p.fullName}</strong>
                               <span>{p.jobTitle ?? STATUS_WORDS[p.status]}</span>
                             </span>
                             {p.waiting ? (
@@ -271,6 +296,14 @@ export default function StaffWorkPage() {
               <section className="sm-work" aria-label="Their work">
                 {person ? (
                   <PersonWorkspace key={person.employeeId} person={person} onBack={() => choose(null)} />
+                ) : selected && people.length > 0 ? (
+                  <div className="sw-card sm-empty">
+                    <h2>This person isn't here</h2>
+                    <p>They are no longer on the team, or not in the business you picked.</p>
+                    <button type="button" className="sm-open" onClick={() => choose(null)}>
+                      Show everyone
+                    </button>
+                  </div>
                 ) : (
                   <div className="sw-card sm-empty">
                     <span className="sm-empty-mark" aria-hidden="true">
@@ -335,7 +368,7 @@ function PersonWorkspace({ person, onBack }: { person: StaffWorkPerson; onBack: 
           {initials(person.fullName)}
         </span>
         <div className="sm-work-name">
-          <h2>{person.fullName}</h2>
+          <h2 dir="auto">{person.fullName}</h2>
           <p>
             {person.businessName}
             {person.jobTitle ? ` · ${person.jobTitle}` : ""} ·{" "}
@@ -482,10 +515,10 @@ function ChatRow({ chat, on, onOpen }: { chat: StaffConversation; on: boolean; o
       <button type="button" className={`sm-chat${on ? " on" : ""}`} onClick={onOpen}>
         <span className={`sm-ch ${chat.channel}`}>{CHANNEL[chat.channel] ?? chat.channel}</span>
         <span className="sm-chat-main">
-          <strong>{chat.contactName ?? chat.contactWaId ?? "Unknown customer"}</strong>
+          <strong dir="auto">{chat.contactName ?? chat.contactWaId ?? "Unknown customer"}</strong>
           <span className="sm-chat-preview">
             {chat.lastDirection === "outbound" ? "They: " : ""}
-            {chat.lastBody ?? "No messages yet"}
+            <bdi>{chat.lastBody ?? "No messages yet"}</bdi>
           </span>
         </span>
         <span className="sm-chat-side">
@@ -504,6 +537,13 @@ function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; sta
   const [messages, setMessages] = useState<MessageDto[] | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const threadRef = useRef<HTMLOListElement | null>(null);
+
+  // Opens at the newest message, as a chat app does (review fix).
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [messages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -522,7 +562,7 @@ function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; sta
     <section className="sm-reader" aria-label={`Chat with ${customer ?? "a customer"}`}>
       <header>
         <div>
-          <strong>{customer ?? "Unknown customer"}</strong>
+          <strong dir="auto">{customer ?? "Unknown customer"}</strong>
           <span>
             {CHANNEL[chat.channel] ?? chat.channel} · handled by {staffName} · read-only
           </span>
@@ -541,7 +581,8 @@ function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; sta
       ) : messages.length === 0 ? (
         <p className="sw-note">Nobody has written here yet.</p>
       ) : (
-        <ol className="sm-thread">
+        <ol className="sm-thread" ref={threadRef}>
+          {messages.length >= 50 ? <li className="sm-msg-day sm-latest">Latest 50 messages — open in Inbox for the same view</li> : null}
           {messages.map((m, i) => {
             const day = new Date(m.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: TIME_ZONE });
             const prevDay =
@@ -551,7 +592,7 @@ function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; sta
                 {day !== prevDay ? <span className="sm-msg-day">{day}</span> : null}
                 <span className="sm-bubble">
                   <span className="sm-msg-who">{senderLabel(m, customer)}</span>
-                  <span className="sm-msg-body">{m.body ?? (m.attachment ? "📎 A file" : "—")}</span>
+                  <span className="sm-msg-body" dir="auto">{m.body ?? (m.attachment ? "📎 A file" : "—")}</span>
                   <time dateTime={m.createdAt}>{clock(m.createdAt)}</time>
                 </span>
               </li>
