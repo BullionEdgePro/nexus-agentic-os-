@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ConversationSummary, ConversationChannel, MessageDto, TimelineItem } from "@nexus/shared";
 import { isBusinessScopedUserId, whatsAppAddressLabel } from "@nexus/shared";
-import { suggestReply, polishText, syncGmailInbox, readableError, attachmentUrl } from "@/lib/api";
+import { suggestReply, polishText, syncGmailInbox, readableError, attachmentUrl, getTeam } from "@/lib/api";
 import { useInboxStore } from "@/lib/store";
 import { activeFilterCount, filtersStartOpen, showsAssignee } from "@/lib/inbox-layout";
 import { useVisibleBusinesses } from "@/lib/business-tabs";
@@ -618,14 +618,37 @@ export default function InboxPage() {
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [conversations]);
 
-  // The teammates who own threads here, for the owner filter.
+  // The business's whole team, for an admin's Team member filter (6 Dec 2026,
+  // the owner: "do it for all staff in all businesses"): every staff member is
+  // offered, not only the ones whose chats happen to be in the loaded list.
+  // Staff see only their own chats, so they are not asked for it.
+  const [team, setTeam] = useState<{ id: string; fullName: string }[]>([]);
+  useEffect(() => {
+    setTeam([]);
+    if (!known || myEmployeeId) return;
+    let cancelled = false;
+    getTeam(selectedOrg)
+      .then(({ employees }) => {
+        if (!cancelled) setTeam(employees.filter((e) => e.isActive).map((e) => ({ id: e.id, fullName: e.fullName })));
+      })
+      .catch(() => {
+        // The filter still offers everyone in the loaded list.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [known, myEmployeeId, selectedOrg]);
+
+  // The teammates for the owner filter: the whole team, plus anyone who owns a
+  // loaded thread (a person removed since, say).
   const owners = useMemo(() => {
     const map = new Map<string, string>();
+    for (const member of team) map.set(member.id, member.fullName);
     for (const c of conversations) {
-      if (c.assignedEmployeeId) map.set(c.assignedEmployeeId, c.assignedEmployeeName ?? "A colleague");
+      if (c.assignedEmployeeId && !map.has(c.assignedEmployeeId)) map.set(c.assignedEmployeeId, c.assignedEmployeeName ?? "A colleague");
     }
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [conversations]);
+  }, [conversations, team]);
 
   // The channel choices: the four always offered, plus any other in use.
   const channelTabs = useMemo(() => {

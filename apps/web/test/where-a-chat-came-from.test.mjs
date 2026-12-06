@@ -75,6 +75,15 @@ test("a link to a new chat opens even when the list is empty or another business
   assert.match(store, /loadedWithInclude: include/);
 });
 
+test("an admin's Team member filter lists the whole team of the business, not only who is in the loaded list", () => {
+  // The owner, 6 Dec 2026: "do it for all staff in all businesses".
+  const page = read("app/inbox/page.tsx");
+  assert.match(page, /getTeam\(selectedOrg\)/);
+  const owners = page.slice(page.indexOf("const owners = useMemo("));
+  assert.match(owners.slice(0, 900), /for \(const member of team\)/);
+  assert.match(owners.slice(0, 900), /\[conversations, team\]/);
+});
+
 test("the Came from list keeps the chosen source even when nothing matches it now", () => {
   const page = read("app/inbox/page.tsx");
   assert.match(page, /SOURCE_KINDS\.filter\(\(kind\) => sourceCounts\[kind\] \|\| kind === sourceFilter\)/);
