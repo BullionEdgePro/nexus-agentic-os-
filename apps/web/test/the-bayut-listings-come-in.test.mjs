@@ -224,3 +224,33 @@ test("a deal says how many of its offered units are listed by another agent", ()
   assert.match(detail, /offeredElsewhere\(/);
   assert.match(detail, /listed by another agent/);
 });
+
+// --- Display fixes, 6 Dec 2026 ------------------------------------------------
+
+const ODD = { ...UNIT, bayutImport: { ...BOX, permitStatus: "partially_invalid" } };
+
+test("the permit is in plain words on the card's From Bayut box, never Bayut's raw code", () => {
+  const html = render(FromBayutSection, { unit: ODD, canEdit: true, timezone: TZ, onTakeOff: async () => true });
+  assert.match(html, /Permit partly invalid/);
+  assert.doesNotMatch(html, /partially_invalid/);
+});
+
+test("the permit is in plain words on the Bayut page's rows too", () => {
+  const html = render(BayutListingsView, {
+    settings: SETTINGS, board: { ...BOARD, units: [MADE, ODD, PLAIN] }, timezone: TZ, message: "", photoSrc,
+    cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
+  });
+  assert.match(html, /Permit partly invalid/);
+  assert.doesNotMatch(html, /partially_invalid/);
+});
+
+test("the connection line shows the last time Bayut answered: a later good read counts, not only the token check", () => {
+  // Token checked 4 Dec 18:48 Dubai; listings last read from Bayut 5 Dec 12:00 Dubai.
+  assert.match(connectionLine(SETTINGS, TZ), /, checked 12:00, 5 Dec$/);
+  const neverRead = { ...SETTINGS, bayutImport: { on: false, ranAt: null, cards: 0 } };
+  assert.match(connectionLine(neverRead, TZ), /, checked 18:48, 4 Dec$/);
+  const olderRead = { ...SETTINGS, bayutImport: { on: true, ranAt: "2026-12-03T08:00:00.000Z", cards: 1 } };
+  assert.match(connectionLine(olderRead, TZ), /, checked 18:48, 4 Dec$/);
+  const failed = { ...SETTINGS, bayut: { ...SETTINGS.bayut, checkError: "Bayut said the token is not valid." } };
+  assert.match(connectionLine(failed, TZ), /last check did not pass/, "a failed check is still said, whatever was read before");
+});

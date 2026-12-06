@@ -1,4 +1,4 @@
-import { bayutImportPortals, type BayutImportCard, type BayutImportView, type BayutPortal as BayutPortalName } from "@nexus/shared";
+import { BAYUT_IMPORT_VERSION, bayutImportPortals, type BayutImportCard, type BayutImportView, type BayutPortal as BayutPortalName } from "@nexus/shared";
 import { getPool, withTenant } from "./client.js";
 import { unitsWhere, type Viewer } from "./workflow-board.js";
 import type { BoardUnit } from "@nexus/shared";
@@ -88,8 +88,10 @@ export async function saveBayutImports(
     const nexusMade = new Set(held.rows.map((r) => String(r.ref)));
     const mine = cards.filter((c) => !nexusMade.has(c.bayutId));
 
-    const existing = await pool.query<{ id: string; bayut_import_id: string; bayut_import: Stored; live_on: string[] }>(
-      `select id, bayut_import_id, bayut_import, live_on from property_units
+    const existing = await pool.query<{
+      id: string; bayut_import_id: string; bayut_import: Stored; live_on: string[]; agent_employee_id: string | null;
+    }>(
+      `select id, bayut_import_id, bayut_import, live_on, agent_employee_id from property_units
         where organization_id = $1 and bayut_import_id is not null`,
       [organizationId]
     );
@@ -134,6 +136,12 @@ export async function saveBayutImports(
       const old = before.bayut_import;
       const listingChanged = old.updatedAt !== card.box.updatedAt || old.gone;
       const userChanged = (old.bayutUserId ?? null) !== card.bayutUserId;
+      // Read by an older version (before 6 Dec 2026 descriptions were Profolio's raw HTML): copy the
+      // description again once, unless a person has already rewritten it as plain text.
+      const olderRead = !listingChanged && (old.v ?? 1) < BAYUT_IMPORT_VERSION;
+      // An agent linked to this Bayut user after the card came in becomes its agent; one a person chose stays.
+      const linkedLater = !userChanged && before.agent_employee_id === null && agent(card.bayutUserId) !== null;
+      const setAgent = userChanged || linkedLater;
       const chips = liveOn(before.live_on ?? [], live);
       const chipsChanged = chips.join(",") !== (before.live_on ?? []).join(",");
       if (listingChanged) {
@@ -151,6 +159,12 @@ export async function saveBayutImports(
             f.bayutLocationId, f.bayutLocationName,
           ]
         );
+      } else if (olderRead) {
+        await pool.query(
+          `update property_units set description = $3, updated_at = now()
+            where organization_id = $1 and id = $2 and description ~* '<[a-z!/][^>]*>|&(#[0-9]+|#x[0-9a-f]+|[a-z]+);'`,
+          [organizationId, before.id, f.description]
+        );
       }
       await pool.query(
         `update property_units
@@ -158,9 +172,9 @@ export async function saveBayutImports(
                 agent_employee_id = case when $5::boolean then $6::uuid else agent_employee_id end,
                 updated_at = case when $7::boolean then now() else updated_at end
           where organization_id = $1 and id = $2`,
-        [organizationId, before.id, JSON.stringify(box), chips, userChanged, agent(card.bayutUserId), chipsChanged || userChanged]
+        [organizationId, before.id, JSON.stringify(box), chips, setAgent, agent(card.bayutUserId), chipsChanged || setAgent]
       );
-      if (listingChanged || userChanged || chipsChanged) result.updated += 1;
+      if (listingChanged || olderRead || setAgent || chipsChanged) result.updated += 1;
     }
 
     if (wholeList) {

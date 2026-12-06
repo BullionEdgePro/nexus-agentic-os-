@@ -69,6 +69,7 @@ test("a rent listing: every field the card takes", () => {
     permitStatus: "approved",
     photos: ["https://assets.bayut.com/listing-images/a.jpg", "https://assets.bayut.com/listing-images/b.jpg"],
     updatedAt: "2026-12-04T09:00:00.000Z",
+    v: 2,
   });
 });
 
@@ -168,4 +169,42 @@ test("bayutImportPortals: where it is live, for the live_on chips", () => {
   assert.deepEqual(bayutImportPortals({ bayut: "active", dubizzle: "draft" }), ["bayut"]);
   assert.deepEqual(bayutImportPortals({ bayut: "active", dubizzle: "active" }), ["bayut", "dubizzle"]);
   assert.deepEqual(bayutImportPortals({ bayut: "gone", dubizzle: null }), []);
+});
+
+// 6 Dec 2026: Profolio keeps descriptions as HTML, and Bayut's permit status is
+// a code word ("partially_invalid"). Staff read neither well.
+import { bayutPermitWords, BAYUT_IMPORT_VERSION } from "@nexus/shared";
+
+test("an HTML description becomes plain text: paragraphs, line breaks, bullets, entities", () => {
+  const html =
+    "<p>This 2-bedroom apartment&nbsp;is <strong>bright</strong> &amp; airy.</p>" +
+    "<ul><li>Balcony</li><li>Pool &amp; gym</li></ul><p>Call us<br/>today &#8211; 7 days</p>";
+  assert.equal(
+    fromBayutListing(listing({ description: { en: html } })).fields.description,
+    "This 2-bedroom apartment is bright & airy.\n\n• Balcony\n• Pool & gym\n\nCall us\ntoday – 7 days"
+  );
+});
+
+test("a plain description is kept as written, its own line breaks too", () => {
+  const plain = "Sea view, high floor.\nChiller free. 3 < 4 and 5 > 2.";
+  assert.equal(fromBayutListing(listing({ description: { en: plain } })).fields.description, plain);
+});
+
+test("a description that is only tags is no description", () => {
+  assert.equal(fromBayutListing(listing({ description: { en: "<p> </p><br>" } })).fields.description, null);
+});
+
+test("bayutPermitWords: Bayut's permit status in plain words", () => {
+  assert.equal(bayutPermitWords("partially_invalid"), "Permit partly invalid");
+  assert.equal(bayutPermitWords("valid"), "Permit valid");
+  assert.equal(bayutPermitWords("approved"), "Permit approved");
+  assert.equal(bayutPermitWords("invalid"), "Permit invalid");
+  assert.equal(bayutPermitWords("PENDING_VERIFICATION"), "Permit pending verification");
+  assert.equal(bayutPermitWords(null), null);
+  assert.equal(bayutPermitWords("  "), null);
+});
+
+test("the import version is 2 or more: cards saved before it are copied again once", () => {
+  assert.ok(BAYUT_IMPORT_VERSION >= 2);
+  assert.equal(fromBayutListing(listing()).box.v, BAYUT_IMPORT_VERSION);
 });

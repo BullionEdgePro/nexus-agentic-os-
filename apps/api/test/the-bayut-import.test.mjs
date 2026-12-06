@@ -339,3 +339,50 @@ test("9. Take off Bayut: Bayut's refusal is shown in its words; a 404 means it i
   assert.equal((await card(9002)).bayut_import.portals.bayut, "inactive");
   client.remove = saved;
 });
+
+// 6 Dec 2026: what the live cards showed. 89 of 150 had no agent because their
+// Bayut user was linked after they came in; and every card brought in before
+// descriptions were read as plain text still showed Profolio's HTML.
+const AISHA = id(13);
+
+test("10. an agent linked after the card came in is set on the next cycle; an agent a person chose is kept", db, async () => {
+  reset();
+  pages = [[listing(9001), listing(9002, { purpose: "sale", rental_details: null }), listing(9101, { user_detail: { id: 2999001 } })]];
+  await run();
+  assert.equal((await card(9101)).agent_employee_id, null, "nobody is linked to that Bayut user yet");
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, email, whatsapp_number, brn)
+     values ($1, $2, 'BYI3', 'Aisha Khan', 'aisha@sfs.ae', '971501115513', '45672')`,
+    [AISHA, SFS]
+  );
+  await lib.linkBayutAgent(SFS, AISHA, { bayutUserId: 2999001, bayutUserName: "Aisha" });
+  reset();
+  await run();
+  assert.equal((await card(9101)).agent_employee_id, AISHA, "linked now: the card gets its agent, though Bayut's listing did not change");
+  await owner.query(`update property_units set agent_employee_id = $2 where id = $1`, [(await card(9101)).id, RIDA]);
+  reset();
+  await run();
+  assert.equal((await card(9101)).agent_employee_id, RIDA, "an agent already on the card is never replaced while Bayut's user stays the same");
+});
+
+test("11. a card brought in before plain text is copied again once, so Profolio's HTML becomes plain text", db, async () => {
+  reset();
+  const html = "<p>This 2-bedroom apartment&nbsp;has a <strong>balcony</strong>.</p><ul><li>Pool &amp; gym</li></ul>";
+  pages = [[listing(9001), listing(9002, { purpose: "sale", rental_details: null }), listing(9201, { description: { en: html } })]];
+  await run();
+  const fresh = await card(9201);
+  assert.equal(fresh.description, "This 2-bedroom apartment has a balcony.\n\n• Pool & gym");
+  // As it was saved before 6 Dec: the raw HTML, and a box without the version.
+  const { v, ...oldBox } = fresh.bayut_import;
+  assert.ok(v >= 2, "a card brought in now carries the version");
+  await owner.query(`update property_units set description = $2, bayut_import = $3 where id = $1`, [fresh.id, html, JSON.stringify(oldBox)]);
+  reset();
+  await run();
+  const again = await card(9201);
+  assert.equal(again.description, "This 2-bedroom apartment has a balcony.\n\n• Pool & gym", "copied again once, as plain text");
+  assert.equal(again.bayut_import.v, v);
+  await owner.query(`update property_units set description = 'Staff wrote this' where id = $1`, [again.id]);
+  reset();
+  await run();
+  assert.equal((await card(9201)).description, "Staff wrote this", "only once: Bayut's listing did not change after that");
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Board } from "@nexus/shared";
+import { bayutPermitWords, type Board } from "@nexus/shared";
 import type { BayutStatusData } from "@/lib/api";
 import { WHERE_WORD, bayutCounts, bayutRows, canTakeOff, rowMatches, type BayutRow } from "@/lib/workflow/bayut-listings";
 
@@ -27,7 +27,10 @@ export function connectionLine(s: BayutStatusData, timezone: string, admin = tru
   }
   if (b.checkError) return `Bayut token saved, but the last check did not pass: ${b.checkError}`;
   const ending = admin ? ` — token ending ${b.tokenEnding ?? "····"}` : "";
-  return `Connected to ${b.agencyName ?? "Bayut"}${ending}${b.checkedAt ? `, checked ${when(b.checkedAt, timezone)}` : ""}`;
+  // The last time Bayut answered (6 Dec 2026): the token check, or a later good read of the listings.
+  const readAt = s.bayutImport?.ranAt ?? null;
+  const last = [b.checkedAt, readAt].filter((t): t is string => !!t).sort((x, y) => Date.parse(y) - Date.parse(x))[0];
+  return `Connected to ${b.agencyName ?? "Bayut"}${ending}${last ? `, checked ${when(last, timezone)}` : ""}`;
 }
 
 export function BayutListingsView({
@@ -175,7 +178,7 @@ export function BayutListingsView({
                       {aed(u.priceAed)}
                       {u.purpose === "rent" ? " / year" : ""} · {u.agent?.name ?? "No agent"}
                       {ref ? ` · Bayut ref ${ref}` : ""}
-                      {u.bayutImport?.permitStatus ? ` · Permit ${u.bayutImport.permitStatus}` : ""}
+                      {bayutPermitWords(u.bayutImport?.permitStatus) ? ` · ${bayutPermitWords(u.bayutImport?.permitStatus)}` : ""}
                     </span>
                   </div>
                   <div className="wf-bayut-where">

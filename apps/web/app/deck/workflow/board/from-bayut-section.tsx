@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { BayutImportView, BoardUnit } from "@nexus/shared";
+import { bayutPermitWords, type BayutImportView, type BoardUnit } from "@nexus/shared";
 
 /**
  * A card brought in from Bayut (5 Dec 2026): where Bayut says it is, its Bayut
@@ -49,7 +49,7 @@ export function FromBayutSection({
   if (!box) return null;
   const on = bayutPortalsOn(box);
   const where = on.map((p) => PORTAL_WORD[p]).join(" and ");
-  const facts = [box.bayutReference ? `Bayut ref ${box.bayutReference}` : `Bayut id ${box.bayutId}`, box.permitStatus ? `Permit ${box.permitStatus}` : ""]
+  const facts = [box.bayutReference ? `Bayut ref ${box.bayutReference}` : `Bayut id ${box.bayutId}`, bayutPermitWords(box.permitStatus) ?? ""]
     .filter(Boolean)
     .join(" · ");
 

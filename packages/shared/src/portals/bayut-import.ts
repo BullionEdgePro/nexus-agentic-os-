@@ -13,6 +13,13 @@ import type { BayutPortal } from "./bayut-listing.js";
 /** At most this many of Bayut's photo URLs are kept on a card. */
 export const BAYUT_IMPORT_PHOTOS = 30;
 
+/**
+ * How a listing is read into a card. A card saved by an older version is
+ * copied again once, even if Bayut's listing did not change. 2 (6 Dec 2026):
+ * descriptions are plain text, not Profolio's HTML.
+ */
+export const BAYUT_IMPORT_VERSION = 2;
+
 /** Bayut's word for a portal: active, draft, inactive (others kept as given); "gone" once missing from Bayut's whole list. */
 export type BayutImportState = string | null;
 
@@ -25,6 +32,8 @@ export type BayutImportBox = {
   photos: string[];
   /** Bayut's own last change (ISO); a change here is what copies the listing again. */
   updatedAt: string | null;
+  /** BAYUT_IMPORT_VERSION when it was read; missing on cards from before 6 Dec 2026. */
+  v?: number;
 };
 
 /** On the board: the box, with when Nexus last saw it on Bayut and whether it has left. */
@@ -80,6 +89,47 @@ const iso = (v: unknown): string | null => {
   const ms = typeof v === "string" ? Date.parse(v) : Number.NaN;
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 };
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…", bull: "•" };
+const entity = (_: string, name: string): string => {
+  if (name[0] === "#") {
+    const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code === 160 ? 32 : code) : "";
+  }
+  return ENTITIES[name.toLowerCase()] ?? `&${name};`;
+};
+
+/**
+ * Profolio's HTML as plain text (6 Dec 2026): paragraphs become blank lines,
+ * <br> a line break, list items "• " lines, entities their characters. Text
+ * with no tags or entities is returned as it was.
+ */
+export function plainText(raw: string | null): string | null {
+  if (raw === null) return null;
+  if (!/<[a-z!/][^>]*>|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(raw)) return raw;
+  const s = raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "\n• ")
+    .replace(/<\/(p|div|ul|ol|h[1-6]|table|tr|blockquote)>/gi, "\n\n")
+    .replace(/<(p|div|ul|ol|h[1-6]|table|tr|blockquote)[^>]*>/gi, "\n\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, entity)
+    .replace(/[ \t ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return s ? s : null;
+}
+
+/** Bayut's permit status in plain words: "partially_invalid" → "Permit partly invalid". */
+export function bayutPermitWords(status: string | null | undefined): string | null {
+  const s = (status ?? "").trim().toLowerCase().replace(/[_\s-]+/g, " ");
+  if (!s) return null;
+  return `Permit ${s.replace(/^partially /, "partly ")}`;
+}
 
 function purposeOf(v: unknown): Purpose | null {
   const s = (text(v) ?? "").toLowerCase();
@@ -180,7 +230,7 @@ export function fromBayutListing(item: unknown): BayutImportCard | null {
       purpose,
       priceAed: price,
       title: cut(text(item.title), 200),
-      description: cut(text(item.description), 8000),
+      description: cut(plainText(text(item.description)), 8000),
       bedrooms: clamp(number(item.bedrooms), 0, 50),
       bathrooms: clamp(number(item.bathrooms), 0, 50),
       sizeSqft: size !== null && size > 0 && size < 1e8 ? size : null,
@@ -201,6 +251,7 @@ export function fromBayutListing(item: unknown): BayutImportCard | null {
       permitStatus: cut(text(permit?.status), 100),
       photos: photosOf(item.images),
       updatedAt: iso(item.updated_at),
+      v: BAYUT_IMPORT_VERSION,
     },
   };
 }
