@@ -49,10 +49,33 @@ test("the inbox offers a Came from filter with counts, and tags each row", () =>
 
 test("the list asks for the chat a link points at, so an empty new chat still opens", () => {
   const store = read("lib/store.ts");
-  assert.match(store, /api\.getConversations\(get\(\)\.selectedOrg, get\(\)\.includeConversationId\)/);
+  assert.match(store, /const include = get\(\)\.includeConversationId;/);
+  assert.match(store, /api\.getConversations\(org, include\)/);
   const api = read("lib/api.ts");
   const at = api.indexOf("export function getConversations(");
   assert.match(api.slice(at, at + 400), /with=\$\{encodeURIComponent\(include\)\}/);
   const page = read("app/inbox/page.tsx");
   assert.match(page, /includeConversation\(conversation\)/);
+});
+
+test("a link to a new chat opens even when the list is empty or another business answered first (review fix)", () => {
+  const page = read("app/inbox/page.tsx");
+  // Asked for BEFORE the business switch, which starts the first load.
+  const linkEffect = page.slice(page.indexOf('const conversation = params.get("conversation");'));
+  assert.ok(
+    linkEffect.indexOf("includeConversation(conversation)") < linkEffect.indexOf("setSelectedOrg(business"),
+    "the chat is asked for before the business switch loads the list"
+  );
+  // The retry asks "did the last load carry this chat?", not "is the list non-empty?".
+  assert.match(page, /loadedWithInclude !== pending/);
+  assert.doesNotMatch(page, /conversations\.length > 0 && !askedForPending\.current/);
+  const store = read("lib/store.ts");
+  // An answer for a business the person has since left is dropped.
+  assert.match(store, /if \(get\(\)\.selectedOrg !== org\) return;/);
+  assert.match(store, /loadedWithInclude: include/);
+});
+
+test("the Came from list keeps the chosen source even when nothing matches it now", () => {
+  const page = read("app/inbox/page.tsx");
+  assert.match(page, /SOURCE_KINDS\.filter\(\(kind\) => sourceCounts\[kind\] \|\| kind === sourceFilter\)/);
 });

@@ -348,6 +348,7 @@ export default function InboxPage() {
   const timelineByConversation = useInboxStore((s) => s.timelineByConversation);
   const loadConversations = useInboxStore((s) => s.loadConversations);
   const includeConversation = useInboxStore((s) => s.includeConversation);
+  const loadedWithInclude = useInboxStore((s) => s.loadedWithInclude);
   const loadInboxSettings = useInboxStore((s) => s.loadInboxSettings);
   const inboxSettings = useInboxStore((s) => s.inboxSettings);
   const loadError = useInboxStore((s) => s.loadError);
@@ -494,16 +495,17 @@ export default function InboxPage() {
 
     applied.current = true;
 
-    // The business first: setSelectedOrg clears the selected conversation and
+    // Empty chats are left out of the list (5 Dec 2026); the one a link points
+    // at is asked for by id, so a brand-new customer's chat still opens. Asked
+    // for FIRST: the business switch below starts the load (review fix).
+    if (conversation) {
+      pendingConversation.current = conversation;
+      includeConversation(conversation);
+    }
+    // The business next: setSelectedOrg clears the selected conversation and
     // the loaded list, so choosing a conversation before it would be undone.
     if (business && businesses.some((option) => option.slug === business)) {
       if (business !== selectedOrg) setSelectedOrg(business as typeof selectedOrg);
-    }
-    if (conversation) {
-      pendingConversation.current = conversation;
-      // Empty chats are left out of the list (5 Dec 2026); the one a link points
-      // at is asked for by id, so a brand-new customer's chat still opens.
-      includeConversation(conversation);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
@@ -514,16 +516,19 @@ export default function InboxPage() {
     if (conversations.some((c) => c.id === pending)) {
       selectConversation(pending);
       pendingConversation.current = null;
-    } else if (conversations.length > 0 && !askedForPending.current) {
-      // The list came in before the link was read: ask once more, with the chat.
-      askedForPending.current = true;
-      void loadConversations();
-    } else if (conversations.length > 0) {
-      // The list is in and the chat is not in it: not this person's to open.
+    } else if (loadedWithInclude !== pending) {
+      // The last load did not ask for this chat (it started before the link was
+      // read): ask once more, with it — whether or not the list is empty.
+      if (!askedForPending.current) {
+        askedForPending.current = true;
+        void loadConversations();
+      }
+    } else {
+      // The load asked for it and it is not there: not this person's to open.
       pendingConversation.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversations, isLoadingConversations]);
+  }, [conversations, isLoadingConversations, loadedWithInclude]);
 
   // On a phone an open chat is its own screen, so the system back gesture
   // must return to the list rather than leave the app.
@@ -1059,9 +1064,9 @@ export default function InboxPage() {
               aria-label="Filter by where the chat came from"
             >
               <option value="">Anywhere ({channelFiltered.length})</option>
-              {SOURCE_KINDS.filter((kind) => sourceCounts[kind]).map((kind) => (
+              {SOURCE_KINDS.filter((kind) => sourceCounts[kind] || kind === sourceFilter).map((kind) => (
                 <option key={kind} value={kind}>
-                  {sourceLabel(kind)} ({sourceCounts[kind]})
+                  {sourceLabel(kind)} ({sourceCounts[kind] ?? 0})
                 </option>
               ))}
             </select>

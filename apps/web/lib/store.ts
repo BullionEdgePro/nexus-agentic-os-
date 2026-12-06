@@ -65,6 +65,8 @@ interface InboxState {
   loadConversations: () => Promise<void>;
   /** A chat to list even when empty: the one a link points at (5 Dec 2026). */
   includeConversationId: string | null;
+  /** Which chat the last finished load asked for, so the page knows whether to ask again. */
+  loadedWithInclude: string | null;
   includeConversation: (conversationId: string | null) => void;
   loadInboxSettings: () => Promise<void>;
   setInboxSettings: (settings: InboxSettings) => void;
@@ -135,13 +137,19 @@ export const useInboxStore = create<InboxState>((set, get) => ({
   closeConversation: () => set({ selectedConversationId: null, sendError: "" }),
 
   includeConversationId: null,
+  loadedWithInclude: null,
   includeConversation: (conversationId) => set({ includeConversationId: conversationId }),
 
   loadConversations: async () => {
     set({ isLoadingConversations: true, loadError: "" });
     try {
-      const { conversations } = await api.getConversations(get().selectedOrg, get().includeConversationId);
-      set({ conversations });
+      const org = get().selectedOrg;
+      const include = get().includeConversationId;
+      const { conversations } = await api.getConversations(org, include);
+      // An answer for a business the person has since left is dropped: it would
+      // overwrite the list they are now looking at (review fix, 6 Dec 2026).
+      if (get().selectedOrg !== org) return;
+      set({ conversations, loadedWithInclude: include });
     } catch (err) {
       // Recorded rather than thrown into an effect nobody listens to. The list
       // is left as it is and the page refuses to draw it — emptying it here
