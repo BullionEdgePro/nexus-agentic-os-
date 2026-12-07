@@ -1,8 +1,14 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { toCsv, csvFilename } from "@nexus/shared";
+import type { CustomerFilter } from "@nexus/db";
 import {
+  CUSTOMER_FILTERS,
   assignContactOwnerIfUnowned,
+  confirmCustomer,
+  customerVisibleTo,
+  listCustomers,
+  markNotACustomer,
   contactBelongsToBusiness,
   ensureContactForServingBusiness,
   findEmployeeById,
@@ -75,6 +81,56 @@ contactsRoute.get("/:slug/contacts", async (c) => {
   return c.json({
     contacts: await listContacts(organization.id, { search, ownedBy: ownedBy(c) }),
   });
+});
+
+/**
+ * THE CUSTOMERS TAB (7 Dec 2026): real outside customers only, by where they
+ * came from, paged. The viewer is the signed-in person (ownedBy), never a
+ * request parameter: a staff member sees their book and their own chats.
+ */
+contactsRoute.get("/:slug/customers", async (c) => {
+  const organization = await findOrganizationBySlug(c.req.param("slug"));
+  if (!organization) return c.json({ error: "Organization not found" }, 404);
+
+  const viewer = ownedBy(c);
+  const filter = (c.req.query("filter") ?? "all") as CustomerFilter;
+  if (!CUSTOMER_FILTERS.includes(filter)) return c.json({ error: "Unknown filter" }, 400);
+  // "Nobody's yet" is the admin's list of customers no one holds.
+  if (filter === "nobodys" && viewer) return c.json({ error: "Unknown filter" }, 400);
+  const offset = Number.parseInt(c.req.query("offset") ?? "0", 10);
+
+  return c.json(
+    await listCustomers(organization.id, {
+      viewer: ownedBy(c),
+      filter,
+      search: c.req.query("q") ?? "",
+      offset: Number.isFinite(offset) && offset > 0 ? offset : 0,
+    })
+  );
+});
+
+/** "Customer": a chat on the viewer's own number that was waiting is a customer. */
+contactsRoute.post("/:slug/customers/:contactId/confirm", async (c) => {
+  const organization = await findOrganizationBySlug(c.req.param("slug"));
+  if (!organization) return c.json({ error: "Organization not found" }, 404);
+
+  const confirmed = await confirmCustomer(organization.id, c.req.param("contactId"), ownedBy(c));
+  if (confirmed === 0) return c.json({ error: "Not found" }, 404);
+  return c.json({ confirmed });
+});
+
+/** "Not a customer", from the Customers tab: only for someone the viewer may see. */
+contactsRoute.post("/:slug/customers/:contactId/not-a-customer", async (c) => {
+  const organization = await findOrganizationBySlug(c.req.param("slug"));
+  if (!organization) return c.json({ error: "Organization not found" }, 404);
+
+  const contactId = c.req.param("contactId");
+  const viewer = ownedBy(c);
+  if (!(await customerVisibleTo(organization.id, contactId, viewer))) return c.json({ error: "Not found" }, 404);
+
+  const who = viewer ? await findEmployeeById(viewer).catch(() => null) : null;
+  await markNotACustomer(contactId, "marked", who?.fullName ?? "an admin");
+  return c.json({ ok: true });
 });
 
 /**
