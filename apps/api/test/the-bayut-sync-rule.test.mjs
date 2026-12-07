@@ -6,7 +6,7 @@
 // Spec: docs/superpowers/specs/2026-11-23-bayut-connection-design.md §9
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bayutNextSteps, SCHEDULED_JOBS, JOB_STALE_AFTER_SECONDS } from "@nexus/shared";
+import { bayutNextSteps, bayutPublishRefusal, SCHEDULED_JOBS, JOB_STALE_AFTER_SECONDS } from "@nexus/shared";
 
 const now = new Date("2026-11-23T12:00:00Z");
 const hoursAgo = (h) => new Date(now.getTime() - h * 3600_000).toISOString();
@@ -108,6 +108,24 @@ test("a first publish of both portals is still one call with the list", () => {
   assert.deepEqual(bayutNextSteps(should(["bayut"]), remote("95", "f1", row("failed", hoursAgo(25))), now), [
     { kind: "publish", portals: ["bayut"] },
   ]);
+});
+
+// SFS's live account, 7 Dec 2026: {portals:[bayut]} was accepted; {portals:[bayut,dubizzle]} was refused
+// "This product is currently unavailable to agencies on an Exposure-based plan."; adding dubizzle after
+// Bayut was refused "The selected product already exists." On that plan Bayut's publish carries dubizzle.
+test("an Exposure-plan refusal of both portals is asked again for Bayut alone", () => {
+  const msg = "This product is currently unavailable to agencies on an Exposure-based plan. product: This product is currently unavailable to agencies on an Exposure-based plan.";
+  assert.deepEqual(bayutPublishRefusal({ kind: "publish", portals: ["bayut", "dubizzle"] }, msg), { retry: ["bayut"] });
+  // Bayut alone refused that way: nothing smaller to ask
+  assert.equal(bayutPublishRefusal({ kind: "publish", portals: ["bayut"] }, msg), null);
+  assert.equal(bayutPublishRefusal({ kind: "publish", portals: ["bayut", "dubizzle"] }, "Price is too low"), null);
+});
+
+test("adding a portal Bayut says already exists means it is on already", () => {
+  const msg = "The selected product already exists. (and 1 more error) product: The selected product already exists.";
+  assert.equal(bayutPublishRefusal({ kind: "publish", portals: ["dubizzle"], add: true }, msg), "attached");
+  // a first publish told that is not taken as done
+  assert.equal(bayutPublishRefusal({ kind: "publish", portals: ["dubizzle"] }, msg), null);
 });
 
 test("the Bayut sync is a scheduled job, stale after 45 minutes", () => {

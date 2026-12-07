@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   BAYUT_PORTALS,
   bayutNextSteps,
+  bayutPublishRefusal,
   fromBayutListing,
   type BayutImportCard,
   matchAmenities,
@@ -555,6 +556,17 @@ async function send(
         counted = true;
       }
     );
+    // Exposure-based plan (7 Dec 2026): "already exists" is on; both refused → Bayut alone, which carries dubizzle.
+    const meaning = !a.ok && a.kind === "refused" ? bayutPublishRefusal(step, a.message) : null;
+    if (meaning === "attached") a = { ok: true, data: null };
+    else if (meaning) {
+      run.done.steps += 1;
+      logger.info(
+        { organizationId: run.organizationId, unitId: unit.unitId, portals: meaning.retry },
+        "Bayut refused both portals on its Exposure-based plan — asking for Bayut alone"
+      );
+      a = await ask(run, (c, t) => c.publish(t, held.ref!, meaning.retry));
+    }
   } catch (err) {
     // A 429 or a refused token: Bayut did not take it.
     if (counted && (err instanceof TokenRefused || (err instanceof Stop && !(err instanceof Stale)))) await putBack();

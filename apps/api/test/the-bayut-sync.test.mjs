@@ -784,4 +784,28 @@ test("15. a unit's own job works on that unit only and does not read Bayut's lis
   assert.deepEqual(made(), [], "nothing without a token");
 });
 
+test("16. on an Exposure-based plan both portals are refused, so Bayut alone is asked and both wait on it (7 Dec 2026)", db, async () => {
+  reset();
+  await lib.saveBayutConnection(SFS, { token: SFS_TOKEN, checkError: null, agencyId: 101, agencyName: "SFS Real Estate - Sandbox" });
+  await lib.linkBayutAgent(SFS, AISHA, { bayutUserId: 7, bayutUserName: "Aisha K" });
+  const X = id(27);
+  await ready(X, SFS, AISHA, 5002, "Bay Square 4 · 1199");
+  await tick(SFS, X, "bayut");
+  await tick(SFS, X, "dubizzle");
+  const EXPOSURE = "This product is currently unavailable to agencies on an Exposure-based plan. product: This product is currently unavailable to agencies on an Exposure-based plan.";
+  script.publish = (_id, portals) => (portals.length > 1 ? { ok: false, kind: "refused", message: EXPOSURE } : undefined);
+  await runUnit(X);
+  const ref = await refOf(X);
+  assert.deepEqual(writes(), [`create ${X}`, `publish ${ref} bayut,dubizzle`, `publish ${ref} bayut`]);
+  for (const p of ["bayut", "dubizzle"]) {
+    const r = await row(X, p);
+    assert.equal(r.remote_state, "pending", p);
+    assert.equal(r.remote_message, null, p);
+    assert.equal(r.published_at.toISOString(), clock.toISOString(), `${p}: counted for the 24-hour guard`);
+  }
+  calls.length = 0;
+  await runUnit(X);
+  assert.deepEqual(writes(), [], "waited for, never asked again");
+});
+
 const runUnit = (unit) => sync.runBayutUnit(SFS, unit, { client, redis, now: () => clock });

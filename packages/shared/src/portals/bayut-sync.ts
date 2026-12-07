@@ -47,6 +47,24 @@ export function bayutPublishAwaited(portal: { state: string | null; publishedAt:
   return portal.state === "pending" || (portal.state === "draft" && portal.publishedAt !== null);
 }
 
+/**
+ * What a refused publish means (SFS's live account, 7 Dec 2026). On an
+ * Exposure-based plan Bayut's publish carries dubizzle with it: asking for both
+ * is refused "unavailable to agencies on an Exposure-based plan", so Bayut alone
+ * is asked again; adding a portal that is already on is refused "already
+ * exists", which means it is on. Null: a real refusal, kept with Bayut's words.
+ */
+export function bayutPublishRefusal(
+  step: { portals: BayutPortal[]; add?: true },
+  message: string
+): "attached" | { retry: BayutPortal[] } | null {
+  if (step.add && /already exists/i.test(message)) return "attached";
+  if (!step.add && step.portals.length > 1 && step.portals.includes("bayut") && /exposure-based plan/i.test(message)) {
+    return { retry: ["bayut"] };
+  }
+  return null;
+}
+
 export function bayutNextSteps(
   should: { portals: BayutPortal[]; fingerprint: string | null },
   remote: BayutRemote,
