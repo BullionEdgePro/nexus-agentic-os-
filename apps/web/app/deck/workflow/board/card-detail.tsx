@@ -12,12 +12,13 @@ import {
   stepNeeds,
   type Board,
   type BoardCard,
+  type BusinessSlug,
   type CardMove,
   type Portal,
   type PortalTarget,
   type Workflow,
 } from "@nexus/shared";
-import type { BayutLocation, DealInput, UnitInput } from "@/lib/api";
+import type { BayutLocation, DealInput, ListingFacts, UnitInput } from "@/lib/api";
 import { CardWindow } from "../../../kit/card-window";
 import { MoveMenu } from "./move-menu";
 import { aed, cardTitle } from "./board-card";
@@ -27,6 +28,7 @@ import { isPublished, LISTING_STEP, PortalsSection } from "./portals-section";
 import { PocketSection } from "./pocket-section";
 import { BayutLocationPicker } from "./bayut-location";
 import { FromBayutSection } from "./from-bayut-section";
+import { ListingHelper } from "./listing-helper";
 
 /**
  * A card's window on the workflow board (3 Nov 2026): what its step needs, its
@@ -112,6 +114,37 @@ const DEAL_FIELDS: Field[] = [
 export type Draft = Record<string, string | boolean>;
 
 const fieldsFor = (card: BoardCard) => (card.kind === "unit" ? UNIT_FIELDS : DEAL_FIELDS);
+
+/**
+ * What "Write it for me" is told, read from the window as typed now (7 Dec 2026):
+ * a number that does not read as one is left out, never guessed.
+ */
+export function listingFactsFromDraft(card: { purpose?: string | null }, draft: Draft): ListingFacts {
+  const text = (key: string) => {
+    const v = String(draft[key] ?? "").trim();
+    return v === "" ? null : v;
+  };
+  const whole = (key: string) => {
+    const v = text(key)?.replace(/,/g, "");
+    return v !== undefined && v !== null && /^\d+$/.test(v) ? Number(v) : null;
+  };
+  const amount = (key: string) => {
+    const v = text(key)?.replace(/[\s,]/g, "");
+    return v !== undefined && v !== null && /^\d+(\.\d{1,2})?$/.test(v) ? Number(v) : null;
+  };
+  const purpose = card.purpose === "rent" || card.purpose === "sale" ? card.purpose : null;
+  return {
+    purpose,
+    propertyType: text("propertyType") as ListingFacts["propertyType"],
+    bedrooms: whole("bedrooms"),
+    bathrooms: whole("bathrooms"),
+    sizeSqft: amount("sizeSqft"),
+    furnishing: text("furnishing"),
+    community: text("community"),
+    building: text("building"),
+    priceAed: amount("priceAed"),
+  };
+}
 
 /** The window's editable values, as the inputs hold them. */
 export function draftOf(card: BoardCard): Draft {
@@ -211,6 +244,7 @@ export function CardDetail({
   onTakeOffBayut = async () => false,
   agents = null,
   onCheckListing,
+  slug,
 }: {
   workflow: Workflow;
   card: BoardCard;
@@ -252,6 +286,8 @@ export function CardDetail({
   agents?: { id: string; name: string }[] | null;
   /** What a draft unit still needs before Bayut (SFS staff CRM piece 3, 7 Dec 2026). */
   onCheckListing?: () => Promise<string[]>;
+  /** The business, for "Write it for me" in the Listing section. */
+  slug?: BusinessSlug;
 }) {
   const fields = fieldsFor(card);
   const [draft, setDraft] = useState<Draft>(() => draftOf(card));
@@ -505,6 +541,19 @@ export function CardDetail({
           <section key={group} className="wf-window-part wf-board-fields">
             <h3>{group}</h3>
             {fields.filter((f) => f.group === group).map(input)}
+            {/* "Write it for me" in the window too (7 Dec 2026): fills Title and Description for
+                the person to read and change; nothing is saved until Save. */}
+            {group === "Listing" && card.kind === "unit" && canEdit && slug ? (
+              <ListingHelper
+                slug={slug}
+                facts={listingFactsFromDraft(card, draft)}
+                onWritten={(title, description) => {
+                  touch("title");
+                  touch("description");
+                  setDraft((d) => ({ ...d, title, description }));
+                }}
+              />
+            ) : null}
             {group === "Listing" && card.kind === "unit" ? (
               // Saved at once, through the unit's own save (Bayut connection, 23 Nov 2026, spec §6).
               <BayutLocationPicker

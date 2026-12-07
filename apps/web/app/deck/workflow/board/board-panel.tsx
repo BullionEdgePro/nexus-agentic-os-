@@ -391,6 +391,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
       {board && current ? (
         <CardDetail
           key={current.id}
+          slug={slug}
           workflow={workflow}
           card={current}
           board={board}
