@@ -88,3 +88,17 @@ export function attentionLine(item: AttentionItem, now: Date = new Date()): { te
       return { text: `Tagged ${item.reason ?? ""}`.trim(), late: false };
   }
 }
+
+/**
+ * The two snooze times on a waiting chat: in an hour, and tomorrow 9:00 in
+ * Dubai (UTC+4, no daylight saving). Both are always more than the server's
+ * 5-minute minimum ahead (snoozeWindowError).
+ */
+export function staffSnoozeTimes(now: Date = new Date()): { label: string; until: Date }[] {
+  const today = DUBAI_DATE.format(now); // yyyy-mm-dd, Dubai's
+  const nineTomorrow = new Date(Date.parse(`${today}T09:00:00+04:00`) + 86_400_000);
+  return [
+    { label: "1 hour", until: new Date(now.getTime() + 3_600_000) },
+    { label: "Tomorrow 9:00", until: nineTomorrow },
+  ];
+}

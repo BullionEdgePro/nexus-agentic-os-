@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { attentionAction, attentionLine } from "@/lib/attention";
+import { attentionAction, attentionLine, staffSnoozeTimes } from "@/lib/attention";
 
 const NOW = new Date("2026-12-07T10:00:00Z");
 const hoursBefore = (h) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
@@ -156,4 +156,73 @@ test("the console asks the API for the staff member's own list", () => {
   const api = readFileSync(new URL("../lib/api.ts", import.meta.url), "utf8");
   assert.match(api, /export function getAttention\(/);
   assert.match(api, /\/attention\?/);
+});
+
+// --- the staff page (Task 6) ---
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("staff see their own list; the admin view is unchanged", () => {
+  const page = read("app/deck/operators/page.tsx");
+  assert.match(page, /usePageBusiness\(/);
+  assert.match(page, /!isOperator[\s\S]{0,200}<StaffAttention business=\{business\}/);
+  for (const marker of ["getNotReported(", "dismissFinding(", "describeSweep("]) {
+    assert.ok(page.includes(marker), `admin view still has ${marker}`);
+  }
+});
+
+test("the staff list is live and has one button per item", () => {
+  const src = read("app/deck/operators/staff-attention.tsx");
+  assert.match(src, /getAttention\(/);
+  assert.match(src, /attentionAction\(/);
+  assert.match(src, /<a className="kit-btn"/);
+  assert.doesNotMatch(src, /getFindings\(/);
+});
+
+test("a failed load shows the error alone; a failed refresh keeps the list with the time", () => {
+  const src = read("app/deck/operators/staff-attention.tsx");
+  assert.match(src, /<LoadFailed /);
+  assert.match(src, /loadedKey !== key/);
+  assert.ok(src.includes("Couldn't refresh — showing what loaded"));
+});
+
+test("the list re-reads every two minutes and after a snooze", () => {
+  const src = read("app/deck/operators/staff-attention.tsx");
+  assert.match(src, /setInterval\([\s\S]{0,80}120_000/);
+  assert.match(src, /snoozeConversation\([\s\S]{0,200}await load\(/);
+});
+
+test("snooze is offered only on chats", () => {
+  const src = read("app/deck/operators/staff-attention.tsx");
+  assert.match(src, /const snoozable = item\.kind === "new_customer" \|\| item\.kind === "waiting"/);
+  assert.match(src, /snoozable && item\.conversationId \?/);
+});
+
+test("an empty list says so with the time it was checked", () => {
+  const src = read("app/deck/operators/staff-attention.tsx");
+  assert.match(src, /Nothing needs you right now[\s\S]{0,120}checkedAt/);
+  assert.match(src, /Showing \{data\.items\.length\} of \{data\.total\}/);
+});
+
+test("snooze times: in an hour, and tomorrow 9:00 in Dubai", () => {
+  const times = staffSnoozeTimes(NOW);
+  assert.deepEqual(
+    times.map((t) => [t.label, t.until.toISOString()]),
+    [
+      ["1 hour", "2026-12-07T11:00:00.000Z"],
+      ["Tomorrow 9:00", "2026-12-08T05:00:00.000Z"],
+    ]
+  );
+  // Just before Dubai midnight, "tomorrow" is the next Dubai day, not two away.
+  const late = staffSnoozeTimes(new Date("2026-12-07T19:59:00Z"));
+  assert.equal(late[1].until.toISOString(), "2026-12-08T05:00:00.000Z");
+  // Just after Dubai midnight (20:01 UTC), tomorrow is the day after.
+  const after = staffSnoozeTimes(new Date("2026-12-07T20:01:00Z"));
+  assert.equal(after[1].until.toISOString(), "2026-12-09T05:00:00.000Z");
+});
+
+test("Customers opens a person from ?contact=", () => {
+  const page = read("app/deck/customers/page.tsx");
+  assert.match(page, /get\("contact"\)/);
+  assert.match(page, /getContact\(business, wanted\)/);
 });

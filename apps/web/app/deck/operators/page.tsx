@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
   getFindings,
@@ -22,6 +22,9 @@ import { PageLoading, LoadFailed } from "@/app/kit/load-states";
 import "../../kit/load-states.css";
 import { whereToFixIt } from "./where-to-fix-it";
 import { PageHead } from "@/app/kit/page-head";
+import { StaffAttention } from "./staff-attention";
+import "./staff-attention.css";
+import "../customers/customers.css";
 
 /**
  * What is wrong right now, found without anybody asking.
@@ -95,7 +98,33 @@ const FALLBACK_HORIZONS: DismissalHorizonOption[] = [
 
 const DEFAULT_HORIZON = "week";
 
+/**
+ * Needs attention (7 Dec 2026, piece 2): staff see their OWN list (new and
+ * waiting customers, follow-ups, viewings, unit problems, tagged people),
+ * computed live. Admins keep the checks below, unchanged.
+ */
 export default function OperatorsPage() {
+  const { business, ready, isOperator } = usePageBusiness("zipicka");
+  if (ready && isOperator) return <AdminNeedsAttention />;
+  return (
+    <div className={`deck-root ${fontVariables}`}>
+      <div className="act-root">
+        <PageHead
+          title="Needs attention"
+          about={
+            <>
+              Your own list, checked live: new customers, customers waiting on you, follow-ups due, viewings
+              in the next two days, problems on your units, and people tagged Urgent or To do.
+            </>
+          }
+        />
+        {!ready ? <PageLoading /> : !isOperator ? <StaffAttention business={business} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function AdminNeedsAttention() {
   const [findings, setFindings] = useState<OperatorFinding[]>([]);
   const [operators, setOperators] = useState<OperatorInfo[]>([]);
   const [counts, setCounts] = useState({ urgent: 0, warn: 0, info: 0, dismissed: 0 });

@@ -82,6 +82,30 @@ export default function CustomersPage() {
     setMemory(null);
   }, [ready, business]);
 
+  // A link from Needs attention (?contact=<id>, 7 Dec 2026, piece 2) opens that
+  // person. After the reset above, which runs first. Read from the address as
+  // the other deck pages do, so the page needs no Suspense boundary.
+  useEffect(() => {
+    if (!ready) return;
+    const wanted = new URLSearchParams(window.location.search).get("contact");
+    if (!wanted) return;
+    let cancelled = false;
+    setError("");
+    getContact(business, wanted)
+      .then((data) => {
+        if (cancelled) return;
+        setOpened(null);
+        setSelected(data.contact);
+        setMemory(data.memory);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(readableError(err, "That customer could not be opened."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, business]);
+
   /**
    * Download one of the exports.
    *

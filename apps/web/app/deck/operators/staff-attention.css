@@ -1,0 +1,70 @@
+/* Needs attention for staff (7 Dec 2026, piece 2): one row per item, one button. */
+.sa-root { display: grid; gap: 10px; margin-top: 12px; }
+.sa-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sa-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+.sa-main { flex: 1; min-width: 0; }
+.sa-name {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sa-line { margin: 2px 0 0; font-size: 13px; color: var(--slate); }
+.sa-line.late { color: var(--crit); font-weight: 600; }
+.sa-row-error { margin: 4px 0 0; font-size: 13px; color: var(--crit); }
+.sa-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.sa-link {
+  border: 0;
+  background: none;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--slate);
+  cursor: pointer;
+}
+.sa-link:hover { color: var(--ink); }
+.sa-link:disabled { opacity: .5; cursor: default; }
+.sa-snooze { position: relative; }
+.sa-snooze-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: grid;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+.sa-snooze-pop button {
+  border: 0;
+  background: none;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.sa-snooze-pop button:hover { background: var(--pebble); }
+.sa-empty, .sa-more, .sa-stale { margin: 0; font-size: 13px; color: var(--slate); }
+.sa-stale { color: var(--warn); }
+
+/* Phones: one column, the button under the line, nothing wider than the screen. */
+@media (max-width: 640px) {
+  .sa-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .sa-actions { justify-content: space-between; }
+  .sa-snooze-pop { left: auto; right: 0; }
+}
