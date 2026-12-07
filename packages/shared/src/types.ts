@@ -238,6 +238,41 @@ export interface CustomersPage {
   nobodys: number | null;
 }
 
+/**
+ * NEEDS ATTENTION FOR STAFF (7 Dec 2026, piece 2): what a staff member must act
+ * on today about their own customers and units, computed live. Ordered by kind
+ * in this order, then by `at`.
+ */
+export type AttentionKind = "new_customer" | "waiting" | "follow_up" | "viewing" | "unit" | "tagged";
+
+export interface AttentionItem {
+  kind: AttentionKind;
+  /** What the button opens: conversation (new_customer, waiting), task, booking, unit, or contact (tagged). */
+  id: string;
+  /** The chat for Reply, Snooze and a client's "Open chat"; null when there is none. */
+  conversationId: string | null;
+  /** The person's label, the follow-up's title, or the unit's reference. */
+  name: string;
+  /** Where the person came from (new_customer, waiting, a tagged customer); else null. */
+  chip: CustomerChip | null;
+  /** unit only: what is wrong with it. */
+  problem: "refused" | "permit" | null;
+  /** Bayut's reason (refused), the tags (tagged), the booking's subject (viewing); else null. */
+  reason: string | null;
+  /** Waiting since, due, starts, permit end, refused at, or last message (ISO). */
+  at: string;
+  /** tagged only: an owner of a unit (a client), not a customer. */
+  isClient: boolean;
+}
+
+export interface AttentionList {
+  /** At most 200, most urgent first. */
+  items: AttentionItem[];
+  /** How many there are in all. */
+  total: number;
+  checkedAt: string;
+}
+
 
 export interface ConversationSummary {
   id: string;

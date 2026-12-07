@@ -49,7 +49,7 @@ const PORTAL_OR_PAID = `('bayut', 'dubizzle', 'property_finder', 'ad', 'campaign
  * $1 business, $2 viewer (null = admin), $3 name pattern, $4 number pattern,
  * $5 local-number pattern (05… searched as 9715…).
  */
-const PEOPLE = `
+export const VIEWER_PEOPLE_SQL = `
   with chats as materialized (
     select c.id, c.contact_id, c.employee_id, coalesce(c.collaborator_ids, '{}') as collaborator_ids,
            coalesce(c.tags, '{}') as tags, c.first_inbound_at, c.origin_unit_id,
@@ -170,7 +170,7 @@ export async function listCustomers(
 
   // One query: the counts and the page share one pass over the chats.
   const { rows: combined } = await getPool().query<Row & Record<string, string>>(
-    `${PEOPLE},
+    `${VIEWER_PEOPLE_SQL},
      tally as (
        select count(*) filter (where is_customer) as n_all,
               count(*) filter (where is_customer and chip = 'bayut') as n_bayut,
