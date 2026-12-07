@@ -44,6 +44,8 @@ const read = (...p) => readFileSync(join(root, ...p), "utf8");
 const DB = read("packages", "db", "src", "contacts.ts");
 const ROUTE = withoutComments(read("apps", "api", "src", "routes", "contacts.ts"));
 const PAGE = withoutComments(read("apps", "web", "app", "deck", "customers", "page.tsx"));
+// The list itself (loading, failure, empty) moved into its own component on 7 Dec 2026.
+const LIST = withoutComments(read("apps", "web", "app", "deck", "customers", "customer-list.tsx"));
 const INDEX = read("apps", "api", "src", "index.ts");
 
 // ============================================================
@@ -202,9 +204,10 @@ test("the list is ordered by when they last spoke, not by score", () => {
 test("a failed load does not render as an empty customer list", () => {
   // An empty list under a failed fetch reads as "no customers", which is the
   // sentence this deck exists not to say by accident.
-  assert.ok(PAGE.includes("loadError"), "there is no separate load-failure state");
+  assert.ok(LIST.includes("loadError"), "there is no separate load-failure state");
+  assert.ok(LIST.includes("if (loadError) return <LoadFailed"), "a failed load is not drawn as its own state");
   assert.ok(
-    PAGE.indexOf("loadError ? (") < PAGE.indexOf("contacts.length === 0"),
+    LIST.indexOf("if (loadError) return <LoadFailed") < LIST.indexOf("shown === 0"),
     "the empty state is reached before the failure is reported"
   );
 });
