@@ -120,7 +120,7 @@ type Options = {
 };
 
 type AmenityIds = Partial<Record<Amenity, string>>;
-type Wanted = { listing: PortalListing; portals: BayutPortal[]; userId: number; locationId: number };
+type Wanted = { listing: PortalListing; portals: BayutPortal[]; userId: number; locationId: number; agencyName: string | null };
 type Unit = { unitId: string; held: BayutRemote; stopped: boolean; syncedAt?: Record<BayutPortal, string | null> };
 type Run = {
   organizationId: string;
@@ -403,7 +403,7 @@ async function sends(run: Run, units: Unit[], wanted: Map<string, Wanted>): Prom
     await each(run, unit, async () => {
       const amenityIds = await amenities(run);
       if (amenityIds === null) return;
-      const body = toBayutListing(want.listing, { userId: want.userId, locationId: want.locationId, amenityIds });
+      const body = toBayutListing(want.listing, { userId: want.userId, locationId: want.locationId, amenityIds, agencyName: want.agencyName });
       const fingerprint = bayutFingerprint(body);
       const { held } = unit;
       // Rule 3 before Bayut ever took it: a refused listing is not created again until it changes.

@@ -108,17 +108,28 @@ export type BayutListingBody = {
   images: { path: string; is_main: boolean }[];
 };
 
+/**
+ * The reference Bayut and dubizzle show on the listing page (7 Dec 2026): the agency's first
+ * word and the unit id's last 8 characters, e.g. "SFS-D3197111" — short, unique among the
+ * agency's listings, and never the card's own reference (which names the unit number).
+ */
+export function bayutReference(unitId: string, agencyName: string | null): string {
+  const word = (agencyName ?? "").trim().split(/\s+/)[0] ?? "";
+  const prefix = word.replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase() || "REF";
+  return `${prefix}-${unitId.replace(/-/g, "").slice(-8).toUpperCase()}`;
+}
+
 /** The Bayut body of a READY listing (portalProblems and bayutProblems empty). */
 export function toBayutListing(
   listing: PortalListing,
-  ctx: { userId: number; locationId: number; amenityIds: Partial<Record<Amenity, string>> }
+  ctx: { userId: number; locationId: number; amenityIds: Partial<Record<Amenity, string>>; agencyName: string | null }
 ): BayutListingBody {
   const amenities = listing.amenities.flatMap((key) => {
     const id = ctx.amenityIds[key as Amenity];
     return id === undefined ? [] : [{ id, value: "true" as const }];
   });
   return {
-    reference: listing.reference,
+    reference: bayutReference(listing.reference, ctx.agencyName),
     user_id: ctx.userId,
     title: { en: listing.title },
     description: { en: listing.description },

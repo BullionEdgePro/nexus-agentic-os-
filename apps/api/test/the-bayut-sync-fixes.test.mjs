@@ -59,6 +59,8 @@ const APP_URL = process.env.AUDIT_TEST_APP_URL;
 const db = { skip: !(OWNER_URL && APP_URL) && "set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL" };
 
 const id = (n) => `11160000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+// Bayut is sent a short reference ("SFS-00000021", bayutReference): the fake reads the unit back from its end.
+const unitOfRef = (ref) => id(Number(ref.slice(ref.lastIndexOf("-") + 1)));
 const OTHER = id(1);
 const SFS = id(2);
 const AISHA = id(11);
@@ -101,7 +103,7 @@ const client = {
   },
   amenities: (token) => answer("amenities", token, "amenities", [], () => ({ ok: true, data: AMENITIES })),
   create: (token, body) =>
-    answer("create", token, `create ${body.reference}`, [body], () => {
+    answer("create", token, `create ${unitOfRef(body.reference)}`, [body], () => {
       const bayutId = `BY-${nextId++}`;
       store.set(bayutId, { who: WHO[token], portals: { bayut: "draft", dubizzle: "draft" } });
       return { ok: true, data: { id: bayutId } };
@@ -559,7 +561,7 @@ test("14. a refused token is recorded only on the token the run used, not on one
   await ready(unit(30));
   await tick(SFS, unit(30), "bayut");
   script.create = async (body) => {
-    if (body.reference !== unit(30)) return undefined;
+    if (unitOfRef(body.reference) !== unit(30)) return undefined;
     // Same account, a new token, saved while the run holds the old one — which Bayut then refuses.
     await lib.saveBayutConnection(SFS, { token: "sfs-sandbox-token-2222-ffff", checkError: null, agencyId: 101, agencyName: "SFS Real Estate - Sandbox" });
     return { ok: false, kind: "token-refused", message: "Unauthenticated." };
@@ -574,7 +576,7 @@ test("15. a token replaced by another account's in the middle of a run: nothing 
   await ready(unit(31));
   await tick(SFS, unit(31), "bayut");
   script.create = async (body) => {
-    if (body.reference !== unit(31)) return undefined;
+    if (unitOfRef(body.reference) !== unit(31)) return undefined;
     // An admin pastes the real account's token while Bayut is creating the listing.
     await lib.saveBayutConnection(SFS, { token: REAL_TOKEN, checkError: null, agencyId: 909, agencyName: "SFS Real Estate" });
   };

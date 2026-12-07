@@ -119,6 +119,8 @@ const APP_URL = process.env.AUDIT_TEST_APP_URL;
 const db = { skip: !(OWNER_URL && APP_URL) && "set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL" };
 
 const id = (n) => `11140000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+// Bayut is sent a short reference ("SFS-00000021", bayutReference): the fake reads the unit back from its end.
+const unitOfRef = (ref) => id(Number(ref.slice(ref.lastIndexOf("-") + 1)));
 const OTHER = id(1); // sorts first: its 429 and its refused token must not stop SFS
 const SFS = id(2);
 const AISHA = id(11);
@@ -176,10 +178,10 @@ const client = {
       data: [{ id: "a-1", title: { en: "Balcony or Terrace" } }, { id: "a-2", title: { en: "Shared Gym" } }],
     })),
   create: (token, body) =>
-    answer("create", token, `create ${body.reference}`, [body], () => {
+    answer("create", token, `create ${unitOfRef(body.reference)}`, [body], () => {
       const bayutId = `BY-${nextId++}`;
       store.set(bayutId, { who: WHO[token], portals: { bayut: "draft", dubizzle: "draft" } });
-      sent.set(body.reference, body);
+      sent.set(unitOfRef(body.reference), body);
       return { ok: true, data: { id: bayutId } };
     }),
   update: (token, bayutId, body) =>
@@ -332,6 +334,7 @@ test("1. create then publish, the ref written on both rows before the publish; t
     assert.match(atPublish[p].remote_fingerprint, /^[0-9a-f]{64}$/);
   }
   const body = sent.get(R);
+  assert.equal(body.reference, "SFS-00000021", "Bayut shows a short reference, not the unit id");
   assert.equal(body.user_id, 7);
   assert.equal(body.location_id, 5002);
   assert.deepEqual(body.amenities, [{ id: "a-1", value: "true" }]);
@@ -528,7 +531,7 @@ test("8. a 422 is refused with Bayut's words and not resent until the listing ch
   reset();
   await tick(SFS, P, "bayut");
   const WORDS = "The given data was invalid. permit_number: The permit number is not valid.";
-  script.create = (body) => (body.reference === P ? { ok: false, kind: "refused", message: WORDS } : undefined);
+  script.create = (body) => (unitOfRef(body.reference) === P ? { ok: false, kind: "refused", message: WORDS } : undefined);
   await run();
   assert.ok(writes().includes(`create ${P}`));
   let p = await row(P, "bayut");

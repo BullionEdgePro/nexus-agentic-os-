@@ -288,7 +288,7 @@ export async function bayutListings(
   organizationId: string,
   today: string,
   photoUrl: (photoId: string) => string
-): Promise<{ listing: PortalListing; portals: BayutPortal[]; userId: number; locationId: number }[]> {
+): Promise<{ listing: PortalListing; portals: BayutPortal[]; userId: number; locationId: number; agencyName: string | null }[]> {
   return withTenant(organizationId, async () => {
     const listings = await publishedListings(organizationId, [...BAYUT_PORTALS], today, photoUrl);
     if (listings.length === 0) return [];
@@ -299,7 +299,13 @@ export async function bayutListings(
       [organizationId]
     );
     const userOf = new Map(links.map((l) => [String(l.employee_id), Number(l.bayut_user_id)]));
-    const out: { listing: PortalListing; portals: BayutPortal[]; userId: number; locationId: number }[] = [];
+    // The agency's name starts the reference Bayut shows (bayutReference).
+    const { rows: named } = await getPool().query<{ name: string | null }>(
+      `select bayut_agency_name as name from portal_settings where organization_id = $1`,
+      [organizationId]
+    );
+    const agencyName = named[0]?.name ?? null;
+    const out: { listing: PortalListing; portals: BayutPortal[]; userId: number; locationId: number; agencyName: string | null }[] = [];
     for (const listing of listings) {
       const unit = byId.get(listing.reference);
       if (!unit) continue;
@@ -307,7 +313,7 @@ export async function bayutListings(
       const locationId = unit.bayutLocation?.id ?? null;
       // The sync runs only with a token, so the agent's link is always asked for here.
       if (bayutProblems(unit, { tokenSaved: true, locationId, userId }).length > 0 || userId === null || locationId === null) continue;
-      out.push({ listing, portals: BAYUT_PORTALS.filter((p) => listing.portals.includes(p)), userId, locationId });
+      out.push({ listing, portals: BAYUT_PORTALS.filter((p) => listing.portals.includes(p)), userId, locationId, agencyName });
     }
     return out;
   });

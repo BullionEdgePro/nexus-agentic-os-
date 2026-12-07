@@ -8,7 +8,7 @@
 // Spec: docs/superpowers/specs/2026-11-23-bayut-connection-design.md §7, §8
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toBayutListing, bayutProblems, matchAmenities, BAYUT_CATEGORY, BAYUT_PORTALS, PROPERTY_TYPES } from "@nexus/shared";
+import { toBayutListing, bayutReference, bayutProblems, matchAmenities, BAYUT_CATEGORY, BAYUT_PORTALS, PROPERTY_TYPES } from "@nexus/shared";
 
 const listing = (over = {}) => ({
   reference: "u1",
@@ -37,11 +37,11 @@ const listing = (over = {}) => ({
   portals: ["bayut"],
   ...over,
 });
-const ctx = (over = {}) => ({ userId: 7, locationId: 5013, amenityIds: { balcony: "12" }, ...over });
+const ctx = (over = {}) => ({ userId: 7, locationId: 5013, amenityIds: { balcony: "12" }, agencyName: "Sfs International Real Estate", ...over });
 
 test("a ready rent apartment becomes exactly Bayut's body", () => {
   assert.deepEqual(toBayutListing(listing(), ctx()), {
-    reference: "u1",
+    reference: "SFS-U1",
     user_id: 7,
     title: { en: "Bright 1-bed with canal view" },
     description: { en: "A bright one bedroom apartment overlooking the canal." },
@@ -113,4 +113,26 @@ test("Bayut's amenities are matched by title, ignoring case and punctuation", ()
     maids_room: "2",
     balcony: "3",
   });
+});
+
+// The public reference (7 Dec 2026): Bayut and dubizzle show it on the listing page, so it is a
+// short code from the agency's first word and the unit id, never the long unit id or the card's
+// own reference (which names the unit number). Bayut wants it unique among the agency's listings.
+test("the reference Bayut shows is the agency's first word and the unit id's last 8 characters", () => {
+  assert.equal(bayutReference("cb1ae468-f3c9-4576-bf28-4145d3197111", "Sfs International Real Estate"), "SFS-D3197111");
+  assert.equal(bayutReference("cb1ae468-f3c9-4576-bf28-4145d3197111", "SFS Real Estate - Sandbox"), "SFS-D3197111");
+  assert.equal(bayutReference("0a1b2c3d-0000-4000-8000-00000000abcd", "Al-Futtaim Properties LLC"), "ALFUTT-0000ABCD");
+  assert.equal(bayutReference("cb1ae468-f3c9-4576-bf28-4145d3197111", null), "REF-D3197111");
+  assert.equal(bayutReference("cb1ae468-f3c9-4576-bf28-4145d3197111", "  -  "), "REF-D3197111");
+  // Units made together can share their first characters (time-ordered ids): the end differs.
+  assert.notEqual(
+    bayutReference("11140000-0000-4000-8000-000000000021", "SFS"),
+    bayutReference("11140000-0000-4000-8000-000000000022", "SFS")
+  );
+});
+
+test("the body carries the short reference, not the unit id", () => {
+  const body = toBayutListing(listing({ reference: "cb1ae468-f3c9-4576-bf28-4145d3197111" }), ctx());
+  assert.equal(body.reference, "SFS-D3197111");
+  assert.equal(toBayutListing(listing({ reference: "cb1ae468-f3c9-4576-bf28-4145d3197111" }), ctx({ agencyName: null })).reference, "REF-D3197111");
 });
