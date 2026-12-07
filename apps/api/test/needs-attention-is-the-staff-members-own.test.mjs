@@ -365,3 +365,189 @@ test("viewings come after follow-ups, soonest first", db, async () => {
   assert.equal(items[1].reason, "Lagoons villa viewing");
   assert.match(items[1].name, /^Customer \d+$/);
 });
+
+/* ------------------------------------------------------------------ */
+/* 5–6. Unit problems and people tagged Urgent or To do                */
+/* ------------------------------------------------------------------ */
+
+let units = 0;
+async function newUnit({ agent = ME, ownerContact = null, permitEnds = null, closed = false } = {}) {
+  units += 1;
+  return (
+    await owner.query(
+      `insert into property_units (organization_id, step, reference, agent_employee_id, owner_contact_id, permit_expires_on,
+                                   closed_at, closed_reason)
+       values ($1, 'S5', $2, $3, $4, $5, $6, $7) returning id`,
+      [ORG, `ATT-${units}`, agent, ownerContact, permitEnds, closed ? new Date() : null, closed ? "withdrawn" : null]
+    )
+  ).rows[0].id;
+}
+
+async function portal(unitId, { portal = "bayut", wanted = true, state, message = null } = {}) {
+  await owner.query(
+    `insert into unit_portals (organization_id, unit_id, portal, wanted, remote_state, remote_message, synced_at)
+     values ($1, $2, $3, $4, $5, $6, now())`,
+    [ORG, unitId, portal, wanted, state, message]
+  );
+}
+
+const dubaiDate = (days) => {
+  const at = dubai(days, 12);
+  return at.toISOString().slice(0, 10);
+};
+
+const tag = (chat, tags) => owner.query(`update conversations set tags = $2 where id = $1`, [chat.id, tags]);
+
+/** A customer of ME's whom a person has answered, so only their tag can list them. */
+async function answeredCustomer(opts = {}) {
+  const chat = await newChat(opts);
+  await say(chat, "Hi, I saw it on bayut.com", { minutesAgo: 90 });
+  await reply(chat, 80);
+  return chat;
+}
+
+test("a unit Bayut refused shows Bayut's reason", db, async () => {
+  const unit = await newUnit();
+  await portal(unit, { state: "refused", message: "Permit number does not match" });
+  const { items } = await list();
+  assert.equal(items.length, 1);
+  assert.deepEqual(
+    { kind: items[0].kind, id: items[0].id, problem: items[0].problem, reason: items[0].reason, name: items[0].name },
+    { kind: "unit", id: unit, problem: "refused", reason: "Permit number does not match", name: `ATT-${units}` }
+  );
+});
+
+test("a live unit whose last change Bayut refused is listed", db, async () => {
+  const unit = await newUnit();
+  await portal(unit, { state: "live", message: "Price change refused" });
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.problem, item.reason]),
+    [["unit", "refused", "Price change refused"]]
+  );
+  const quiet = await newUnit();
+  await portal(quiet, { state: "live", message: null });
+  assert.equal((await list()).items.length, 1);
+});
+
+test("a failed send, an unwanted portal, a colleague's unit and a closed unit are not listed", db, async () => {
+  await portal(await newUnit(), { state: "failed", message: "Bayut could not be reached" });
+  await portal(await newUnit(), { wanted: false, state: "refused", message: "Old refusal" });
+  await portal(await newUnit({ agent: COLLEAGUE }), { state: "refused", message: "Theirs" });
+  await portal(await newUnit({ closed: true }), { state: "refused", message: "Closed" });
+  assert.deepEqual(await kinds(), []);
+});
+
+test("a permit ending within 14 days or already ended is listed; one ending in 20 days is not", db, async () => {
+  const soon = await newUnit({ permitEnds: dubaiDate(10) });
+  const ended = await newUnit({ permitEnds: dubaiDate(-3) });
+  await newUnit({ permitEnds: dubaiDate(20) });
+  await newUnit({ permitEnds: dubaiDate(5), closed: true });
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.problem, item.id]),
+    [
+      ["unit", "permit", ended],
+      ["unit", "permit", soon],
+    ]
+  );
+  assert.equal(items[1].at, dubai(10, 0).toISOString());
+});
+
+test("a customer of yours tagged Urgent or To do is listed until the tag goes", db, async () => {
+  const chat = await answeredCustomer();
+  await tag(chat, ["Hot"]);
+  assert.deepEqual(await kinds(), []);
+  await tag(chat, ["urgent", "Hot"]);
+  const { items } = await list();
+  assert.equal(items.length, 1);
+  assert.deepEqual(
+    { kind: items[0].kind, id: items[0].id, conversationId: items[0].conversationId, reason: items[0].reason },
+    { kind: "tagged", id: chat.contact, conversationId: chat.id, reason: "Urgent" }
+  );
+  assert.equal(items[0].isClient, false);
+  assert.equal(items[0].chip, "bayut");
+  await tag(chat, ["To do", "Urgent"]);
+  assert.equal((await list()).items[0].reason, "Urgent · To do");
+  await tag(chat, []);
+  assert.deepEqual(await kinds(), []);
+});
+
+test("an owner of a unit you are agent on, tagged To do, is a client item", db, async () => {
+  const chat = await newChat({ employee: null });
+  await say(chat, "Hello, about my apartment", { minutesAgo: 90 });
+  await reply(chat, 80);
+  await newUnit({ ownerContact: chat.contact });
+  await tag(chat, ["To do"]);
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.id, item.conversationId, item.isClient, item.reason]),
+    [["tagged", chat.contact, chat.id, true, "To do"]]
+  );
+  assert.equal(items[0].chip, null);
+});
+
+test("a colleague's customer tagged Urgent is not yours", db, async () => {
+  const chat = await answeredCustomer({ employee: COLLEAGUE, ownerEmployee: COLLEAGUE });
+  await tag(chat, ["Urgent"]);
+  assert.deepEqual(await kinds(), []);
+  assert.deepEqual(await kinds(ORG, COLLEAGUE), ["tagged"]);
+});
+
+test("the full order is new, waiting, follow-up, viewing, unit, tagged", db, async () => {
+  const tagged = await answeredCustomer();
+  await tag(tagged, ["Urgent"]);
+  await portal(await newUnit(), { state: "refused", message: "Missing photos" });
+  await booking(ME, new Date(Date.now() + HOUR));
+  await task(ME, new Date(Date.now() - HOUR));
+  const waiting = await newChat();
+  await say(waiting, "Hello", { minutesAgo: 400 });
+  await reply(waiting, 300);
+  await say(waiting, "Any news?", { minutesAgo: 180 });
+  const fresh = await newChat();
+  await say(fresh, "Hi from dubizzle.com", { minutesAgo: 5 });
+  assert.deepEqual(await kinds(), ["new_customer", "waiting", "follow_up", "viewing", "unit", "tagged"]);
+});
+
+test("listAttention is fast enough for SFS's size", db, async () => {
+  // About SFS's size on 7 Dec: ~2,600 contacts, each with a chat and messages.
+  await owner.query(
+    `with people as (
+       insert into contacts (id, organization_id, wa_id, channel, display_name, owner_employee_id)
+       select ('98989898-0000-4000-8000-2' || lpad(g::text, 11, '0'))::uuid, $1, '97150' || lpad(g::text, 7, '0'),
+              'whatsapp', 'Bulk ' || g, case when g % 3 = 0 then $2::uuid end
+         from generate_series(1, 2600) g
+       returning id, owner_employee_id
+     )
+     insert into conversations (organization_id, contact_id, channel, phone_number_id, employee_id, collaborator_ids, status)
+     select $1, p.id, 'whatsapp', $3, case when random() < 0.5 then $2::uuid else $4::uuid end, '{}', 'open'
+       from people p`,
+    [ORG, ME, MAIN_NUMBER, COLLEAGUE]
+  );
+  await owner.query(
+    `insert into messages (organization_id, conversation_id, contact_id, direction, sender_type, body, created_at)
+     select c.organization_id, c.id, c.contact_id, 'inbound', 'contact', 'Hello, is it available?',
+            now() - make_interval(hours => (random() * 400)::int)
+       from conversations c
+      where c.organization_id = $1
+     union all
+     select c.organization_id, c.id, c.contact_id, 'outbound', 'human_agent', 'Yes',
+            now() - make_interval(mins => (random() * 100)::int)
+       from conversations c
+      where c.organization_id = $1 and random() < 0.6`,
+    [ORG]
+  );
+  await owner.query(`analyze contacts; analyze conversations; analyze messages`);
+  // The best of three warm runs: one cold run right after a bulk insert measures the laptop.
+  await list();
+  let took = Infinity;
+  let total = 0;
+  for (let i = 0; i < 3; i += 1) {
+    const started = performance.now();
+    total = (await list()).total;
+    took = Math.min(took, performance.now() - started);
+  }
+  assert.ok(total > 0);
+  assert.ok(took < 500, `listAttention took ${Math.round(took)} ms`);
+  console.log(`listAttention over 2,600 people: ${Math.round(took)} ms, ${total} items`);
+});

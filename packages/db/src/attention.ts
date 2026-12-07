@@ -24,6 +24,8 @@ const KIND_ORDER: AttentionKind[] = ["new_customer", "waiting", "follow_up", "vi
 const NEW_FOR_DAYS = 14;
 /** Today's customer-waiting rule (services/operators.ts WAITING_WARN_HOURS). */
 const WAITING_HOURS = 2;
+/** A permit this close to its end (or past it) is the agent's to renew. */
+const PERMIT_WARN_DAYS = 14;
 const LIMIT = 200;
 
 const iso = (value: Date | string): string => (value instanceof Date ? value : new Date(value)).toISOString();
@@ -156,12 +158,138 @@ async function viewingsSoon(organizationId: string, viewer: string): Promise<Att
   }));
 }
 
+/**
+ * 5. Problems on units they are the agent on: Bayut refused it (or refused its
+ * last change while it stays live), or its permit ends within 14 days of Dubai's
+ * today or has ended. A failed send is a connection fault the sync retries, so
+ * it is not the agent's to act on. dubizzle goes out through Bayut's connection.
+ */
+async function unitProblems(organizationId: string, viewer: string): Promise<AttentionItem[]> {
+  const { rows } = await getPool().query<{
+    id: string;
+    reference: string;
+    problem: "refused" | "permit";
+    reason: string | null;
+    at: Date;
+  }>(
+    `select u.id, u.reference, 'refused' as problem, p.remote_message as reason, coalesce(p.synced_at, p.changed_at) as at
+       from property_units u
+       join lateral (
+         select up.remote_message, up.synced_at, up.changed_at
+           from unit_portals up
+          where up.unit_id = u.id
+            and up.portal in ('bayut', 'dubizzle')
+            and up.wanted
+            and (up.remote_state = 'refused' or (up.remote_state = 'live' and up.remote_message is not null))
+          order by (up.portal = 'bayut') desc
+          limit 1
+       ) p on true
+      where u.organization_id = $1 and u.agent_employee_id = $2 and u.closed_at is null
+     union all
+     select u.id, u.reference, 'permit', null, (u.permit_expires_on::timestamp at time zone 'Asia/Dubai')
+       from property_units u
+      where u.organization_id = $1 and u.agent_employee_id = $2 and u.closed_at is null
+        and u.permit_expires_on is not null
+        and u.permit_expires_on <= (now() at time zone 'Asia/Dubai')::date + ${PERMIT_WARN_DAYS}`,
+    [organizationId, viewer]
+  );
+  return rows.map((row) => ({
+    kind: "unit",
+    id: row.id,
+    conversationId: null,
+    name: row.reference,
+    chip: null,
+    problem: row.problem,
+    reason: row.reason,
+    at: iso(row.at),
+    isClient: false,
+  }));
+}
+
+/**
+ * 6. Their customers and clients carrying Urgent or To do on any chat in this
+ * business (tags live on conversations, §3d), until the tag is removed. A client
+ * is an owner of a unit they are the agent on, or an owner in their book.
+ */
+async function taggedPeople(organizationId: string, viewer: string): Promise<AttentionItem[]> {
+  // Most days nobody in the business carries either tag: skip the people query then.
+  const { rows: any } = await getPool().query<{ tagged: boolean }>(
+    `select exists (
+       select 1 from conversations c, unnest(c.tags) as t(name)
+        where coalesce(c.routed_organization_id, c.organization_id) = $1
+          and lower(btrim(t.name)) in ('urgent', 'to do')) as tagged`,
+    [organizationId]
+  );
+  if (!any[0]?.tagged) return [];
+  const { rows } = await getPool().query<{
+    contact_id: string;
+    name: string;
+    chip: CustomerChip | null;
+    is_client: boolean;
+    conversation_id: string;
+    matched: string[];
+    last_at: Date;
+  }>(
+    `${VIEWER_PEOPLE_SQL},
+     clients as (
+       select distinct u.owner_contact_id as contact_id
+         from property_units u
+         join contacts oc on oc.id = u.owner_contact_id
+        where u.organization_id = $1
+          and (u.agent_employee_id = $2::uuid or oc.owner_employee_id = $2::uuid)
+     ),
+     mine as (
+       select s.contact_id, s.chip, false as is_client from scoped s where s.is_customer
+       union all
+       select cl.contact_id, null, true
+         from clients cl
+        where not exists (select 1 from scoped s where s.contact_id = cl.contact_id and s.is_customer)
+     )
+     select m.contact_id, ${PERSON_LABEL("ct")} as name, m.chip, m.is_client,
+            latest.id as conversation_id, latest.last_at,
+            array(select wanted.tag
+                    from unnest(array['Urgent', 'To do']) with ordinality as wanted(tag, place)
+                   where exists (select 1
+                                   from conversations c, unnest(coalesce(c.tags, '{}')) as t(name)
+                                  where c.contact_id = m.contact_id
+                                    and coalesce(c.routed_organization_id, c.organization_id) = $1
+                                    and lower(btrim(t.name)) = lower(wanted.tag))
+                   order by wanted.place) as matched
+       from mine m
+       join contacts ct on ct.id = m.contact_id
+       join lateral (
+         select c.id, coalesce((select max(ms.created_at) from messages ms where ms.conversation_id = c.id), c.opened_at) as last_at
+           from conversations c
+          where c.contact_id = m.contact_id
+            and coalesce(c.routed_organization_id, c.organization_id) = $1
+            and exists (select 1 from unnest(coalesce(c.tags, '{}')) as t(name)
+                         where lower(btrim(t.name)) in ('urgent', 'to do'))
+          order by 2 desc
+          limit 1
+       ) latest on true`,
+    PEOPLE_PARAMS(organizationId, viewer)
+  );
+  return rows.map((row) => ({
+    kind: "tagged",
+    id: row.contact_id,
+    conversationId: row.conversation_id,
+    name: row.name,
+    chip: row.chip,
+    problem: null,
+    reason: row.matched.join(" · "),
+    at: iso(row.last_at),
+    isClient: row.is_client,
+  }));
+}
+
 export async function listAttention(organizationId: string, viewer: string): Promise<AttentionList> {
   // One connection under the tenant: the groups run one after another.
   const all: AttentionItem[] = [
     ...(await chatsWaiting(organizationId, viewer)),
     ...(await followUpsDue(organizationId, viewer)),
     ...(await viewingsSoon(organizationId, viewer)),
+    ...(await unitProblems(organizationId, viewer)),
+    ...(await taggedPeople(organizationId, viewer)),
   ];
   all.sort(
     (a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
