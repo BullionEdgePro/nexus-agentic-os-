@@ -24,7 +24,11 @@ export type BayutRemote = {
 export type BayutStep =
   | { kind: "create" }
   | { kind: "update" }
-  | { kind: "publish"; portals: BayutPortal[] }
+  /**
+   * `add`: the listing is live or waiting on the other portal, so this one goes on with its own
+   * call — Bayut takes the portals list only when a listing is published (7 Dec 2026).
+   */
+  | { kind: "publish"; portals: BayutPortal[]; add?: true }
   | { kind: "remove"; portals: BayutPortal[] };
 
 /** Where a business stands with Bayut, for the board. "check-failed": Bayut could not be reached, not a refusal. */
@@ -87,6 +91,13 @@ export function bayutNextSteps(
 
   // 5 / 6. Sent before: update when the listing changed, then publish what is not live or waiting.
   if (changed) steps.push({ kind: "update" });
-  if (toPublish.length) steps.push({ kind: "publish", portals: toPublish });
+  if (!toPublish.length) return steps;
+  // The other portal is live or waiting on Bayut: this one is added with its own call (Bayut
+  // answers "The selected product already exists" to the list then — GOLF GRAND, 7 Dec 2026).
+  const onTheOther = BAYUT_PORTALS.some(
+    (p) => !toPublish.includes(p) && (remote.portals[p].state === "live" || bayutPublishAwaited(remote.portals[p]))
+  );
+  if (onTheOther) for (const p of toPublish) steps.push({ kind: "publish", portals: [p], add: true });
+  else steps.push({ kind: "publish", portals: toPublish });
   return steps;
 }

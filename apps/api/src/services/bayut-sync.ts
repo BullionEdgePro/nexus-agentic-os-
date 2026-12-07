@@ -549,7 +549,7 @@ async function send(
   try {
     a = await ask(
       run,
-      (c, t) => c.publish(t, held.ref!, step.portals),
+      (c, t) => c.publish(t, held.ref!, step.portals, step.add ? { add: true } : undefined),
       async () => {
         for (const p of step.portals) await publishAsked(run, unit, p, asked.toISOString());
         counted = true;

@@ -201,14 +201,19 @@ export async function setUnitPortal(
     }
     const [employeeId, adminId] = actorIds(actor);
     if (!(await touchOpenUnit(organizationId, unitId, actor))) return "closed";
-    await getPool().query(
-      `insert into unit_portals (organization_id, unit_id, portal, wanted, changed_by_employee_id, changed_by_admin_id)
-       values ($1, $2, $3, $4, $5, $6)
-       on conflict (unit_id, portal) do update
-         set wanted = excluded.wanted, changed_at = now(),
-             changed_by_employee_id = excluded.changed_by_employee_id, changed_by_admin_id = excluded.changed_by_admin_id`,
-      [organizationId, unitId, portal, wanted, employeeId, adminId]
-    );
+    // Bayut and dubizzle go on together: one listing on Bayut's side, published on both (owner, 7 Dec
+    // 2026). Off is one portal, so one can still be taken down alone.
+    const portals: PortalTarget[] = wanted && isBayutPortal(portal) ? [...BAYUT_PORTALS] : [portal];
+    for (const p of portals) {
+      await getPool().query(
+        `insert into unit_portals (organization_id, unit_id, portal, wanted, changed_by_employee_id, changed_by_admin_id)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (unit_id, portal) do update
+           set wanted = excluded.wanted, changed_at = now(),
+               changed_by_employee_id = excluded.changed_by_employee_id, changed_by_admin_id = excluded.changed_by_admin_id`,
+        [organizationId, unitId, p, wanted, employeeId, adminId]
+      );
+    }
     const [after] = await unitsWhere(organizationId, viewer, "u.id = $4", [unitId]);
     const { closed: _closed, ...card } = after;
     return card;

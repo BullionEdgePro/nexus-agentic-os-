@@ -204,6 +204,7 @@ export function CardDetail({
   onRemovePhoto = () => {},
   onSwitchPortal = () => {},
   onSwitchPocket = () => {},
+  onListOnBayut,
   onSharePocket = () => {},
   onRevokePocketShare = () => {},
   onSearchBayut = async () => [],
@@ -233,6 +234,8 @@ export function CardDetail({
   onMovePhoto?: (photoId: string, by: -1 | 1) => void;
   onRemovePhoto?: (photoId: string) => void;
   onSwitchPortal?: (portal: PortalTarget, wanted: boolean) => void;
+  /** Moves the unit to Listing & ads if needed and switches Bayut and dubizzle on (7 Dec 2026). */
+  onListOnBayut?: () => void;
   /** Pocket listings (7 Nov 2026). */
   onSwitchPocket?: (on: boolean) => void;
   onSharePocket?: (dealId: string) => void;
@@ -523,6 +526,7 @@ export function CardDetail({
               now={now}
               onSwitch={onSwitchPortal}
               onMoveToListing={() => onMove(LISTING_STEP)}
+              onListOnBayut={onListOnBayut}
             />
             <PocketSection
               unit={card}

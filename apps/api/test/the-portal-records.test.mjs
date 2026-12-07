@@ -161,7 +161,7 @@ test("5. a ready unit switches on, and the feed publishes it without anything pr
   assert.equal(listings.length, 1);
   const [l] = listings;
   assert.equal(l.reference, unit);
-  assert.deepEqual(l.portals, ["bayut"]);
+  assert.deepEqual(l.portals, ["bayut", "dubizzle"], "Bayut on puts dubizzle on too (7 Dec 2026)");
   assert.deepEqual(l.agent, { name: "Aisha Khan", email: "aisha@sfs.ae", phone: "971501112233", brn: "45678" });
   assert.equal(l.orn, "12345");
   assert.deepEqual(l.photoUrls, (await positions()).map((p) => url(p.id)));
@@ -180,6 +180,7 @@ test("7. public photos answer only while the unit is open and published", db, as
   const [first] = await positions();
   assert.deepEqual(await lib.publicPhoto(first.id), JPEG);
   await lib.setUnitPortal(SFS, unit, "bayut", false, aisha, asAisha, TODAY);
+  await lib.setUnitPortal(SFS, unit, "dubizzle", false, aisha, asAisha, TODAY);
   await lib.setUnitPortal(SFS, unit, "property_finder", false, aisha, asAisha, TODAY);
   assert.equal(await lib.publicPhoto(first.id), null);
   await lib.setUnitPortal(SFS, unit, "dubizzle", true, aisha, asAisha, TODAY);

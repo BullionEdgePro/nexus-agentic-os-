@@ -301,6 +301,19 @@ test("6. a unit with no Bayut location or an unlinked agent is not sent to Bayut
   assert.equal((await board()).units.find((u) => u.id === F).bayutLocation, null);
 });
 
+test("6b. switching on Bayut or dubizzle switches on both; switching one off leaves the other (7 Dec 2026)", db, async () => {
+  const wanted = (card) => [card.portals.bayut.wanted, card.portals.dubizzle.wanted];
+  assert.deepEqual(wanted(await lib.setUnitPortal(SFS, A, "dubizzle", false, aisha, asAisha, TODAY)), [true, false],
+    "off is one portal: Bayut stays on");
+  assert.deepEqual(wanted(await lib.setUnitPortal(SFS, A, "bayut", false, aisha, asAisha, TODAY)), [false, false]);
+  assert.deepEqual(wanted(await lib.setUnitPortal(SFS, A, "dubizzle", true, aisha, asAisha, TODAY)), [true, true],
+    "on with dubizzle puts Bayut on too");
+  await lib.setUnitPortal(SFS, A, "dubizzle", false, aisha, asAisha, TODAY);
+  assert.deepEqual(wanted(await lib.setUnitPortal(SFS, A, "bayut", true, aisha, asAisha, TODAY)), [true, true],
+    "on with Bayut puts dubizzle on too");
+  assert.equal((await row(A, "dubizzle")).changed_by_employee_id, AISHA, "the person who switched it is kept on both rows");
+});
+
 test("7. the units to sync: wanted on Bayut or dubizzle, or still held there — a pending or draft unit no longer wanted included", db, async () => {
   const units = await lib.bayutUnitsToSync(SFS);
   assert.deepEqual(units.map((u) => u.unitId).sort(), [A, B, C, D].sort(), "E is unpublished and only wanted on Property Finder");

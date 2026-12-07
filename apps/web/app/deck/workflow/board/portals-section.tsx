@@ -193,8 +193,8 @@ function bayutState(unit: BoardUnit, portal: BayutPortal, board: Board, timezone
  */
 export function switchOnConfirm(portal: PortalTarget): string | null {
   if (!isBayutPortal(portal)) return null;
-  const where = PORTAL_LABEL[portal];
-  return `Publishing on ${where} uses Bayut credits from SFS's account. If this unit is already on ${where} through Profolio, remove it there first.`;
+  // Bayut and dubizzle go on together since 7 Dec 2026 (the server switches both on).
+  return "This lists the unit on Bayut and dubizzle together, using Bayut credits from SFS's account. If it is already on Bayut or dubizzle through Profolio, remove it there first.";
 }
 
 const WARN = /^(Off the portals|Property Finder refused|Bayut refused|Bayut could not)|, but Bayut refused/;
@@ -213,6 +213,23 @@ export function offersListingMove(unit: BoardUnit, today: string): boolean {
   return moveProblem(unit, LISTING_STEP, today) === null;
 }
 
+const ON_LISTING_STEP = "the card on Listing & ads or Portals + social";
+
+/**
+ * Whether the Portals box offers "List on Bayut & dubizzle" (owner, 7 Dec 2026:
+ * "make it automatically list on Bayut and dubizzle when my staff list through
+ * Nexus"): Bayut is connected, the card is not from Bayut or kept off the
+ * portals, it is not on both yet, and all it lacks for them is Listing & ads —
+ * a move that is allowed. One tap moves it there and switches both on.
+ */
+export function offersBayutListing(unit: BoardUnit, board: Board): boolean {
+  if ((board.bayutConnection ?? "none") === "none") return false;
+  if (unit.bayutImport != null || unit.pocket?.on === true) return false;
+  if (unit.portals.bayut.wanted && unit.portals.dubizzle.wanted) return false;
+  if (portalReadiness(unit, board, "bayut").some((need) => need !== ON_LISTING_STEP)) return false;
+  return unit.step === "S9" || unit.step === "S10" || offersListingMove(unit, board.today);
+}
+
 export function PortalsSection({
   unit,
   board,
@@ -221,6 +238,7 @@ export function PortalsSection({
   now,
   onSwitch,
   onMoveToListing,
+  onListOnBayut,
 }: {
   unit: BoardUnit;
   board: Board;
@@ -231,6 +249,8 @@ export function PortalsSection({
   onSwitch: (portal: PortalTarget, wanted: boolean) => void;
   /** Moves the card to Listing & ads; no button without it. */
   onMoveToListing?: () => void;
+  /** Moves the card to Listing & ads if needed and switches Bayut and dubizzle on; no button without it. */
+  onListOnBayut?: () => void;
 }) {
   const problems = readiness(unit, board);
   const bayutNeeds = bayutReadiness(unit, board);
@@ -273,7 +293,19 @@ export function PortalsSection({
       </ul>
       {sentence ? <p className="wf-board-portal-needs">{sentence}</p> : null}
       {bayutSentence ? <p className="wf-board-portal-needs">{bayutSentence}</p> : null}
-      {onMoveToListing && canEdit && !pocket && offersListingMove(unit, board.today) ? (
+      {onListOnBayut && canEdit && offersBayutListing(unit, board) ? (
+        <button
+          type="button"
+          className="kit-pill"
+          onClick={() => {
+            const ask = switchOnConfirm("bayut");
+            if (ask && !window.confirm(ask)) return;
+            onListOnBayut();
+          }}
+        >
+          List on Bayut &amp; dubizzle
+        </button>
+      ) : onMoveToListing && canEdit && !pocket && offersListingMove(unit, board.today) ? (
         <button type="button" className="kit-pill" onClick={onMoveToListing}>
           Move to Listing &amp; ads
         </button>

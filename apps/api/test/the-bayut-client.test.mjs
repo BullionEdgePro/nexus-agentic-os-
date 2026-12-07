@@ -66,6 +66,15 @@ test("publish sends the portals array to products/attach", async () => {
   assert.equal(f.calls[0].init.body, '{"portals":["bayut","dubizzle"]}');
 });
 
+test("adding a portal to a listing already published sends that one portal, not the list", async () => {
+  const f = fakeFetch(200, { message: "Product attached successfully" });
+  const a = await client(f).publish(TOKEN, "95", ["dubizzle"], { add: true });
+  assert.deepEqual(a, { ok: true, data: null });
+  assert.equal(f.calls[0].url, "https://api.bayut.com/v1/properties/95/products/attach");
+  assert.equal(f.calls[0].init.method, "POST");
+  assert.equal(f.calls[0].init.body, '{"portal":"dubizzle"}');
+});
+
 test("remove is a DELETE with the portals in the body", async () => {
   const f = fakeFetch(200, { message: "Property deleted successfully!" });
   const a = await client(f).remove(TOKEN, "95", ["bayut"]);

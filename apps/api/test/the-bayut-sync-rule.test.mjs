@@ -25,13 +25,13 @@ test("a unit never sent is created, then published where wanted", () => {
 test("a changed listing is updated, then published where not live", () => {
   assert.deepEqual(bayutNextSteps(should(both, "f1"), remote("95", "f0", row("live"), row(null)), now), [
     { kind: "update" },
-    { kind: "publish", portals: ["dubizzle"] },
+    { kind: "publish", portals: ["dubizzle"], add: true },
   ]);
 });
 
 test("an unchanged listing publishes only what is not live or pending", () => {
   assert.deepEqual(bayutNextSteps(should(both), remote("95", "f1", row("pending"), row("unpublished")), now), [
-    { kind: "publish", portals: ["dubizzle"] },
+    { kind: "publish", portals: ["dubizzle"], add: true },
   ]);
 });
 
@@ -76,6 +76,38 @@ test("never published twice within 24 hours", () => {
 test("nothing wanted and nothing held gives nothing", () => {
   assert.deepEqual(bayutNextSteps(should([], null), remote(null, null), now), []);
   assert.deepEqual(bayutNextSteps(should([]), remote("95", "f1", row("unpublished"), row(null)), now), []);
+});
+
+// 7 Dec 2026: Bayut takes the portals list only when a listing is first published. A portal
+// added to a listing already published elsewhere goes on with its own call, or Bayut answers
+// "The selected product already exists" (GOLF GRAND's dubizzle, 7 Dec).
+test("a portal added while the other is live or waiting on Bayut is its own add", () => {
+  const published = hoursAgo(1);
+  // Bayut published an hour ago; dubizzle was refused, so it waits for a change, then is added on its own
+  assert.deepEqual(bayutNextSteps(should(both), remote("95", "f1", row("pending", published), row("refused")), now), []);
+  assert.deepEqual(bayutNextSteps(should(both, "f2"), remote("95", "f1", row("pending", published), row("refused")), now), [
+    { kind: "update" },
+    { kind: "publish", portals: ["dubizzle"], add: true },
+  ]);
+  // a draft with a publish behind it is waiting too
+  assert.deepEqual(bayutNextSteps(should(both), remote("95", "f1", row("draft", hoursAgo(30)), row(null)), now), [
+    { kind: "publish", portals: ["dubizzle"], add: true },
+  ]);
+  // taken off both earlier, wanted on both again: published again together, as before
+  assert.deepEqual(
+    bayutNextSteps(should(both), remote("95", "f1", row("unpublished", hoursAgo(72)), row("unpublished", hoursAgo(72))), now),
+    [{ kind: "publish", portals: ["bayut", "dubizzle"] }]
+  );
+});
+
+test("a first publish of both portals is still one call with the list", () => {
+  assert.deepEqual(bayutNextSteps(should(both), remote("95", "f1", row("draft"), row("draft")), now), [
+    { kind: "publish", portals: ["bayut", "dubizzle"] },
+  ]);
+  // a publish that failed before anything went on is still a first publish
+  assert.deepEqual(bayutNextSteps(should(["bayut"]), remote("95", "f1", row("failed", hoursAgo(25))), now), [
+    { kind: "publish", portals: ["bayut"] },
+  ]);
 });
 
 test("the Bayut sync is a scheduled job, stale after 45 minutes", () => {

@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { REAL_ESTATE_WORKFLOW } from "@nexus/shared";
 import { CardDetail, draftOf, unsavedChanges } from "@/app/deck/workflow/board/card-detail";
-import { PortalsSection, portalState } from "@/app/deck/workflow/board/portals-section";
+import { PortalsSection, portalState, switchOnConfirm } from "@/app/deck/workflow/board/portals-section";
 import { PhotosSection } from "@/app/deck/workflow/board/photos-section";
 
 const OFF = { bayut: { wanted: false }, dubizzle: { wanted: false }, property_finder: { wanted: false } };
@@ -201,4 +201,37 @@ test("once Bayut is connected, Bayut and dubizzle cannot be ticked by hand", () 
   assert.match(ticks, /Bayut and dubizzle go on only by their switches in Portals\./);
   // Not connected: the boxes stay, as before.
   assert.deepEqual(labels(handTicks(detail(READY))), ["Bayut", "Dubizzle", "Property Finder", "Meta", "TikTok"]);
+});
+
+// "Make it automatically list on Bayut and dubizzle" (owner, 7 Dec 2026): with Bayut connected, a
+// card ready for both is offered one button that moves it to Listing & ads and switches both on.
+const BAYUT_BOARD = { ...BOARD, bayutConnection: "connected", bayutLinked: { e1: true } };
+const BAYUT_READY = { ...READY, step: "S6", bayutLocation: { id: 5002, name: "Business Bay" } };
+const onBayut = (unit, board = BAYUT_BOARD, over = {}) => portalsBox(unit, board, { onListOnBayut: noop, ...over });
+
+test("a card ready for Bayut and dubizzle is offered one button that lists it on both", () => {
+  assert.match(onBayut(BAYUT_READY), /<button[^>]*>List on Bayut &amp; dubizzle<\/button>/);
+  assert.doesNotMatch(onBayut(BAYUT_READY), /Move to Listing/, "the one button does the move too");
+  // already on Listing & ads with both off: the same button switches both on
+  assert.match(onBayut({ ...BAYUT_READY, step: "S9" }), /List on Bayut &amp; dubizzle/);
+  assert.match(detail(BAYUT_READY, { board: { ...BAYUT_BOARD, units: [BAYUT_READY] }, onListOnBayut: noop }), /List on Bayut &amp; dubizzle/);
+});
+
+test("no List on Bayut button without the connection, a Bayut location, a linked agent, or when already on both", () => {
+  assert.doesNotMatch(onBayut(BAYUT_READY, BOARD), /List on Bayut/);
+  assert.match(onBayut(BAYUT_READY, BOARD), /Move to Listing &amp; ads/, "without Bayut the move is still offered");
+  assert.doesNotMatch(onBayut({ ...BAYUT_READY, bayutLocation: null }), /List on Bayut/);
+  assert.doesNotMatch(onBayut(BAYUT_READY, { ...BAYUT_BOARD, bayutLinked: {} }), /List on Bayut/);
+  const both = { ...OFF, bayut: { wanted: true }, dubizzle: { wanted: true } };
+  assert.doesNotMatch(onBayut({ ...BAYUT_READY, step: "S9", portals: both }), /List on Bayut/);
+  assert.doesNotMatch(onBayut(BAYUT_READY, BAYUT_BOARD, { canEdit: false }), /List on Bayut/);
+  assert.doesNotMatch(onBayut({ ...BAYUT_READY, pocket: { on: true, shares: [] } }), /List on Bayut/);
+  assert.doesNotMatch(onBayut({ ...BAYUT_READY, bayutImport: { bayutId: "9" } }), /List on Bayut/);
+  assert.doesNotMatch(onBayut({ ...BAYUT_READY, permitNumber: null }), /List on Bayut/);
+});
+
+test("switching on Bayut or dubizzle says both go on together", () => {
+  assert.match(switchOnConfirm("bayut"), /Bayut and dubizzle together/);
+  assert.match(switchOnConfirm("dubizzle"), /Bayut and dubizzle together/);
+  assert.equal(switchOnConfirm("property_finder"), null);
 });

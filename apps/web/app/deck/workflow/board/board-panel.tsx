@@ -36,7 +36,7 @@ import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
 import { updatedLabel } from "@/lib/workflow/pulse";
 import { offersOnlyMine } from "@/lib/workflow/board-layout";
 import { withParams } from "@/lib/workflow/board-link";
-import { PORTAL_LABEL } from "./portals-section";
+import { LISTING_STEP, PORTAL_LABEL } from "./portals-section";
 import { PortalSettings, PortalSettingsButton } from "./portal-settings";
 import { ShareWindow, type SharedLink } from "./pocket-section";
 import { CardWindow } from "../../../kit/card-window";
@@ -227,6 +227,22 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
     await load();
     void loadHistory(card);
     return true;
+  }
+
+  /** One tap (7 Dec 2026): to Listing & ads if it is not there, then Bayut on — the server puts dubizzle on with it. */
+  async function listOnBayut(card: BoardCard) {
+    setDetailMessage("");
+    try {
+      if (card.step !== "S9" && card.step !== "S10") await move(card.id, card.step, LISTING_STEP);
+      await setUnitPortalWanted(slug, card.id, "bayut", true);
+    } catch (err) {
+      setDetailMessage(readableError(err));
+      void load();
+      return;
+    }
+    setDetailMessage("On for Bayut and dubizzle — sending to Bayut.");
+    await load();
+    void loadHistory(card);
   }
 
   async function create(card: NewCard) {
@@ -423,6 +439,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
               wanted ? `On for ${PORTAL_LABEL[portal]}.` : `Off ${PORTAL_LABEL[portal]}.`
             )
           }
+          onListOnBayut={() => void listOnBayut(current)}
           onSwitchPocket={(on) =>
             void fromWindow(
               current,

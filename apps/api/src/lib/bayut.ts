@@ -47,7 +47,8 @@ export type BayutClient = {
   locations(token: string, q: string, city: string): Promise<BayutAnswer<{ id: number; breadcrumb: string[] }[]>>;
   create(token: string, body: BayutListingBody): Promise<BayutAnswer<{ id: string }>>;
   update(token: string, id: string, body: BayutListingBody): Promise<BayutAnswer<null>>;
-  publish(token: string, id: string, portals: BayutPortal[]): Promise<BayutAnswer<null>>;
+  /** `add`: the listing is already published elsewhere — one portal, sent as `{portal}` (Bayut takes `portals` only on a first publish). */
+  publish(token: string, id: string, portals: BayutPortal[], opts?: { add?: boolean }): Promise<BayutAnswer<null>>;
   remove(token: string, id: string, portals: BayutPortal[]): Promise<BayutAnswer<null>>;
   show(
     token: string,
@@ -241,7 +242,8 @@ export function makeBayutClient(fetchFn: typeof fetch = fetch): BayutClient {
         "Bayut answered without a property id",
       ),
     update: (token, id, body) => okNull(token, "PUT", `/properties/${q(id)}`, body),
-    publish: (token, id, portals) => okNull(token, "POST", `/properties/${q(id)}/products/attach`, { portals }),
+    publish: (token, id, portals, opts) =>
+      okNull(token, "POST", `/properties/${q(id)}/products/attach`, opts?.add ? { portal: portals[0] } : { portals }),
     remove: (token, id, portals) => okNull(token, "DELETE", `/properties/${q(id)}`, { portals }),
     show: (token, id) =>
       ask(token, "GET", `/properties/${q(id)}`, undefined, (j) => {

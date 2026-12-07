@@ -239,11 +239,12 @@ test("a unit ready for the portals but not for Bayut keeps Bayut's switches off 
 });
 
 test("switching Bayut or dubizzle on asks first, because it spends Bayut credits", () => {
+  // Both go on together since 7 Dec 2026: one question for the two.
   assert.equal(
     switchOnConfirm("bayut"),
-    "Publishing on Bayut uses Bayut credits from SFS's account. If this unit is already on Bayut through Profolio, remove it there first."
+    "This lists the unit on Bayut and dubizzle together, using Bayut credits from SFS's account. If it is already on Bayut or dubizzle through Profolio, remove it there first."
   );
-  assert.match(switchOnConfirm("dubizzle"), /^Publishing on dubizzle uses Bayut credits from SFS's account\./);
+  assert.equal(switchOnConfirm("dubizzle"), switchOnConfirm("bayut"));
   assert.equal(switchOnConfirm("property_finder"), null);
   const src = source("portals-section.tsx");
   assert.match(src, /window\.confirm\(/);
