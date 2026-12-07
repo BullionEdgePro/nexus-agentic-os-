@@ -275,3 +275,93 @@ test("a person without a name or number is named by their address", db, async ()
   assert.equal(items.length, 1);
   assert.equal(items[0].name, "buyer@example.com");
 });
+
+/* ------------------------------------------------------------------ */
+/* 3–4. Follow-ups due and viewings soon                               */
+/* ------------------------------------------------------------------ */
+
+/** A moment on Dubai's clock (UTC+4, no daylight saving), `day` days from Dubai's today. */
+function dubai(day, hour, minute = 0) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai" }).format(new Date());
+  const [y, m, d] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + day, hour - 4, minute));
+}
+
+async function task(employee, dueAt, { status = "open", title = "Call back about the villa" } = {}) {
+  return (
+    await owner.query(
+      `insert into tasks (organization_id, employee_id, title, due_at, status) values ($1, $2, $3, $4, $5) returning id`,
+      [ORG, employee, title, dueAt, status]
+    )
+  ).rows[0].id;
+}
+
+async function booking(employee, startsAt, { status = "confirmed", minutes = 30, subject = "Viewing" } = {}) {
+  const chat = await newChat();
+  return (
+    await owner.query(
+      `insert into bookings (organization_id, contact_id, employee_id, starts_at, ends_at, status, subject)
+       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      [ORG, chat.contact, employee, startsAt, new Date(startsAt.getTime() + minutes * 60_000), status, subject]
+    )
+  ).rows[0].id;
+}
+
+const HOUR = 3_600_000;
+
+test("your follow-ups due today or late are listed, a colleague's are not", db, async () => {
+  const late = await task(ME, new Date(Date.now() - 2 * 24 * HOUR), { title: "Send the contract" });
+  const laterToday = await task(ME, new Date(Math.min(Date.now() + 60_000, dubai(1, 0).getTime() - 60_000)));
+  await task(ME, new Date(Date.now() + 3 * 24 * HOUR));
+  await task(COLLEAGUE, new Date(Date.now() - 24 * HOUR));
+  await task(ME, new Date(Date.now() - 24 * HOUR), { status: "done" });
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.id]),
+    [
+      ["follow_up", late],
+      ["follow_up", laterToday],
+    ]
+  );
+  assert.equal(items[0].name, "Send the contract");
+  assert.equal(items[0].conversationId, null);
+});
+
+test("today and tomorrow are Dubai's", db, async () => {
+  const tonight = await task(ME, dubai(0, 23, 30));
+  await task(ME, dubai(1, 0, 30));
+  const tomorrowLate = await booking(ME, dubai(1, 23, 0), { minutes: 30 });
+  await booking(ME, dubai(2, 9, 0));
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.id]),
+    [
+      ["follow_up", tonight],
+      ["viewing", tomorrowLate],
+    ]
+  );
+});
+
+test("a viewing that has ended, was cancelled or is a colleague's is not listed", db, async () => {
+  await booking(ME, new Date(Date.now() - 3 * HOUR), { minutes: 60 });
+  await booking(ME, new Date(Date.now() + 2 * HOUR), { status: "cancelled" });
+  await booking(COLLEAGUE, new Date(Date.now() + 2 * HOUR));
+  assert.deepEqual(await kinds(), []);
+});
+
+test("viewings come after follow-ups, soonest first", db, async () => {
+  const soon = await booking(ME, new Date(Date.now() + 10 * 60_000), { subject: "Lagoons villa viewing" });
+  const tomorrow = await booking(ME, dubai(1, 11, 0));
+  const late = await task(ME, new Date(Date.now() - HOUR));
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.id]),
+    [
+      ["follow_up", late],
+      ["viewing", soon],
+      ["viewing", tomorrow],
+    ]
+  );
+  assert.equal(items[1].reason, "Lagoons villa viewing");
+  assert.match(items[1].name, /^Customer \d+$/);
+});

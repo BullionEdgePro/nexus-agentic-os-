@@ -95,9 +95,74 @@ async function chatsWaiting(organizationId: string, viewer: string): Promise<Att
   }));
 }
 
+/** The end of Dubai's day `days` from today (1 = tonight's midnight), as SQL. */
+const DUBAI_DAY_END = (days: number) =>
+  `((date_trunc('day', now() at time zone 'Asia/Dubai') + make_interval(days => ${days})) at time zone 'Asia/Dubai')`;
+
+/** 3. Their open follow-ups due by the end of Dubai's today, late ones included. */
+async function followUpsDue(organizationId: string, viewer: string): Promise<AttentionItem[]> {
+  const { rows } = await getPool().query<{ id: string; title: string; due_at: Date; conversation_id: string | null }>(
+    `select t.id, t.title, t.due_at, t.conversation_id
+       from tasks t
+      where t.organization_id = $1
+        and t.employee_id = $2
+        and t.status = 'open'
+        and t.due_at is not null
+        and t.due_at < ${DUBAI_DAY_END(1)}`,
+    [organizationId, viewer]
+  );
+  return rows.map((row) => ({
+    kind: "follow_up",
+    id: row.id,
+    conversationId: row.conversation_id,
+    name: row.title,
+    chip: null,
+    problem: null,
+    reason: null,
+    at: iso(row.due_at),
+    isClient: false,
+  }));
+}
+
+/** 4. Their confirmed viewings not over yet that start before the end of Dubai's tomorrow. */
+async function viewingsSoon(organizationId: string, viewer: string): Promise<AttentionItem[]> {
+  const { rows } = await getPool().query<{
+    id: string;
+    name: string;
+    subject: string | null;
+    starts_at: Date;
+    conversation_id: string | null;
+  }>(
+    `select b.id, ${PERSON_LABEL("ct")} as name, b.subject, b.starts_at, b.conversation_id
+       from bookings b
+       join contacts ct on ct.id = b.contact_id
+      where b.organization_id = $1
+        and b.employee_id = $2
+        and b.status = 'confirmed'
+        and b.ends_at > now()
+        and b.starts_at < ${DUBAI_DAY_END(2)}`,
+    [organizationId, viewer]
+  );
+  return rows.map((row) => ({
+    kind: "viewing",
+    id: row.id,
+    conversationId: row.conversation_id,
+    name: row.name,
+    chip: null,
+    problem: null,
+    reason: row.subject,
+    at: iso(row.starts_at),
+    isClient: false,
+  }));
+}
+
 export async function listAttention(organizationId: string, viewer: string): Promise<AttentionList> {
   // One connection under the tenant: the groups run one after another.
-  const all: AttentionItem[] = [...(await chatsWaiting(organizationId, viewer))];
+  const all: AttentionItem[] = [
+    ...(await chatsWaiting(organizationId, viewer)),
+    ...(await followUpsDue(organizationId, viewer)),
+    ...(await viewingsSoon(organizationId, viewer)),
+  ];
   all.sort(
     (a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
   );
