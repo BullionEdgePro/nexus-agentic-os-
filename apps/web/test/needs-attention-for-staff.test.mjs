@@ -17,7 +17,8 @@ function item(over) {
   return {
     kind: "waiting",
     id: "x1",
-    conversationId: null,
+    conversationId: "c0", // a chat item carries its chat unless a test says otherwise
+    contactId: null,
     name: "A customer",
     chip: null,
     problem: null,
@@ -65,6 +66,30 @@ test("a tagged customer opens their record; a tagged client opens the chat", () 
   assert.deepEqual(attentionAction(item({ kind: "tagged", id: "p2", conversationId: "c9", isClient: true })), {
     label: "Open chat",
     href: "/inbox?conversation=c9",
+  });
+});
+
+test("a chat you cannot open (nobody's yet) opens the person instead, and says why", () => {
+  for (const kind of ["new_customer", "waiting"]) {
+    assert.deepEqual(attentionAction(item({ kind, id: "c7", conversationId: null, contactId: "p7" })), {
+      label: "Open person",
+      href: "/deck/customers?contact=p7",
+    });
+  }
+  assert.equal(
+    attentionLine(item({ kind: "waiting", conversationId: null, contactId: "p7", at: hoursBefore(5) }), NOW).text,
+    "Waiting on you · 5h · not assigned to you yet"
+  );
+  assert.equal(
+    attentionLine(item({ kind: "new_customer", conversationId: null, contactId: "p7", at: hoursBefore(3) }), NOW).text,
+    "New customer · waiting 3h · not assigned to you yet"
+  );
+});
+
+test("a tagged client whose chat you cannot open opens the person", () => {
+  assert.deepEqual(attentionAction(item({ kind: "tagged", id: "p3", conversationId: null, isClient: true })), {
+    label: "Open person",
+    href: "/deck/customers?contact=p3",
   });
 });
 

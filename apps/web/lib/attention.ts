@@ -26,11 +26,15 @@ const DUBAI_DATE = new Intl.DateTimeFormat("en-CA", {
 });
 
 export function attentionAction(item: AttentionItem): { label: string; href: string } {
-  const chat = (id: string | null) => `/inbox?conversation=${encodeURIComponent(id ?? "")}`;
+  const chat = (id: string) => `/inbox?conversation=${encodeURIComponent(id)}`;
+  const person = (id: string) => ({ label: "Open person", href: `/deck/customers?contact=${encodeURIComponent(id)}` });
   switch (item.kind) {
     case "new_customer":
     case "waiting":
-      return { label: "Reply", href: chat(item.conversationId) };
+      // No chat: it belongs to nobody yet, which only the admin can open.
+      return item.conversationId
+        ? { label: "Reply", href: chat(item.conversationId) }
+        : person(item.contactId ?? item.id);
     case "follow_up":
       return { label: "Open follow-up", href: "/deck/tasks" };
     case "viewing":
@@ -38,9 +42,9 @@ export function attentionAction(item: AttentionItem): { label: string; href: str
     case "unit":
       return { label: "Open unit", href: `/deck/workflow?card=${encodeURIComponent(item.id)}` };
     case "tagged":
-      return item.isClient
+      return item.isClient && item.conversationId
         ? { label: "Open chat", href: chat(item.conversationId) }
-        : { label: "Open person", href: `/deck/customers?contact=${encodeURIComponent(item.id)}` };
+        : person(item.id);
   }
 }
 
@@ -64,11 +68,13 @@ export function attentionLine(item: AttentionItem, now: Date = new Date()): { te
   const ago = now.getTime() - at.getTime();
   const lateByWait = ago >= LATE_AFTER_HOURS * 3_600_000;
 
+  const unassigned = item.conversationId ? "" : " · not assigned to you yet";
+
   switch (item.kind) {
     case "new_customer":
-      return { text: `New customer · waiting ${duration(ago)}`, late: lateByWait };
+      return { text: `New customer · waiting ${duration(ago)}${unassigned}`, late: lateByWait };
     case "waiting":
-      return { text: `Waiting on you · ${duration(ago)}`, late: lateByWait };
+      return { text: `Waiting on you · ${duration(ago)}${unassigned}`, late: lateByWait };
     case "follow_up":
       return ago > 0
         ? { text: `Follow-up overdue ${duration(ago)}`, late: true }

@@ -219,6 +219,19 @@ test("an unassigned chat of a person in your book is yours", db, async () => {
   await say(chat, "Hello", { minutesAgo: 30 });
   assert.deepEqual(await kinds(), ["new_customer"]);
   assert.deepEqual(await kinds(ORG, COLLEAGUE), []);
+  // Only the admin can open a chat that belongs to nobody (conversationVisibleTo),
+  // so the item carries the person, not the chat: no Reply that answers "not found".
+  const [item] = (await list()).items;
+  assert.equal(item.conversationId, null);
+  assert.equal(item.contactId, chat.contact);
+});
+
+test("a chat that is yours carries the chat and the person", db, async () => {
+  const chat = await newChat({ ownerEmployee: ME });
+  await say(chat, "Hello", { minutesAgo: 30 });
+  const [item] = (await list()).items;
+  assert.equal(item.conversationId, chat.id);
+  assert.equal(item.contactId, chat.contact);
 });
 
 test("a chat routed to this business counts here, not under the number's owner", db, async () => {
@@ -474,7 +487,7 @@ test("a customer of yours tagged Urgent or To do is listed until the tag goes", 
 });
 
 test("an owner of a unit you are agent on, tagged To do, is a client item", db, async () => {
-  const chat = await newChat({ employee: null });
+  const chat = await newChat();
   await say(chat, "Hello, about my apartment", { minutesAgo: 90 });
   await reply(chat, 80);
   await newUnit({ ownerContact: chat.contact });
@@ -485,6 +498,21 @@ test("an owner of a unit you are agent on, tagged To do, is a client item", db, 
     [["tagged", chat.contact, chat.id, true, "To do"]]
   );
   assert.equal(items[0].chip, null);
+});
+
+test("a client's tag on a chat you cannot open counts only when the client is in your book", db, async () => {
+  const chat = await newChat({ employee: COLLEAGUE });
+  await say(chat, "About my apartment", { minutesAgo: 90 });
+  await reply(chat, 80);
+  await newUnit({ ownerContact: chat.contact });
+  await tag(chat, ["Urgent"]);
+  assert.deepEqual(await kinds(), []);
+  await owner.query(`update contacts set owner_employee_id = $2 where id = $1`, [chat.contact, ME]);
+  const { items } = await list();
+  assert.deepEqual(
+    items.map((item) => [item.kind, item.id, item.conversationId, item.isClient, item.reason]),
+    [["tagged", chat.contact, null, true, "Urgent"]]
+  );
 });
 
 test("a colleague's customer tagged Urgent is not yours", db, async () => {

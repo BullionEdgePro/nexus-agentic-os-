@@ -36,6 +36,14 @@ const iso = (value: Date | string): string => (value instanceof Date ? value : n
 const PERSON_LABEL = (ct: string) =>
   `coalesce(${ct}.display_name, '+' || ${ct}.wa_id, ${ct}.external_id, 'A customer')`;
 
+/**
+ * Whether the viewer ($2) can open chat `c`: theirs, or shared with them. A chat
+ * that belongs to nobody is the admin's until assigned, and the API answers a
+ * staff member "not found" for it (conversationVisibleTo). Such an item keeps
+ * the person and drops the chat, so its button opens the person instead.
+ */
+const CAN_OPEN_SQL = `(c.employee_id = $2::uuid or $2::uuid = any (coalesce(c.collaborator_ids, '{}')))`;
+
 const PEOPLE_PARAMS = (organizationId: string, viewer: string) => [organizationId, viewer, null, null, null];
 
 /**
@@ -68,13 +76,15 @@ async function chatsWaiting(
     first_inbound_at: Date;
     is_new: boolean;
     last_at: Date;
+    can_open: boolean;
   }>(
     `with theirs as (
        select c.id as conversation_id, c.contact_id, ${PERSON_LABEL("ct")} as name, c.first_inbound_at,
               (c.first_inbound_at > now() - make_interval(days => ${NEW_FOR_DAYS})
                and not exists (select 1 from messages m
                                 where m.conversation_id = c.id and m.sender_type = 'human_agent')) as is_new,
-              last.sender_type as last_sender, last.created_at as last_at
+              last.sender_type as last_sender, last.created_at as last_at,
+              ${CAN_OPEN_SQL} as can_open
          from conversations c
          join contacts ct on ct.id = c.contact_id
          join lateral (
@@ -98,7 +108,7 @@ async function chatsWaiting(
                or $2::uuid = any (coalesce(c.collaborator_ids, '{}'))
                or (c.employee_id is null and ct.owner_employee_id = $2::uuid))
      )
-     select conversation_id, contact_id, name, first_inbound_at, is_new, last_at
+     select conversation_id, contact_id, name, first_inbound_at, is_new, last_at, can_open
        from theirs
       where is_new
          or (last_sender = 'contact' and last_at < now() - make_interval(hours => ${WAITING_HOURS}))`,
@@ -107,7 +117,8 @@ async function chatsWaiting(
   return rows.map((row) => ({
     kind: row.is_new ? "new_customer" : "waiting",
     id: row.conversation_id,
-    conversationId: row.conversation_id,
+    conversationId: row.can_open ? row.conversation_id : null,
+    contactId: row.contact_id,
     name: row.name,
     chip: customers.get(row.contact_id) ?? null,
     problem: null,
@@ -137,6 +148,7 @@ async function followUpsDue(organizationId: string, viewer: string): Promise<Att
     kind: "follow_up",
     id: row.id,
     conversationId: row.conversation_id,
+    contactId: null,
     name: row.title,
     chip: null,
     problem: null,
@@ -154,8 +166,9 @@ async function viewingsSoon(organizationId: string, viewer: string): Promise<Att
     subject: string | null;
     starts_at: Date;
     conversation_id: string | null;
+    contact_id: string;
   }>(
-    `select b.id, ${PERSON_LABEL("ct")} as name, b.subject, b.starts_at, b.conversation_id
+    `select b.id, ${PERSON_LABEL("ct")} as name, b.subject, b.starts_at, b.conversation_id, b.contact_id
        from bookings b
        join contacts ct on ct.id = b.contact_id
       where b.organization_id = $1
@@ -169,6 +182,7 @@ async function viewingsSoon(organizationId: string, viewer: string): Promise<Att
     kind: "viewing",
     id: row.id,
     conversationId: row.conversation_id,
+    contactId: row.contact_id,
     name: row.name,
     chip: null,
     problem: null,
@@ -217,6 +231,7 @@ async function unitProblems(organizationId: string, viewer: string): Promise<Att
     kind: "unit",
     id: row.id,
     conversationId: null,
+    contactId: null,
     name: row.reference,
     chip: null,
     problem: row.problem,
@@ -254,31 +269,44 @@ async function taggedPeople(
     name: string;
     tags: string[];
     last_at: Date;
+    can_open: boolean;
+    in_book: boolean;
   }>(
     `select c.id as conversation_id, c.contact_id, ${PERSON_LABEL("ct")} as name, c.tags,
-            coalesce((select max(ms.created_at) from messages ms where ms.conversation_id = c.id), c.opened_at) as last_at
+            coalesce((select max(ms.created_at) from messages ms where ms.conversation_id = c.id), c.opened_at) as last_at,
+            ${CAN_OPEN_SQL} as can_open,
+            coalesce(ct.owner_employee_id = $2::uuid, false) as in_book
        from conversations c
        join contacts ct on ct.id = c.contact_id
       where coalesce(c.routed_organization_id, c.organization_id) = $1
-        and c.contact_id = any ($2::uuid[])
+        and c.contact_id = any ($3::uuid[])
         and exists (select 1 from unnest(coalesce(c.tags, '{}')) as t(name)
                      where lower(btrim(t.name)) in ('urgent', 'to do'))`,
-    [organizationId, people]
+    [organizationId, viewer, people]
   );
 
-  // One item per person: the tags across their chats here, the latest tagged chat to open.
-  const byPerson = new Map<string, { latest: (typeof rows)[number]; tags: Set<string> }>();
-  for (const row of rows) {
+  // A client's tag counts from a chat the viewer can open, or when the client is
+  // in their own book; otherwise it is a colleague's (or the admin's) matter, and
+  // neither "Open chat" nor "Open person" would let them in. A customer's tags are
+  // theirs across every chat here (spec §3d: a person shows the union of tags).
+  const counted = rows.filter((row) => !clients.has(row.contact_id) || row.can_open || row.in_book);
+
+  // One item per person: the tags across their chats here, and the latest tagged
+  // chat they can open (none: the button opens the person).
+  const byPerson = new Map<string, { latest: (typeof rows)[number]; open: (typeof rows)[number] | null; tags: Set<string> }>();
+  for (const row of counted) {
     const seen = byPerson.get(row.contact_id);
     const tags = seen?.tags ?? new Set<string>();
     for (const name of row.tags) tags.add(name.trim().toLowerCase());
     const latest = !seen || row.last_at > seen.latest.last_at ? row : seen.latest;
-    byPerson.set(row.contact_id, { latest, tags });
+    const open = row.can_open && (!seen?.open || row.last_at > seen.open.last_at) ? row : (seen?.open ?? null);
+    byPerson.set(row.contact_id, { latest, open, tags });
   }
-  return [...byPerson.entries()].map(([contactId, { latest, tags }]) => ({
+  return [...byPerson.entries()].map(([contactId, { latest, open, tags }]) => ({
     kind: "tagged",
     id: contactId,
-    conversationId: latest.conversation_id,
+    conversationId: open?.conversation_id ?? null,
+    contactId,
     name: latest.name,
     chip: customers.get(contactId) ?? null,
     problem: null,

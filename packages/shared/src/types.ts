@@ -249,8 +249,14 @@ export interface AttentionItem {
   kind: AttentionKind;
   /** What the button opens: conversation (new_customer, waiting), task, booking, unit, or contact (tagged). */
   id: string;
-  /** The chat for Reply, Snooze and a client's "Open chat"; null when there is none. */
+  /**
+   * The chat for Reply, Snooze and a client's "Open chat"; null when there is
+   * none, or when it is one the staff member cannot open (a chat that belongs to
+   * nobody is the admin's until assigned: conversationVisibleTo).
+   */
   conversationId: string | null;
+  /** The person (new_customer, waiting, viewing, tagged), for "Open person"; else null. */
+  contactId: string | null;
   /** The person's label, the follow-up's title, or the unit's reference. */
   name: string;
   /** Where the person came from (new_customer, waiting, a tagged customer); else null. */
