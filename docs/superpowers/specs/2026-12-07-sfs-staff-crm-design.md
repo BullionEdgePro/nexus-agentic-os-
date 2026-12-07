@@ -42,7 +42,11 @@
 
 ### 1b. How the kind is decided (first matching rule wins)
 1. **Portal** — the first message carries a portal's ready-made text or link: `bayut.com`/"Bayut" → `bayut`; `dubizzle.com`/"dubizzle" → `dubizzle`; `propertyfinder.ae`/"Property Finder" → `property_finder`. The listing reference in it is matched to a unit (Nexus-made unit refs on `unit_portals`, `property_units.bayut_import_id`, or the unit reference) → `origin_unit_id`.
-   - **Builder must take the real message shapes from SFS's own chats before writing the patterns** (read-only query on live, which needs the owner's OK at that time; copy 5–10 anonymised samples per portal into test fixtures). Do not guess the wording.
+   - **Real shapes, from SFS's own chats (read-only check, 7 Dec, owner's OK):** every portal message so far was a customer sending the listing link, not a portal form:
+     - Bayut: the bare link `https://www.bayut.com/property/details-<number>.html`, no other text. `<number>` is the Bayut listing id → match `property_units.bayut_import->>'bayutId'` (present on all 151 brought-in units) or the Bayut id Nexus stored when it sent the unit.
+     - Property Finder: "Hi, I found this home on Property Finder. Please check it out…" or "Hi, check out this property I found on Property Finder." + `https://www.propertyfinder.ae/en/plp/buy/<type>-for-sale-dubai-<area>-<number>`. No PF connection yet, so no unit match.
+     - dubizzle: a short link `https://dubizzle.com/s/<code>`. Nexus must not open the link to resolve it, so no unit match.
+     - Fixtures: these three shapes plus variants (link with text before/after, `bayut.com` without `www`, upper case). Match the domain, not the wording.
 2. **Meta ad** — the conversation has `ad_referral` (migration 116).
 3. **Campaign** — the same rule the inbox uses: a Bulk send to this contact on the same channel within 30 days before the first inbound.
 4. **Staff link** — `referred_by_employee_id` on the conversation.
@@ -157,11 +161,16 @@ Owner chose 1 (standing rule: Claude's recommendation; stated in conversation 7 
 - How the live Needs attention query is split per item type.
 - Copy wording, within the house style (plain words, no jargon).
 
-## 8. Open question for the owner (from the builder check)
+## 8. Do portal leads reach Nexus? (answered by the read-only live check, 7 Dec)
 
-- **Do Bayut, dubizzle and Property Finder leads reach Nexus at all?** A portal listing shows the phone number of the Bayut user (the agent). If those numbers are not connected to Nexus, portal leads land on agents' personal WhatsApp and the portal chips stay empty — piece 1 would then need a way to bring them in (for example connecting each agent's Bayut number, or Bayut's lead emails). To be answered before piece 1 is planned; proposed: a read-only check on live (which numbers Bayut listings show vs. which numbers Nexus holds, plus 5–10 anonymised first messages per portal for the test fixtures), only with the owner's OK.
+- **Only partly.** Of SFS's 16 staff records, only **4 numbers are connected to Nexus**: Atif (the main number, ending 5436), Keshav (0420), Nouman (3848), Pooja (4305). The other agents with Bayut users (Abdul Basit, Ali Sajjad, Aqib, Azizullah, Jehanzeb, Kirthi, Rida, Rinal, Shahnawaz, SFS Official) have no line in Nexus, so a customer who taps WhatsApp on *their* listing reaches the agent's own phone, not Nexus.
+- **What reached Nexus so far:** 8 messages carrying a portal link (Bayut 4, Property Finder 3, dubizzle 1) from about 5 people, 23 Oct – 10 Nov, **all on Keshav's line** — which Meta cut off on 13 Nov. None since. That fits: SFS's Bayut account was inactive until 1 Dec and listings go out through the API only since 4–7 Dec.
+- **Volume is real on the connected lines:** in the last 30 days, Atif 48, Nouman 35, Keshav 30, Pooja 28 conversations had a customer message.
+- *Claude's call:* **piece 1 goes ahead as designed.** It labels every portal lead that reaches Nexus, matches Bayut links to the unit, and gives the listing's agent the customer. It cannot see leads that never reach Nexus; the fix for that is outside the code (§9): connect each listing agent's WhatsApp number to Nexus, the way Nouman's and Pooja's are, and reconnect Keshav. A Bayut **lead import** (Bayut sending lead details by API or email) would be a later piece, and only if Bayut's Profolio docs offer it. Not part of this design.
+- **Staff-record clean-up seen in the check (admin task, not code):** "Pooja" exists twice with the same number; Amira and Kirthi share a number ending 1415; "SFS Official" carries Atif's main number. The colleague rule (§1d) still works, but staff work counts and the agent picker may show doubles until an admin tidies them.
 
 ## 9. Open items outside this design
 
 - SFS's question to Bayut about the Exposure-based plan (sent 7 Dec). Until answered, "list on Bayut" sends Bayut alone, which carries dubizzle.
+- **For portal leads to show up (§8):** connect each listing agent's WhatsApp number to Nexus (11 agents have none), and reconnect Keshav's line (cut off since 13 Nov). Owner/staff task.
 - Pooja has no Bayut user, so her units can't pass `bayutProblems` until a Profolio user is made and linked (an admin task in Portal settings).
