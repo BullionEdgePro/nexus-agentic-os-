@@ -8,6 +8,7 @@ import { Assistant } from "./assistant";
 import { CommandPalette } from "./command-palette";
 import { AssignmentAlerts } from "./assignment-alerts";
 import { TeamChatAlerts, TeamChatBadge } from "./team-chat-alerts";
+import { AttentionBadge } from "./attention-badge";
 import { MobileTabs } from "./mobile-tabs";
 import { PhoneMenu } from "./phone-menu";
 import { signOutHere } from "@/lib/sign-out";
@@ -109,6 +110,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
       <span className="rail-icon" data-tone={toneOf(item.href)}>{item.icon}</span>
       <span className="rail-label">{labelFor(item)}</span>
       {item.href === "/deck/team-chat" ? <TeamChatBadge /> : null}
+      {item.href === "/deck/operators" && role === "employee" ? <AttentionBadge slug={mySlug} /> : null}
     </a>
   );
 

@@ -226,3 +226,24 @@ test("Customers opens a person from ?contact=", () => {
   assert.match(page, /get\("contact"\)/);
   assert.match(page, /getContact\(business, wanted\)/);
 });
+
+// --- the sidebar count (Task 7) ---
+
+test("the sidebar count is the same list's count", () => {
+  const badge = read("app/attention-badge.tsx");
+  assert.match(badge, /getAttention\(/);
+  assert.match(badge, /\.total/);
+  assert.match(badge, /setInterval\([\s\S]{0,80}120_000/);
+  const shell = read("app/console-shell.tsx");
+  assert.match(
+    shell,
+    /item\.href === "\/deck\/operators" && role === "employee" \? <AttentionBadge slug=\{mySlug\} \/>/
+  );
+});
+
+test("a failed check keeps the last count and says so", () => {
+  const badge = read("app/attention-badge.tsx");
+  assert.ok(badge.includes("Could not check — showing the last count"));
+  // Never a dark badge standing for a real 0: nothing until a count is known.
+  assert.match(badge, /if \(count === null \|\| count === 0\) return null;/);
+});
