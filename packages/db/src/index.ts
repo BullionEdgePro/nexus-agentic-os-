@@ -4,6 +4,7 @@ export * from "./messages.js";
 export * from "./heartbeats.js";
 export * from "./conversations.js";
 export * from "./chat-source.js";
+export * from "./customers.js";
 export * from "./evaluations.js";
 export * from "./metrics.js";
 export * from "./broadcasts.js";
