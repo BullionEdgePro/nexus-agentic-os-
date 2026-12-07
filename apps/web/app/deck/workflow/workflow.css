@@ -421,3 +421,39 @@
   .wf-bayut-where, .wf-bayut-actions { justify-content: flex-start; justify-self: start; }
 }
 .wf-bayut-links { margin: -4px 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* The two-step Add unit form (SFS staff CRM pieces 3-4, 7 Dec 2026): owner, then unit. */
+.au-form { gap: 10px; }
+.au-steps { margin: 0; font-size: 13px; color: var(--slate); }
+.au-steps b { color: var(--ink); }
+.au-dim { font-size: 13px; font-weight: 400; color: var(--slate); }
+.au-warn { margin: 0; color: var(--warn); font-size: 14px; font-weight: 600; }
+.au-group { margin: 0; padding: 10px 12px 12px; border: 1px solid var(--hairline); border-radius: var(--r); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.au-group legend { padding: 0 4px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.au-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px 12px; }
+.au-grid label, .au-block, .au-location label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.au-wide { grid-column: 1 / -1; }
+.au-block textarea { font: inherit; padding: 8px 10px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); resize: vertical; min-height: 120px; }
+.au-radio { display: flex; flex-wrap: wrap; gap: 16px; }
+.au-radio label { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; font-weight: 500; }
+.au-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.au-matches { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+.au-match { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 10px; text-align: left; font: inherit; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--hairline); border-radius: var(--r); cursor: pointer; }
+.au-match:hover { border-color: var(--slate); }
+.au-match.on, .au-new.on { border-color: var(--st-forest); box-shadow: inset 0 0 0 1px var(--st-forest); }
+.au-picked { margin: 0; font-size: 14px; }
+.au-location { display: flex; flex-direction: column; gap: 6px; }
+.au-photos { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.au-photos li { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.au-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); background: var(--pebble); }
+.au-photo-bar { display: flex; gap: 4px; justify-content: space-between; align-items: center; font-size: 12px; }
+.au-photo-bar button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); cursor: pointer; }
+.au-missing { margin: 4px 0; padding: 8px 10px; border-radius: var(--r); font-size: 14px; background: color-mix(in srgb, var(--warn) 10%, var(--paper)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.au-missing.ok { background: color-mix(in srgb, var(--st-forest) 10%, var(--paper)); border-color: color-mix(in srgb, var(--st-forest) 35%, transparent); }
+.au-price { margin: 0; font-size: 13px; color: var(--slate); }
+.au-helper { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 560px) {
+  .au-grid { grid-template-columns: 1fr 1fr; }
+  .au-group { padding: 8px 10px 10px; }
+  .wf-board-add-actions { position: sticky; bottom: 0; background: var(--paper); padding: 8px 0; }
+}

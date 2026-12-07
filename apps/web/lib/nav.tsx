@@ -208,6 +208,21 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/clients",
+    label: "Clients",
+    needsWorkflow: true,
+    // The property owners (7 Dec 2026, SFS staff CRM piece 3): everyone who owns
+    // a unit on the board, with their units' status. A house with a person.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M3.5 11L10 5.5l6.5 5.5" />
+        <path d="M5.5 9.5V19h9V9.5" />
+        <circle cx="18" cy="13" r="2.2" />
+        <path d="M14.8 20c.3-1.9 1.6-3.1 3.2-3.1s2.9 1.2 3.2 3.1" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/team",
     label: "Team & rules",
     icon: (
@@ -468,7 +483,7 @@ export const NAV: NavItem[] = [
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
   { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/bayut", "/deck/desk"] },
-  { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/my-clients"] },
+  { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/clients", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },
   { title: "Insights", hrefs: ["/deck/forecast", "/deck/workflow", "/deck/quality"] },

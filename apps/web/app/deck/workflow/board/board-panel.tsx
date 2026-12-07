@@ -21,6 +21,8 @@ import {
   takeOffBayut,
   setUnitPocket,
   setUnitPortalWanted,
+  listUnitOnBayut,
+  getUnitListingCheck,
   sharePocket,
   unitPhotoUrl,
   unlinkBoardUnit,
@@ -36,13 +38,14 @@ import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
 import { updatedLabel } from "@/lib/workflow/pulse";
 import { offersOnlyMine } from "@/lib/workflow/board-layout";
 import { withParams } from "@/lib/workflow/board-link";
-import { LISTING_STEP, PORTAL_LABEL } from "./portals-section";
+import { PORTAL_LABEL } from "./portals-section";
 import { PortalSettings, PortalSettingsButton } from "./portal-settings";
 import { ShareWindow, type SharedLink } from "./pocket-section";
 import { CardWindow } from "../../../kit/card-window";
 import { WorkflowBoardView, type AddRequest } from "./board-view";
 import { CardDetail } from "./card-detail";
 import { AddCard, type NewCard } from "./add-card";
+import { AddUnitForm } from "./add-unit-form";
 
 /**
  * The workflow board's state (3 Nov 2026): it loads the board, keeps the cards
@@ -93,6 +96,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
    * or when it cannot be: the card then shows the agent's name, no choice.
    */
   const [agents, setAgents] = useState<{ id: string; name: string }[] | null>(null);
+  const [myName, setMyName] = useState("");
   useEffect(() => {
     let cancelled = false;
     setAgents(null);
@@ -117,7 +121,9 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
     let cancelled = false;
     getMe()
       .then((me) => {
-        if (!cancelled) setIsAdmin(me.role === "operator" && !viewingAs());
+        if (cancelled) return;
+        setIsAdmin(me.role === "operator" && !viewingAs());
+        setMyName(me.fullName ?? me.email);
       })
       .catch(() => undefined);
     return () => {
@@ -233,8 +239,8 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   async function listOnBayut(card: BoardCard) {
     setDetailMessage("");
     try {
-      if (card.step !== "S9" && card.step !== "S10") await move(card.id, card.step, LISTING_STEP);
-      await setUnitPortalWanted(slug, card.id, "bayut", true);
+      // One server call: to Listing & ads and Bayut on together, undone together if Bayut refuses.
+      await listUnitOnBayut(slug, card.id);
     } catch (err) {
       setDetailMessage(readableError(err));
       void load();
@@ -440,6 +446,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
             )
           }
           onListOnBayut={() => void listOnBayut(current)}
+          onCheckListing={() => getUnitListingCheck(slug, current.id).then((r) => r.missing)}
           onSwitchPocket={(on) =>
             void fromWindow(
               current,
@@ -498,6 +505,20 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
 
       {adding ? (
         <CardWindow open title={adding.kind === "unit" ? "Add a unit" : "Put a lead on the board"} onClose={() => setAdding(null)} origin={null}>
+          {adding.kind === "unit" ? (
+            <AddUnitForm
+              slug={slug}
+              isAdmin={isAdmin}
+              agents={agents}
+              myName={myName}
+              onDone={(message) => {
+                setStatus(message);
+                setAdding(null);
+                void load();
+              }}
+              onDismiss={() => setAdding(null)}
+            />
+          ) : (
           <AddCard
             kind={adding.kind}
             preset={adding.kind === "deal" && adding.contactId ? { contactId: adding.contactId, name: adding.name ?? null } : null}
@@ -507,6 +528,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
             onCreate={create}
             onDismiss={() => setAdding(null)}
           />
+          )}
         </CardWindow>
       ) : null}
     </div>

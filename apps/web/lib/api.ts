@@ -2917,6 +2917,94 @@ export function setUnitPortalWanted(slug: BusinessSlug, unitId: string, portal: 
   return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/portals/${portal}`, { method: "POST", body: JSON.stringify({ wanted }) });
 }
 
+// SFS staff CRM piece 3 (7 Dec 2026): the two-step add form, the Clients tab and tags on a person.
+export type OwnerMatch = { contactId: string; name: string; phone: string; inBook: boolean };
+export type NewOwner = { name: string; phone: string; email?: string; notes?: string };
+export type AddFormContext = {
+  today: string;
+  orn: string | null;
+  agentBrn: string | null;
+  agentActive: boolean;
+  bayutConnected: boolean;
+  agentOnBayut: boolean;
+};
+export type AddUnitPayload = {
+  addKey: string;
+  owner: { contactId: string } | NewOwner;
+  unit: UnitInput & {
+    reference: string;
+    purpose: "rent" | "sale" | null;
+    bayutLocationId?: number;
+    bayutLocationName?: string;
+  };
+};
+export type AddUnitAnswer = { unit: BoardUnit; repeated: boolean; ownerNote: string | null; missing: string[] };
+export type UnitChip = "Draft" | "Sending to Bayut" | "Live on Bayut" | "Refused" | "Let" | "Sold" | "Withdrawn";
+export type OwnerClient = {
+  contactId: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  tags: string[];
+  lastContactAt: string | null;
+  units: { id: string; reference: string; community: string | null; chip: UnitChip }[];
+};
+
+export function findOwners(slug: BusinessSlug, q: string): Promise<{ owners: OwnerMatch[] }> {
+  return request(`/api/organizations/${slug}/workflow-board/owners?q=${encodeURIComponent(q)}`);
+}
+
+export function getAddFormContext(slug: BusinessSlug, agentId: string | null): Promise<AddFormContext> {
+  return request(`/api/organizations/${slug}/workflow-board/add-context?agent=${encodeURIComponent(agentId ?? "")}`);
+}
+
+export function addUnitWithOwner(slug: BusinessSlug, payload: AddUnitPayload): Promise<AddUnitAnswer> {
+  return request(`/api/organizations/${slug}/workflow-board/add-unit`, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function listUnitOnBayut(slug: BusinessSlug, unitId: string): Promise<BoardUnit> {
+  return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/list`, { method: "POST" });
+}
+
+export function getUnitListingCheck(slug: BusinessSlug, unitId: string): Promise<{ missing: string[] }> {
+  return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/listing-check`);
+}
+
+export function getOwnerClients(slug: BusinessSlug): Promise<{ clients: OwnerClient[] }> {
+  return request(`/api/organizations/${slug}/workflow-board/clients`);
+}
+
+export function setPersonTags(slug: BusinessSlug, contactId: string, tags: string[]): Promise<{ tags: string[] }> {
+  return request(`/api/organizations/${slug}/workflow-board/people/${encodeURIComponent(contactId)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) });
+}
+
+// SFS staff CRM piece 4 (7 Dec 2026): "Write it for me" and the price check.
+export type ListingFacts = {
+  purpose: "rent" | "sale" | null;
+  propertyType: PropertyType | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  sizeSqft: number | null;
+  furnishing: string | null;
+  community: string | null;
+  building: string | null;
+  priceAed: number | null;
+};
+
+export function writeListingText(slug: BusinessSlug, facts: ListingFacts): Promise<{ title: string; description: string }> {
+  return request(`/api/organizations/${slug}/workflow-board/write-listing`, { method: "POST", body: JSON.stringify(facts) });
+}
+
+export function getPriceCheck(slug: BusinessSlug, facts: ListingFacts): Promise<{ line: string | null }> {
+  const q = new URLSearchParams();
+  if (facts.purpose) q.set("purpose", facts.purpose);
+  if (facts.propertyType) q.set("propertyType", facts.propertyType);
+  if (facts.community) q.set("community", facts.community);
+  if (facts.bedrooms !== null) q.set("bedrooms", String(facts.bedrooms));
+  if (facts.priceAed !== null) q.set("price", String(facts.priceAed));
+  return request(`/api/organizations/${slug}/workflow-board/price-check?${q.toString()}`);
+}
+
 export function getPortalSettings(slug: BusinessSlug): Promise<PortalSettingsData> {
   return request(`/api/organizations/${slug}/workflow-board/portal-settings`);
 }

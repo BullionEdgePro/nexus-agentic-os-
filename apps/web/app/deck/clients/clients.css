@@ -1,0 +1,28 @@
+/* Clients — the property owners (SFS staff CRM piece 3, 7 Dec 2026). */
+.cl-search { width: 100%; max-width: 420px; font: inherit; padding: 8px 12px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); }
+.cl-count { margin: 6px 0; font-size: 13px; color: var(--slate); }
+.cl-empty { color: var(--slate); }
+.cl-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cl-row { border: 1px solid var(--hairline); border-radius: var(--r); background: var(--paper); }
+.cl-row.open { border-color: var(--slate); }
+.cl-head { width: 100%; display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(110px, 0.8fr) minmax(140px, 2fr) minmax(80px, 1fr) auto; align-items: center; gap: 6px 12px; padding: 10px 12px; font: inherit; font-size: 14px; text-align: left; color: var(--ink); background: none; border: 0; cursor: pointer; }
+.cl-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-phone, .cl-when, .cl-tagline { color: var(--slate); font-size: 13px; }
+.cl-tagline { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.cl-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--pebble); color: var(--ink); white-space: nowrap; }
+.cl-chip.live { background: color-mix(in srgb, var(--st-forest) 18%, var(--paper)); }
+.cl-chip.bad { background: color-mix(in srgb, var(--warn) 18%, var(--paper)); }
+.cl-chip.draft { background: transparent; border: 1px dashed var(--hairline); }
+.cl-detail { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.cl-detail p { margin: 0; }
+.cl-units { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.cl-tags { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.cl-tag-add { display: flex; gap: 6px; }
+.cl-tag-add input { font: inherit; padding: 6px 10px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); min-width: 0; flex: 0 1 220px; }
+@media (max-width: 720px) {
+  .cl-head { grid-template-columns: 1fr auto; }
+  .cl-phone { grid-column: 1; }
+  .cl-chips, .cl-tagline { grid-column: 1 / -1; }
+  .cl-when { grid-column: 2; grid-row: 1; }
+}

@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
-import type { CustomerRow } from "@nexus/shared";
+import { workflowFor, type CustomerRow } from "@nexus/shared";
 import {
   downloadExport,
   forgetContactMemory,
   getContact,
   readableError,
+  setPersonTags,
   TruncatedExport,
   type ContactDetail,
   type ContactMemoryView,
@@ -16,6 +17,7 @@ import { cameFromLine } from "@/lib/customers";
 import { CustomerList } from "./customer-list";
 import { ImportCustomers } from "./import-customers";
 import { HistoryCards, ago as when } from "./history-cards";
+import { TagEditor } from "../clients/tag-editor";
 import { SlidePanel } from "../../kit/slide-panel";
 import { Initials } from "../../kit/status-card";
 import { fontVariables } from "@/lib/fonts";
@@ -24,6 +26,7 @@ import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
 import "./customers.css";
+import "../clients/clients.css";
 import "../../kit/load-states.css";
 import { PageHead } from "@/app/kit/page-head";
 
@@ -281,7 +284,19 @@ export default function CustomersPage() {
                 ) : null}
               </p>
             ) : null}
-            {opened && opened.contactId === selected.id && opened.tags.length > 0 ? (
+            {/* Tags change here on real-estate businesses (SFS staff CRM piece 3, 7 Dec 2026). */}
+            {opened && opened.contactId === selected.id && workflowFor(business) ? (
+              <TagEditor
+                key={opened.contactId}
+                tags={opened.tags}
+                onSave={async (tags) => {
+                  const r = await setPersonTags(business, opened.contactId, tags);
+                  setOpened({ ...opened, tags: r.tags });
+                  setReloadKey((n) => n + 1);
+                  return r.tags;
+                }}
+              />
+            ) : opened && opened.contactId === selected.id && opened.tags.length > 0 ? (
               <p className="cu-tags">
                 {opened.tags.map((tag) => (
                   <span key={tag} className="cu-tag">

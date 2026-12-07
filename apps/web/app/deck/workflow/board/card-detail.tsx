@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { offeredElsewhere } from "@/lib/workflow/own-listings";
 import {
   AMENITIES,
@@ -210,6 +210,7 @@ export function CardDetail({
   onSearchBayut = async () => [],
   onTakeOffBayut = async () => false,
   agents = null,
+  onCheckListing,
 }: {
   workflow: Workflow;
   card: BoardCard;
@@ -249,6 +250,8 @@ export function CardDetail({
    * list arrives (or when it could not be read): the card then shows the agent's name, no choice.
    */
   agents?: { id: string; name: string }[] | null;
+  /** What a draft unit still needs before Bayut (SFS staff CRM piece 3, 7 Dec 2026). */
+  onCheckListing?: () => Promise<string[]>;
 }) {
   const fields = fieldsFor(card);
   const [draft, setDraft] = useState<Draft>(() => draftOf(card));
@@ -265,6 +268,23 @@ export function CardDetail({
   const needs = stepNeeds(card, card.kind === "unit" && isPublished(card, board));
   const groups = [...new Set(fields.map((f) => f.group))];
   const bayutConnected = (board.bayutConnection ?? "none") !== "none";
+  // A unit saved as a draft from the add form waits on Classify unit: say what it still needs.
+  const isDraft = card.kind === "unit" && card.step === "S5" && !card.bayutImport;
+  const [stillMissing, setStillMissing] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!isDraft || !onCheckListing) {
+      setStillMissing(null);
+      return;
+    }
+    let cancelled = false;
+    onCheckListing()
+      .then((missing) => !cancelled && setStillMissing(missing))
+      .catch(() => !cancelled && setStillMissing(null));
+    return () => {
+      cancelled = true;
+    };
+    // Checked again whenever the card changes (a save reloads the board).
+  }, [isDraft, card]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     const result = unsavedChanges(card, draft, liveOn, touched, amenities);
@@ -366,6 +386,13 @@ export function CardDetail({
             <p className="wf-window-sub" dir="auto">
               {card.owner === null ? "Owner: not recorded" : card.owner.name ? `Owner: ${card.owner.name}` : `Owner: with ${card.agent?.name ?? "a colleague"}`}
             </p>
+            {isDraft && stillMissing ? (
+              <p className={stillMissing.length ? "au-missing" : "au-missing ok"} role="status">
+                {stillMissing.length
+                  ? `Draft — still missing for Bayut: ${stillMissing.join(" · ")}`
+                  : "Draft — nothing missing. Use List on Bayut & dubizzle to send it."}
+              </p>
+            ) : null}
             {/* The agent, chosen on the card (28 Nov 2026). A unit takes its agent from the staff
                 member who adds it; one an admin adds had nobody and no way to choose, and every
                 portal needs "an agent on the card". Saved at once, as the Bayut location is. */}
