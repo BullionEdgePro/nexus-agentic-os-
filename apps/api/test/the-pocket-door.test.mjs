@@ -29,6 +29,21 @@ const called = (name) => calls.filter(([n]) => n === name).map(([, a]) => a);
 
 mock.module("@nexus/db", {
   exports: {
+    // The Add unit form, Clients and tags (7 Dec 2026): not reached by this file's routes.
+    addClient: async () => { throw new Error("addClient is not part of this test"); },
+    addFormContext: async () => { throw new Error("addFormContext is not part of this test"); },
+    addUnitFromForm: async () => { throw new Error("addUnitFromForm is not part of this test"); },
+    assignContactOwnerIfUnowned: async () => { throw new Error("assignContactOwnerIfUnowned is not part of this test"); },
+    cleanTags: async () => { throw new Error("cleanTags is not part of this test"); },
+    contactByWaId: async () => { throw new Error("contactByWaId is not part of this test"); },
+    ensureContactForServingBusiness: async () => { throw new Error("ensureContactForServingBusiness is not part of this test"); },
+    findOwners: async () => { throw new Error("findOwners is not part of this test"); },
+    listClients: async () => { throw new Error("listClients is not part of this test"); },
+    listUnitNow: async () => { throw new Error("listUnitNow is not part of this test"); },
+    ownerInBook: async () => { throw new Error("ownerInBook is not part of this test"); },
+    setPersonTags: async () => { throw new Error("setPersonTags is not part of this test"); },
+    unitListingMissing: async () => { throw new Error("unitListingMissing is not part of this test"); },
+    similarListingPrices: async () => { throw new Error("similarListingPrices is not part of this test"); },
     // Staff reach only the units they list (5 Dec 2026): the guard on every units/:id route.
     seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),

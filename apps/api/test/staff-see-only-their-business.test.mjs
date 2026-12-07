@@ -119,6 +119,9 @@ const TAB_API = {
   // board, for admins and for staff of a business with a workflow (their own
   // listings); requireTenantScope keeps staff to their own business.
   "/deck/bayut": "/api/organizations/",
+  // Clients, the property owners (7 Dec 2026): /api/organizations/:slug/workflow-board/clients,
+  // admins and staff of a business with a workflow (their own owners).
+  "/deck/clients": "/api/organizations/",
   // The marketplace. Operator-only, and the odd one out among the three
   // "material" tabs: Knowledge and How we answer are the business's own
   // material and its own staff are trusted with them, but installing a pack

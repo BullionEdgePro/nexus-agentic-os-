@@ -113,6 +113,8 @@ const TAB_API = {
   "/deck/desk": "/api/organizations",
   // Bayut: /api/organizations/:slug/workflow-board/bayut, admins and SFS staff (5 Dec 2026).
   "/deck/bayut": "/api/organizations",
+  // Clients: /api/organizations/:slug/workflow-board/clients, admins and SFS staff (7 Dec 2026).
+  "/deck/clients": "/api/organizations",
   "/deck/catalogue": "/api/catalog",
   "/deck/channels": "/api/channels",
   // Phone notifications: each person's own phones, for staff and admins alike,

@@ -92,3 +92,21 @@ export function personTagsAfter(
   }
   return kept.map((c) => (c.id === latestId ? { id: c.id, tags: [...c.tags, ...added] } : c));
 }
+
+const short = (n: number) =>
+  n >= 1_000_000 ? `${Number((n / 1_000_000).toFixed(2))}M` : `${Math.round(n / 1000)}k`;
+
+/**
+ * The price check under the price field (spec §4): SFS's own listings of the
+ * same purpose, type, community and bedrooms — never an outside market figure,
+ * never a suggested price. Fewer than 3 to compare says so.
+ */
+export function priceCheckLine(prices: number[], yours: number | null): string {
+  if (prices.length < 3) return "Not enough SFS listings like this to compare.";
+  const sorted = [...prices].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const middle = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  const where =
+    yours === null ? "" : yours > middle * 1.05 ? " · yours is above the middle" : yours < middle * 0.95 ? " · yours is below the middle" : " · yours is near the middle";
+  return `${sorted.length} SFS listings like this: AED ${short(sorted[0]!)} – ${short(sorted[sorted.length - 1]!)}, middle ${short(middle)}${where}`;
+}

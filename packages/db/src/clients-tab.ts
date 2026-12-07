@@ -246,3 +246,27 @@ export async function addFormContext(
     };
   });
 }
+
+/**
+ * Asking prices of the business's own open listings like this one (piece 4's
+ * price check): same purpose and property type, the same community (any case),
+ * the same bedrooms. Units made in Nexus and listings brought in from Bayut alike.
+ */
+export async function similarListingPrices(
+  organizationId: string,
+  like: { purpose: "rent" | "sale"; propertyType: string; community: string; bedrooms: number | null }
+): Promise<number[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ price: string }>(
+      `select u.price_aed::text as price
+         from property_units u
+        where u.organization_id = $1 and u.closed_at is null and u.price_aed is not null
+          and u.purpose = $2 and u.property_type = $3
+          and lower(btrim(u.community)) = lower(btrim($4))
+          and u.bedrooms is not distinct from $5::int
+        limit 500`,
+      [organizationId, like.purpose, like.propertyType, like.community, like.bedrooms]
+    );
+    return rows.map((r) => Number(r.price)).filter((n) => Number.isFinite(n) && n > 0);
+  });
+}

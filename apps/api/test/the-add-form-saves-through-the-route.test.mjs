@@ -206,3 +206,27 @@ test("Clients lists my owner; tags go on their chat; the form context names what
   assert.equal(ctx.body.agentBrn, "34623");
   assert.equal(ctx.body.bayutConnected, false);
 });
+
+test("the price check compares SFS's own open listings like this one", db, async () => {
+  let i = 0;
+  for (const price of [100000, 120000, 140000]) {
+    i += 1;
+    await call(staff(ME), "POST", "/add-unit", {
+      addKey: `sitting-price-${i}`,
+      owner: { name: "Owner", phone: `05011130${String(i).padStart(2, "0")}` },
+      unit: unit({ priceAed: price, community: i === 3 ? "dubai marina " : "Dubai Marina" }),
+    });
+  }
+  const res = await call(staff(COLLEAGUE), "GET", "/price-check?purpose=rent&propertyType=apartment&community=Dubai%20Marina&bedrooms=2&price=150000");
+  assert.equal(res.body.line, "3 SFS listings like this: AED 100k – 140k, middle 120k · yours is above the middle");
+  const other = await call(staff(ME), "GET", "/price-check?purpose=sale&propertyType=apartment&community=Dubai%20Marina&bedrooms=2");
+  assert.equal(other.body.line, "Not enough SFS listings like this to compare.");
+  const incomplete = await call(staff(ME), "GET", "/price-check?purpose=rent&propertyType=apartment");
+  assert.equal(incomplete.body.line, null);
+});
+
+test("Write it for me waits for type, rooms and community, without calling the AI", db, async () => {
+  const res = await call(staff(ME), "POST", "/write-listing", { purpose: "rent", propertyType: "apartment" });
+  assert.equal(res.status, 422);
+  assert.equal(res.body.error, "Fill type, rooms and community first.");
+});

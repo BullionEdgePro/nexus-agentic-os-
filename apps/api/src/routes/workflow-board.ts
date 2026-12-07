@@ -61,6 +61,7 @@ import {
   ownerInBook,
   setPersonTags,
   unitListingMissing,
+  similarListingPrices,
 } from "@nexus/db";
 import {
   AMENITIES,
@@ -75,6 +76,7 @@ import {
   workflowFor,
   xmlSafe,
   ownerWaId,
+  priceCheckLine,
   type PortalTarget,
 } from "@nexus/shared";
 import { bayutClient, type BayutAnswer } from "../lib/bayut.js";
@@ -82,6 +84,7 @@ import { bayutCheckOf, bayutUsersKey, type BayutCheck } from "../lib/bayut-check
 import { bayutPaused, bayutRedis, pauseBayut, takeBayutCalls } from "../lib/bayut-budget.js";
 import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE, readBoardPhoto } from "../lib/board-photo-upload.js";
 import { jpegSize } from "../lib/jpeg-size.js";
+import { listingFactsGap, writeListing, type ListingFactsIn } from "../lib/listing-writer.js";
 import { pfClient, type PfAnswer } from "../lib/property-finder.js";
 import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
 import { queueBayutCycle, queueBayutUnit } from "../queue/bayut-sync-queue.js";
@@ -1152,4 +1155,60 @@ workflowBoardRoute.put("/:slug/workflow-board/people/:id/tags", async (c) => {
   if (result === null) return c.json({ error: "Customer not found" }, 404);
   if (result === "no-chat") return c.json({ error: "This person has no chat with the business yet, so there is nowhere to keep tags." }, 409);
   return c.json({ tags: result });
+});
+
+// ---------------------------------------------------------------------------
+// SFS staff CRM piece 4 (7 Dec 2026): "Write it for me" and the price check.
+// Spec: docs/superpowers/specs/2026-12-07-sfs-staff-crm-design.md §4
+// ---------------------------------------------------------------------------
+
+const factNumber = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 1e10 ? v : null);
+const factText = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+function listingFacts(raw: Record<string, unknown>): ListingFactsIn {
+  return {
+    purpose: raw.purpose === "rent" || raw.purpose === "sale" ? raw.purpose : null,
+    propertyType: typeof raw.propertyType === "string" && (PROPERTY_TYPES as readonly string[]).includes(raw.propertyType) ? raw.propertyType : null,
+    bedrooms: factNumber(raw.bedrooms),
+    bathrooms: factNumber(raw.bathrooms),
+    sizeSqft: factNumber(raw.sizeSqft),
+    furnishing: typeof raw.furnishing === "string" && (FURNISHING as readonly string[]).includes(raw.furnishing) ? raw.furnishing : null,
+    community: factText(raw.community),
+    building: factText(raw.building),
+    priceAed: factNumber(raw.priceAed),
+  };
+}
+
+/** Title and description from the facts typed so far; 30 a person an hour. Nothing is saved here. */
+workflowBoardRoute.post("/:slug/workflow-board/write-listing", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const facts = listingFacts(await body(c));
+  const gap = listingFactsGap(facts);
+  if (gap) return c.json({ error: gap }, 422);
+  const who = "employeeId" in w.actor ? `listing:e:${w.actor.employeeId}` : `listing:a:${w.actor.adminId}`;
+  // Loaded here, not with the routes: see writeListing.
+  const { takeWriterTurn } = await import("../lib/message-writer.js");
+  if (!takeWriterTurn(who)) return c.json({ error: "That is 30 listings written this hour. Try again later, or write it yourself." }, 429);
+  const written = await writeListing(facts);
+  if (!written) return c.json({ error: "Couldn't write it — try again." }, 503);
+  return c.json(written);
+});
+
+/** SFS's own listings like this one: a sentence, never a suggested price. */
+workflowBoardRoute.get("/:slug/workflow-board/price-check", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const q = (k: string) => c.req.query(k) ?? "";
+  const purpose = q("purpose");
+  const propertyType = q("propertyType");
+  const community = q("community").trim().slice(0, 200);
+  const bedrooms = q("bedrooms") === "" ? null : Number(q("bedrooms"));
+  const yours = q("price") === "" ? null : Number(q("price"));
+  if ((purpose !== "rent" && purpose !== "sale") || !(PROPERTY_TYPES as readonly string[]).includes(propertyType) || !community) {
+    return c.json({ line: null });
+  }
+  if ((bedrooms !== null && !Number.isInteger(bedrooms)) || (yours !== null && !Number.isFinite(yours))) return c.json({ error: "Invalid number." }, 400);
+  const prices = await similarListingPrices(organization.id, { purpose, propertyType, community, bedrooms });
+  return c.json({ line: priceCheckLine(prices, yours) });
 });
