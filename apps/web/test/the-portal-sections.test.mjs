@@ -167,3 +167,38 @@ test("a key check that could not reach Property Finder does not say the key was 
     "Property Finder could not be reached to check the key — an admin can check it again in Portal settings"
   );
 });
+
+// Staff could not list on Bayut (7 Dec 2026): a ready card still on Rent units
+// had its Bayut switch greyed out, and nothing in the Portals box said how to
+// get it to Listing & ads; and the hand-ticked Bayut and dubizzle boxes looked
+// like publishing. The Portals box now offers the move, and once Bayut is
+// connected those two boxes are gone — the switches are the only way on.
+const portalsBox = (unit, board = BOARD, over = {}) =>
+  render(PortalsSection, { unit, board, canEdit: true, timezone: TZ, onSwitch: noop, onMoveToListing: noop, ...over });
+const handTicks = (html) => html.slice(html.indexOf("Live on, ticked by hand"), html.indexOf("<h3>Notes</h3>"));
+
+test("a ready card not yet on Listing & ads is offered the move in its Portals box", () => {
+  const onRent = { ...READY, step: "S6" };
+  assert.match(portalsBox(onRent), /<button[^>]*>Move to Listing &amp; ads<\/button>/);
+  assert.match(detail(onRent), /Move to Listing &amp; ads/);
+});
+
+test("no move offered when the card is there already, cannot move yet, is look-only, or kept off the portals", () => {
+  assert.doesNotMatch(portalsBox(READY), /Move to Listing/);
+  assert.doesNotMatch(portalsBox({ ...READY, step: "S10" }), /Move to Listing/);
+  // The move itself needs the permit: the needs sentence says so instead.
+  assert.doesNotMatch(portalsBox({ ...READY, step: "S6", permitNumber: null }), /Move to Listing/);
+  assert.doesNotMatch(portalsBox({ ...READY, step: "S6" }, BOARD, { canEdit: false }), /Move to Listing/);
+  assert.doesNotMatch(portalsBox({ ...READY, step: "S6", pocket: { on: true, shares: [] } }), /Move to Listing/);
+  assert.doesNotMatch(portalsBox({ ...READY, step: "S6" }, BOARD, { onMoveToListing: undefined }), /Move to Listing/);
+});
+
+test("once Bayut is connected, Bayut and dubizzle cannot be ticked by hand", () => {
+  const connected = detail(READY, { board: { ...BOARD, units: [READY], bayutConnection: "connected" } });
+  const ticks = handTicks(connected);
+  const labels = (html) => [...html.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/g)].map((m) => m[1].replace(/<[^>]*>/g, "").trim());
+  assert.deepEqual(labels(ticks), ["Property Finder", "Meta", "TikTok"]);
+  assert.match(ticks, /Bayut and dubizzle go on only by their switches in Portals\./);
+  // Not connected: the boxes stay, as before.
+  assert.deepEqual(labels(handTicks(detail(READY))), ["Bayut", "Dubizzle", "Property Finder", "Meta", "TikTok"]);
+});

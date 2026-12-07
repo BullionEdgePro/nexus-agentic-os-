@@ -23,7 +23,7 @@ import { MoveMenu } from "./move-menu";
 import { aed, cardTitle } from "./board-card";
 import { MONEY_HELP, toAed } from "./add-card";
 import { PhotosSection } from "./photos-section";
-import { isPublished, PortalsSection } from "./portals-section";
+import { isPublished, LISTING_STEP, PortalsSection } from "./portals-section";
 import { PocketSection } from "./pocket-section";
 import { BayutLocationPicker } from "./bayut-location";
 import { FromBayutSection } from "./from-bayut-section";
@@ -261,6 +261,7 @@ export function CardDetail({
   const title = cardTitle(card);
   const needs = stepNeeds(card, card.kind === "unit" && isPublished(card, board));
   const groups = [...new Set(fields.map((f) => f.group))];
+  const bayutConnected = (board.bayutConnection ?? "none") !== "none";
 
   async function save() {
     const result = unsavedChanges(card, draft, liveOn, touched, amenities);
@@ -514,7 +515,15 @@ export function CardDetail({
               onMove={onMovePhoto}
               onRemove={onRemovePhoto}
             />
-            <PortalsSection unit={card} board={board} canEdit={canEdit} timezone={timezone} now={now} onSwitch={onSwitchPortal} />
+            <PortalsSection
+              unit={card}
+              board={board}
+              canEdit={canEdit}
+              timezone={timezone}
+              now={now}
+              onSwitch={onSwitchPortal}
+              onMoveToListing={() => onMove(LISTING_STEP)}
+            />
             <PocketSection
               unit={card}
               board={board}
@@ -530,8 +539,12 @@ export function CardDetail({
         {card.kind === "unit" ? (
           <section className="wf-window-part wf-board-fields">
             <h3>Live on, ticked by hand</h3>
-            <p className="wf-board-empty">Your own note of where it is advertised. The Portals switches above are what Nexus publishes.</p>
-            {PORTALS.map((p) => (
+            <p className="wf-board-empty">
+              Your own note of where it is advertised. The Portals switches above are what Nexus publishes.
+              {bayutConnected ? " Bayut and dubizzle go on only by their switches in Portals." : ""}
+            </p>
+            {/* Once Bayut is connected, a hand tick for Bayut or dubizzle only looked like publishing (7 Dec 2026). */}
+            {PORTALS.filter((p) => !(bayutConnected && (p === "bayut" || p === "dubizzle"))).map((p) => (
               <label key={p} className="wf-board-flag">
                 <input
                   type="checkbox"

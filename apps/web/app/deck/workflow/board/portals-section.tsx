@@ -4,6 +4,7 @@ import {
   BAYUT_PORTALS,
   bayutProblems,
   bayutPublishAwaited,
+  moveProblem,
   PORTAL_TARGETS,
   portalProblems,
   portalProblemSentence,
@@ -198,6 +199,20 @@ export function switchOnConfirm(portal: PortalTarget): string | null {
 
 const WARN = /^(Off the portals|Property Finder refused|Bayut refused|Bayut could not)|, but Bayut refused/;
 
+/** The step the portals need first (7 Dec 2026): a card may be advertised from Listing & ads. */
+export const LISTING_STEP = "S9";
+
+/**
+ * Whether the Portals box offers "Move to Listing & ads" (7 Dec 2026): the card
+ * is not on Listing & ads or Portals + social yet, and the move itself would be
+ * allowed (its permit is in order). Staff could not tell how to get a ready
+ * card there, so its Bayut switch stayed greyed out.
+ */
+export function offersListingMove(unit: BoardUnit, today: string): boolean {
+  if (unit.step === "S9" || unit.step === "S10") return false;
+  return moveProblem(unit, LISTING_STEP, today) === null;
+}
+
 export function PortalsSection({
   unit,
   board,
@@ -205,6 +220,7 @@ export function PortalsSection({
   timezone,
   now,
   onSwitch,
+  onMoveToListing,
 }: {
   unit: BoardUnit;
   board: Board;
@@ -213,6 +229,8 @@ export function PortalsSection({
   /** The board's clock, for Bayut's 24-hour guard. */
   now?: number;
   onSwitch: (portal: PortalTarget, wanted: boolean) => void;
+  /** Moves the card to Listing & ads; no button without it. */
+  onMoveToListing?: () => void;
 }) {
   const problems = readiness(unit, board);
   const bayutNeeds = bayutReadiness(unit, board);
@@ -255,6 +273,11 @@ export function PortalsSection({
       </ul>
       {sentence ? <p className="wf-board-portal-needs">{sentence}</p> : null}
       {bayutSentence ? <p className="wf-board-portal-needs">{bayutSentence}</p> : null}
+      {onMoveToListing && canEdit && !pocket && offersListingMove(unit, board.today) ? (
+        <button type="button" className="kit-pill" onClick={onMoveToListing}>
+          Move to Listing &amp; ads
+        </button>
+      ) : null}
     </section>
   );
 }
