@@ -197,7 +197,15 @@ export async function getContact(
             ) as served_by
        from contacts ct
       where ct.id = $2 and ${contactServedBy("$1")}
-        and ($3::uuid is null or ct.owner_employee_id = $3::uuid)`,
+        -- A staff member opens a person in their book, or one whose chat in this
+        -- business is theirs or shared with them — the Customers tab's rule
+        -- (7 Dec 2026), so everyone that list shows them can be opened.
+        and ($3::uuid is null
+             or ct.owner_employee_id = $3::uuid
+             or exists (select 1 from conversations vc
+                         where vc.contact_id = ct.id
+                           and coalesce(vc.routed_organization_id, vc.organization_id) = $1
+                           and (vc.employee_id = $3::uuid or $3::uuid = any (coalesce(vc.collaborator_ids, '{}')))))`,
     [organizationId, contactId, ownedBy]
   );
   if (!rows[0]) return null;

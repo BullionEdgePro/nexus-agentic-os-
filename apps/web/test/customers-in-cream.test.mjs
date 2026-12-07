@@ -42,9 +42,12 @@ test("the profile slides in, and the admin-only export is untouched", () => {
   assert.match(P, /<SlidePanel/);
   assert.match(P, /<HistoryCards conversations=\{selected\.conversationList\}/);
   assert.match(P, /isOperator \? \(\s*<div className="cu-export">/);
-  // The list is cards with an initials badge.
+  // The profile keeps its initials badge; the list is compact rows since 7 Dec
+  // (the owner: "like professional crm"), drawn by customer-list.tsx.
   assert.match(P, /<Initials name=\{/);
-  assert.match(P, /className="kit-card tone-paper cu-card"/);
+  const L = read("app/deck/customers/customer-list.tsx");
+  assert.match(L, /<ul className="cu-rows">/);
+  assert.doesNotMatch(P, /className="kit-card tone-paper cu-card"/);
   assert.doesNotMatch(P, /<section className="cu-detail">/);
 });
 
@@ -54,7 +57,10 @@ test("found in the browser: the badge holds its size, a nameless customer is not
   const html = render(HistoryCards, { conversations: [{ id: "a", status: "open", lastMessageAt: old, messages: 2 }] });
   assert.match(html, /last message 3d ago/);
   const P = read("app/deck/customers/page.tsx");
-  assert.match(P, /\{contact\.displayName \? \(contact\.waId \? `\+\$\{contact\.waId\}` : "Email"\) : "no name saved"\}/);
+  // A row shows the name, or the number when there is none: never the number twice.
+  const L = read("app/deck/customers/customer-list.tsx");
+  assert.match(L, /\{row\.name \?\? \(row\.waId \? `\+\$\{row\.waId\}` : "Customer"\)\}/);
+  assert.doesNotMatch(P, /"no name saved"/);
   const CSS = read("app/deck/customers/customers.css");
   assert.match(CSS, /\.cu-card-top \.kit-initials \{[^}]*flex: 0 0 auto;/);
   assert.match(CSS, /\.cu-cards \{[^}]*margin: 14px 0 0;/);

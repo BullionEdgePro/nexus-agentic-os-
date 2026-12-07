@@ -269,3 +269,10 @@ test("the list pages and says how many there are", db, async () => {
   const last = await list(null, { limit: 2, offset: before + 2 });
   assert.equal(last.rows.length, 1);
 });
+
+test("a staff member can open a customer they see through a chat, and no one else's", db, async () => {
+  const open = (contact, viewer) => lib.withTenant(ORG, () => lib.getContact(ORG, contact, viewer));
+  assert.notEqual(await open(who.linkLead, RIDA), null, "assigned to Rida, not in her book");
+  assert.equal(await open(who.adLead, RIDA), null);
+  assert.notEqual(await open(who.adLead, null), null);
+});

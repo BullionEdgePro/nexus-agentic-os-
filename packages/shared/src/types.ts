@@ -208,6 +208,37 @@ export interface ConversationSource {
   detail: string | null;
 }
 
+/** What the Customers tab can be narrowed to (7 Dec 2026). */
+export type CustomerFilter = CustomerChip | "all" | "nobodys" | "to_confirm";
+
+/** One row of the Customers tab (packages/db customers.ts). */
+export interface CustomerRow {
+  contactId: string;
+  name: string | null;
+  waId: string | null;
+  /** Their first chat in this business — the one that says where they came from. */
+  conversationId: string;
+  source: ConversationSource;
+  chip: CustomerChip;
+  firstWroteAt: string;
+  unit: { id: string; reference: string } | null;
+  lastMessageAt: string | null;
+  tags: string[];
+  nextFollowUpAt: string | null;
+}
+
+/** A page of the Customers tab, with counts over everything the viewer may see. */
+export interface CustomersPage {
+  rows: CustomerRow[];
+  /** How many match the filter and search, across all pages. */
+  total: number;
+  counts: Record<CustomerChip, number> & { all: number };
+  toConfirm: number;
+  /** Admins only; null for a staff member. */
+  nobodys: number | null;
+}
+
+
 export interface ConversationSummary {
   id: string;
   contactId: string;

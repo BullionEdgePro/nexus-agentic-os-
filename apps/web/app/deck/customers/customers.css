@@ -385,3 +385,105 @@
 
 .deck-root .cu-import-note { margin: 0; font-size: 12.5px; color: var(--slate); }
 .deck-root .cu-import-note.bad, .deck-root .bad { color: var(--crit); }
+
+/* ------------------------------------------------------------
+ * The Customers list (7 Dec 2026): chips for where they came from, one
+ * compact row per customer, a strip for chats waiting to be confirmed.
+ * ------------------------------------------------------------ */
+
+.cu-list { display: grid; gap: 10px; }
+
+.cu-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cu-chip {
+  font-family: var(--sans);
+  font-size: 13px;
+  padding: 5px 11px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  color: var(--slate);
+  cursor: pointer;
+}
+.cu-chip.on { background: var(--signal-soft); border-color: var(--signal); color: var(--ink); font-weight: 600; }
+.cu-chip-n { color: var(--mist); font-variant-numeric: tabular-nums; margin-left: 2px; }
+.cu-chip.on .cu-chip-n { color: var(--signal-text); }
+
+.cu-confirm-strip {
+  justify-self: start;
+  font-family: var(--sans);
+  font-size: 13px;
+  padding: 7px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.cu-refresh { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--crit-soft); color: var(--ink); font-size: 13px; }
+.cu-refresh button,
+.cu-more-line button {
+  border: 0;
+  background: none;
+  color: var(--signal-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.cu-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hairline); }
+.cu-row { border-bottom: 1px solid var(--hairline); }
+.cu-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  background: none;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.cu-row-main:hover { background: var(--marble); }
+.cu-row-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.cu-src {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--pebble);
+  color: var(--slate);
+}
+.cu-src-bayut,
+.cu-src-dubizzle,
+.cu-src-property_finder { background: var(--good-soft); color: var(--ink); }
+.cu-src-ad,
+.cu-src-campaign { background: var(--signal-soft); color: var(--ink); }
+.cu-tag {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-soft);
+}
+.cu-due { font-size: 12px; color: var(--mist); }
+.cu-due.late { color: var(--warn); font-weight: 600; }
+.cu-row-main .cu-when { margin-left: auto; }
+.cu-row-actions { display: flex; gap: 8px; padding: 0 4px 10px; }
+
+.cu-more-line { margin: 0; font-size: 13px; color: var(--mist); }
+
+.cu-came-from { margin: 4px 0 0; font-size: 13px; color: var(--ink); }
+.cu-came-from a { color: var(--signal-text); font-weight: 600; }
+.cu-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+
+.cu-more { margin-top: 14px; border-top: 1px solid var(--hairline); padding-top: 8px; }
+.cu-more > summary { cursor: pointer; font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--slate); }
+
+@media (max-width: 640px) {
+  .cu-row-main .cu-when { margin-left: 0; }
+}

@@ -1,5 +1,5 @@
 import { getPool } from "./client.js";
-import type { ConversationSource, ConversationSourceKind, CustomerChip } from "@nexus/shared";
+import type { ConversationSourceKind, CustomerChip, CustomerFilter, CustomersPage, CustomerRow } from "@nexus/shared";
 import { CHAT_SOURCE_DETAIL, CHAT_SOURCE_KIND, NEEDS_CONFIRMING, chatSourceJoins } from "./chat-source.js";
 
 /**
@@ -25,7 +25,7 @@ import { CHAT_SOURCE_DETAIL, CHAT_SOURCE_KIND, NEEDS_CONFIRMING, chatSourceJoins
  * Every count is over what the viewer may see.
  */
 
-export type CustomerFilter = CustomerChip | "all" | "nobodys" | "to_confirm";
+export type { CustomerFilter };
 
 export const CUSTOMER_FILTERS: CustomerFilter[] = [
   "all",
@@ -40,30 +40,7 @@ export const CUSTOMER_FILTERS: CustomerFilter[] = [
   "to_confirm",
 ];
 
-export interface CustomerRow {
-  contactId: string;
-  name: string | null;
-  waId: string | null;
-  /** Their first chat in this business — the one that says where they came from. */
-  conversationId: string;
-  source: ConversationSource;
-  chip: CustomerChip;
-  firstWroteAt: string;
-  unit: { id: string; reference: string } | null;
-  lastMessageAt: string | null;
-  tags: string[];
-  nextFollowUpAt: string | null;
-}
-
-export interface CustomerList {
-  rows: CustomerRow[];
-  /** How many match the filter and search, across all pages. */
-  total: number;
-  counts: Record<CustomerChip, number> & { all: number };
-  toConfirm: number;
-  /** Admins only; null for a staff member. */
-  nobodys: number | null;
-}
+export type { CustomersPage, CustomerRow };
 
 const PORTAL_OR_PAID = `('bayut', 'dubizzle', 'property_finder', 'ad', 'campaign')`;
 
@@ -179,7 +156,7 @@ const iso = (value: Date | string | null): string | null =>
 export async function listCustomers(
   organizationId: string,
   opts: { viewer: string | null; filter?: CustomerFilter; search?: string; limit?: number; offset?: number }
-): Promise<CustomerList> {
+): Promise<CustomersPage> {
   const filter = opts.filter ?? "all";
   if (!CUSTOMER_FILTERS.includes(filter)) throw new Error(`Unknown filter: ${filter}`);
   const viewer = opts.viewer ?? null;

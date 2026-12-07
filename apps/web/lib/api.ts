@@ -5,6 +5,8 @@ import type {
   BoardUnit,
   BusinessSlug,
   CardMove,
+  CustomerFilter,
+  CustomersPage,
   DeskBoard,
   DeskFile,
   DeskService,
@@ -2194,6 +2196,32 @@ export function getContacts(
 ): Promise<{ contacts: ContactSummary[] }> {
   const q = search ? `?q=${encodeURIComponent(search)}` : "";
   return request(`/api/organizations/${orgSlug}/contacts${q}`);
+}
+
+/**
+ * The Customers tab (7 Dec 2026): real outside customers, by where they came
+ * from, a page at a time, with counts over everything the viewer may see.
+ */
+export function getCustomers(
+  orgSlug: BusinessSlug,
+  options: { filter?: CustomerFilter; search?: string; offset?: number } = {}
+): Promise<CustomersPage> {
+  const params = new URLSearchParams();
+  if (options.filter && options.filter !== "all") params.set("filter", options.filter);
+  if (options.search?.trim()) params.set("q", options.search.trim());
+  if (options.offset) params.set("offset", String(options.offset));
+  // "?" always: an empty query is harmless, and the path stays one literal.
+  return request(`/api/organizations/${orgSlug}/customers?${params.toString()}`);
+}
+
+/** "Customer": a chat on your own number that was waiting is a customer. */
+export function confirmCustomer(orgSlug: BusinessSlug, contactId: string): Promise<{ confirmed: number }> {
+  return request(`/api/organizations/${orgSlug}/customers/${encodeURIComponent(contactId)}/confirm`, { method: "POST" });
+}
+
+/** "Not a customer", from the Customers tab. */
+export function markNotCustomer(orgSlug: BusinessSlug, contactId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${orgSlug}/customers/${encodeURIComponent(contactId)}/not-a-customer`, { method: "POST" });
 }
 
 /**

@@ -1,19 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
-import type { BusinessSlug } from "@nexus/shared";
+import type { CustomerRow } from "@nexus/shared";
 import {
   downloadExport,
   forgetContactMemory,
   getContact,
-  getContacts,
   readableError,
   TruncatedExport,
   type ContactDetail,
   type ContactMemoryView,
-  type ContactSummary,
 } from "@/lib/api";
+import { cameFromLine } from "@/lib/customers";
+import { CustomerList } from "./customer-list";
 import { ImportCustomers } from "./import-customers";
 import { HistoryCards, ago as when } from "./history-cards";
 import { SlidePanel } from "../../kit/slide-panel";
@@ -24,7 +24,6 @@ import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
 import "./customers.css";
-import { PageLoading, LoadFailed } from "@/app/kit/load-states";
 import "../../kit/load-states.css";
 import { PageHead } from "@/app/kit/page-head";
 
@@ -64,38 +63,24 @@ export default function CustomersPage() {
   // are not offered them (24 Oct 2026).
   // Staff open their own business; an admin starts on Zipicka (26 Nov 2026).
   const { business, ready, setBusiness, isOperator } = usePageBusiness("zipicka");
-  const [contacts, setContacts] = useState<ContactSummary[]>([]);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ContactDetail | null>(null);
+  /** The list row it was opened from: where they came from, and the unit. */
+  const [opened, setOpened] = useState<CustomerRow | null>(null);
   const [memory, setMemory] = useState<ContactMemoryView | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  /** Bumped after something that changes the list, so it reloads. */
+  const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   /** Something worth saying that is not a failure. See `download`. */
   const [notice, setNotice] = useState("");
 
-  const load = useCallback(async (slug: BusinessSlug, query: string) => {
-    setLoading(true);
-    setLoadError("");
-    try {
-      const data = await getContacts(slug, query);
-      setContacts(data.contacts);
-    } catch (err) {
-      // Separate from `error`: a failed LOAD must not be reported in the place
-      // an action failure is, and an empty list must never stand in for one.
-      setLoadError(readableError(err, "The customer list could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     if (!ready) return;
     setSelected(null);
+    setOpened(null);
     setMemory(null);
-    void load(business, search);
-  }, [ready, business, search, load]);
+  }, [ready, business]);
 
   /**
    * Download one of the exports.
@@ -118,10 +103,11 @@ export default function CustomersPage() {
     }
   }
 
-  async function open(contact: ContactSummary) {
+  async function open(row: CustomerRow) {
     setError("");
     try {
-      const data = await getContact(business, contact.id);
+      const data = await getContact(business, row.contactId);
+      setOpened(row);
       setSelected(data.contact);
       setMemory(data.memory);
     } catch (err) {
@@ -145,7 +131,7 @@ export default function CustomersPage() {
       await forgetContactMemory(business, contact.id);
       setMemory(null);
       setSelected({ ...contact, remembered: false });
-      await load(business, search);
+      setReloadKey((n) => n + 1);
     } catch (err) {
       setError(readableError(err, "That could not be erased."));
     } finally {
@@ -162,8 +148,9 @@ export default function CustomersPage() {
           title="Customers"
           about={
             <>
-              Everyone this business has spoken to on WhatsApp, most recent first — with what was
-              asked, what the scorer made of it, and what this platform has remembered about them.
+              The people who wrote to this business from outside — Bayut, dubizzle, Property Finder,
+              Meta ads, campaigns, staff links or directly — newest first. Imported lists, colleagues and
+              people marked "not a customer" are left out until they write.
             </>
           }
         />
@@ -201,7 +188,7 @@ export default function CustomersPage() {
           <ImportCustomers
             business={business}
             businessName={TENANTS.find((t) => t.slug === business)?.name ?? business}
-            onImported={() => void load(business, "")}
+            onImported={() => setReloadKey((n) => n + 1)}
           />
         ) : null}
 
@@ -228,56 +215,15 @@ export default function CustomersPage() {
         {notice ? <p className="cu-notice">{notice}</p> : null}
         {error ? <p className="cu-err">{error}</p> : null}
 
-        {loadError ? (
-          // Where the list would be, never above an empty one: an empty list
-          // under a failed fetch reads as "no customers", which is the sentence
-          // this deck exists not to say by accident.
-          <LoadFailed reason={loadError} onRetry={() => void load(business, search)} />
-        ) : loading ? (
-          <PageLoading />
-        ) : contacts.length === 0 ? (
-          <p className="cu-note">
-            {search
-              ? "Nobody matches that."
-              : "Nobody has messaged this business yet. Once somebody does, they appear here."}
-          </p>
-        ) : (
-          <ul className="kit-cards cu-cards">
-            {contacts.map((contact) => (
-              <li key={contact.id}>
-                <button type="button" className="kit-card tone-paper cu-card" onClick={() => void open(contact)}>
-                  <span className="cu-card-top">
-                    <Initials name={contact.displayName} />
-                    <span className="kit-card-title" dir="auto">
-                      {contact.displayName ?? (contact.waId ? `+${contact.waId}` : "Customer")}
-                    </span>
-                  </span>
-                  {/* The number is the title when there is no name; not twice. */}
-                  <span className="kit-card-sub">{contact.displayName ? (contact.waId ? `+${contact.waId}` : "Email") : "no name saved"}</span>
-                  <span className="cu-meta">
-                    {contact.leadPriority ? (
-                      <span className={`cu-pri ${contact.leadPriority}`}>
-                        {contact.leadScore} · {contact.leadPriority}
-                      </span>
-                    ) : (
-                      <span className="cu-pri none">not scored</span>
-                    )}
-                    <span>
-                      {contact.conversations}{" "}
-                      {contact.conversations === 1 ? "conversation" : "conversations"}
-                    </span>
-                    {/* Said on the list, not only in the detail. Whether this
-                        platform holds something about a person is the fact
-                        somebody scanning for a "forget me" request needs. */}
-                    {contact.remembered ? <span className="cu-rem">remembered</span> : null}
-                    {contact.optedOut ? <span className="cu-out">opted out</span> : null}
-                    <span className="cu-when">{when(contact.lastMessageAt)}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        {ready ? (
+          <CustomerList
+            business={business}
+            isOperator={isOperator}
+            search={search}
+            reloadKey={reloadKey}
+            onOpen={(row) => void open(row)}
+          />
+        ) : null}
 
         {selected ? (
           <SlidePanel
@@ -300,6 +246,26 @@ export default function CustomersPage() {
               {selected.openFollowUps > 0 ? <> · {selected.openFollowUps} open follow-ups</> : null}
               {selected.bookings > 0 ? <> · {selected.bookings} appointments</> : null}
             </p>
+            {opened && opened.contactId === selected.id ? (
+              <p className="cu-came-from">
+                {cameFromLine(opened.source, opened.unit?.reference ?? null, opened.firstWroteAt)}
+                {opened.unit ? (
+                  <>
+                    {" · "}
+                    <a href={`/deck/workflow?card=${encodeURIComponent(opened.unit.id)}`}>Open the unit</a>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+            {opened && opened.contactId === selected.id && opened.tags.length > 0 ? (
+              <p className="cu-tags">
+                {opened.tags.map((tag) => (
+                  <span key={tag} className="cu-tag">
+                    {tag}
+                  </span>
+                ))}
+              </p>
+            ) : null}
             {latest ? (
               <div className="kit-actions">
                 <a className="kit-btn" href={`/inbox?conversation=${encodeURIComponent(latest)}`}>
@@ -313,6 +279,14 @@ export default function CustomersPage() {
             {error ? <p className="cu-err">{error}</p> : null}
             {notice ? <p className="cu-notice">{notice}</p> : null}
 
+            <h3 className="cu-h3">Conversations</h3>
+            <HistoryCards conversations={selected.conversationList} />
+
+            {/* Admin-only, folded (7 Dec 2026): staff need the person, their chats
+                and where they came from; scores and memory are the admin's. */}
+            {isOperator ? (
+              <details className="cu-more">
+                <summary>More</summary>
             <h3 className="cu-h3">What this platform remembers</h3>
             {memory ? (
               <div className="cu-mem">
@@ -362,9 +336,6 @@ export default function CustomersPage() {
               </p>
             )}
 
-            <h3 className="cu-h3">Conversations</h3>
-            <HistoryCards conversations={selected.conversationList} />
-
             <h3 className="cu-h3">How they have been scored</h3>
             {selected.leadHistory.length === 0 ? (
               <p className="cu-note">Never scored.</p>
@@ -381,6 +352,8 @@ export default function CustomersPage() {
                 ))}
               </ul>
             )}
+              </details>
+            ) : null}
           </SlidePanel>
         ) : null}
       </div>
