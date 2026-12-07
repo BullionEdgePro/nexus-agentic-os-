@@ -48,6 +48,19 @@ import {
   seesUnit,
   bayutImportSummary,
   setBayutImport,
+  addClient,
+  addFormContext,
+  addUnitFromForm,
+  assignContactOwnerIfUnowned,
+  cleanTags,
+  contactByWaId,
+  ensureContactForServingBusiness,
+  findOwners,
+  listClients,
+  listUnitNow,
+  ownerInBook,
+  setPersonTags,
+  unitListingMissing,
 } from "@nexus/db";
 import {
   AMENITIES,
@@ -61,6 +74,7 @@ import {
   whatsappLink,
   workflowFor,
   xmlSafe,
+  ownerWaId,
   type PortalTarget,
 } from "@nexus/shared";
 import { bayutClient, type BayutAnswer } from "../lib/bayut.js";
@@ -994,4 +1008,148 @@ workflowBoardRoute.get("/:slug/workflow-board/bayut/locations", async (c) => {
     .map((l) => ({ id: l.id, name: l.breadcrumb.join(" › ").slice(0, 300) }));
   await keepForBayut(key, found, BAYUT_LOCATIONS_FOR_S);
   return c.json(found);
+});
+
+// ---------------------------------------------------------------------------
+// SFS staff CRM piece 3 (7 Dec 2026): add a unit in two steps, list it on
+// Save, the Clients tab and tags on a person.
+// Spec: docs/superpowers/specs/2026-12-07-sfs-staff-crm-design.md §3
+// ---------------------------------------------------------------------------
+
+const ownerText = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+/** Step 1's search: my clients by name or number, and an exact number anywhere in the business. */
+workflowBoardRoute.get("/:slug/workflow-board/owners", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const q = (c.req.query("q") ?? "").slice(0, 80);
+  const digits = q.replace(/\D/g, "");
+  const exact = digits.length >= 9 ? ownerWaId(q) : null;
+  return c.json({ owners: await findOwners(organization.id, viewerOf(scopeOf(c)), q, exact) });
+});
+
+/** What the form needs beside its own fields to say what is still missing (the agent: me, or an admin's pick). */
+workflowBoardRoute.get("/:slug/workflow-board/add-context", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const scope = scopeOf(c);
+  const agent = scope.role === "operator" ? (c.req.query("agent") || null) : (scope.employeeId ?? null);
+  if (agent && !/^[0-9a-f-]{36}$/i.test(agent)) return c.json({ error: "Invalid agent." }, 400);
+  return c.json({ today: todayIn(organization.timezone), ...(await addFormContext(organization.id, agent)) });
+});
+
+type OwnerAnswer = { contactId: string; note: string | null } | { error: string; status: 400 | 404 };
+
+/**
+ * The owner from step 1: a client of mine by id, or a name and mobile. A number
+ * the business already has is linked, never made twice ("Already an SFS client —
+ * linked"); a new one goes into my book. No message is sent to the owner.
+ */
+async function resolveOwner(organizationId: string, businessName: string, actor: Actor, viewer: Viewer, raw: unknown): Promise<OwnerAnswer> {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  if (typeof o.contactId === "string") {
+    return (await ownerInBook(organizationId, viewer, o.contactId))
+      ? { contactId: o.contactId, note: null }
+      : { error: "Owner not found", status: 404 };
+  }
+  const name = ownerText(o.name, 120);
+  if (!name) return { error: "Give the owner's name.", status: 400 };
+  const waId = typeof o.phone === "string" ? ownerWaId(o.phone) : null;
+  if (!waId) return { error: "Give the owner's mobile, e.g. 050 123 4567.", status: 400 };
+  const employeeId = "employeeId" in actor ? actor.employeeId : null;
+  const existing = await contactByWaId(organizationId, waId);
+  if (existing) {
+    if (employeeId && existing.ownerEmployeeId === null) await assignContactOwnerIfUnowned(existing.contactId, employeeId);
+    const elsewhere = existing.ownerEmployeeId !== null && existing.ownerEmployeeId !== employeeId;
+    return { contactId: existing.contactId, note: elsewhere ? `Already a ${businessName} client — linked.` : null };
+  }
+  if (employeeId) {
+    const added = await addClient({
+      organizationId,
+      employeeId,
+      waId,
+      displayName: name,
+      note: ownerText(o.notes, 1000),
+      email: ownerText(o.email, 200),
+    });
+    if (added.ok) return { contactId: added.client.id, note: null };
+    const again = await contactByWaId(organizationId, waId);
+    if (again) return { contactId: again.contactId, note: null };
+    return { error: "That owner could not be saved. Try again.", status: 400 };
+  }
+  const ensured = await ensureContactForServingBusiness({ servingOrganizationId: organizationId, waId, displayName: name });
+  return { contactId: ensured.contactId, note: null };
+}
+
+/** Save from the add form: owner and unit together, once per sitting; the unit starts as a draft on Classify unit. */
+workflowBoardRoute.post("/:slug/workflow-board/add-unit", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const raw = await body(c);
+  const addKey = typeof raw.addKey === "string" && /^[\w-]{8,100}$/.test(raw.addKey) ? raw.addKey : null;
+  if (!addKey) return c.json({ error: "addKey is required." }, 400);
+  const unitRaw = raw.unit && typeof raw.unit === "object" && !Array.isArray(raw.unit) ? (raw.unit as Record<string, unknown>) : {};
+  const parsed = parseUnitFields(unitRaw);
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const location = parseBayutLocation(unitRaw);
+  if ("error" in location) return c.json({ error: location.error }, 400);
+  const purpose: "rent" | "sale" | null | undefined =
+    unitRaw.purpose === "rent" || unitRaw.purpose === "sale" ? unitRaw.purpose : unitRaw.purpose == null ? null : undefined;
+  if (purpose === undefined) return c.json({ error: "purpose must be rent or sale." }, 400);
+  const owner = await resolveOwner(w.organization.id, w.organization.name, w.actor, w.viewer, raw.owner);
+  if ("error" in owner) return c.json({ error: owner.error }, owner.status);
+  const { ownerContactId: _ignored, ...fields } = parsed.fields;
+  const input = { ...fields, ...location, reference: fields.reference ?? "", ownerContactId: owner.contactId, purpose, addKey };
+  let result;
+  try {
+    result = await addUnitFromForm(w.organization.id, w.actor, w.viewer, input);
+  } catch (err) {
+    // Two taps at once: the second insert meets the first one's key; answer the first unit.
+    if ((err as { code?: string }).code !== "23505") throw err;
+    result = await addUnitFromForm(w.organization.id, w.actor, w.viewer, input);
+  }
+  if ("refused" in result) return c.json({ error: result.refused }, 422);
+  const missing = await unitListingMissing(w.organization.id, w.viewer, result.unit.id, todayIn(w.organization.timezone));
+  return c.json({ unit: result.unit, repeated: result.repeated, ownerNote: owner.note, missing: missing ?? [] }, result.repeated ? 200 : 201);
+});
+
+/** What a saved draft still needs before Bayut. */
+workflowBoardRoute.get("/:slug/workflow-board/units/:id/listing-check", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const missing = await unitListingMissing(organization.id, viewerOf(scopeOf(c)), c.req.param("id"), todayIn(organization.timezone));
+  return missing === null ? c.json({ error: "Card not found" }, 404) : c.json({ missing });
+});
+
+/** "List on Bayut": straight to Listing & ads with Bayut switched on, or nothing moves and the reason comes back. */
+workflowBoardRoute.post("/:slug/workflow-board/units/:id/list", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const org = w.organization;
+  const unitId = c.req.param("id");
+  const today = todayIn(org.timezone);
+  const result = await listUnitNow(org.id, w.actor, w.viewer, unitId, today, (id) =>
+    setUnitPortal(org.id, id, "bayut", true, w.actor, w.viewer, today)
+  );
+  return followOnPortals(answerCard(c, result), org.id, unitId);
+});
+
+/** The Clients tab: people who own a unit. */
+workflowBoardRoute.get("/:slug/workflow-board/clients", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  c.header("cache-control", "no-store");
+  return c.json({ clients: await listClients(organization.id, viewerOf(scopeOf(c))) });
+});
+
+/** A person's tags in this business (they live on the person's chats). */
+workflowBoardRoute.put("/:slug/workflow-board/people/:id/tags", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const tags = cleanTags((await body(c)).tags);
+  if (!tags) return c.json({ error: "tags must be a list of at most 15 words or short phrases." }, 400);
+  const result = await setPersonTags(w.organization.id, w.viewer, c.req.param("id"), tags);
+  if (result === null) return c.json({ error: "Customer not found" }, 404);
+  if (result === "no-chat") return c.json({ error: "This person has no chat with the business yet, so there is nowhere to keep tags." }, 409);
+  return c.json({ tags: result });
 });

@@ -638,6 +638,108 @@ export async function createUnit(
   });
 }
 
+/** What the two-step add form saves (SFS staff CRM piece 3, 7 Dec 2026). The owner was resolved by the caller. */
+export type AddUnitInput = UnitFields & {
+  reference: string;
+  ownerContactId: string;
+  purpose: Purpose | null;
+  bayutLocationId?: number | null;
+  bayutLocationName?: string | null;
+  /** One per sitting of the form (migration 118): a repeat answers the unit already made. */
+  addKey: string;
+};
+
+/**
+ * The add form's Save: one unit on S5 (Classify unit) with its owner, rent or
+ * sale and its Bayut location, made once per sitting. Staff are always the
+ * agent of what they add; an admin may name another. The owner is NOT checked
+ * against the book here: the caller found them by exact phone or made them.
+ * Spec: docs/superpowers/specs/2026-12-07-sfs-staff-crm-design.md §3a–3c
+ */
+export async function addUnitFromForm(
+  organizationId: string,
+  actor: Actor,
+  viewer: Viewer,
+  input: AddUnitInput
+): Promise<{ unit: BoardUnit; repeated: boolean } | Refused> {
+  return withTenant(organizationId, async () => {
+    const db = getPool();
+    const had = await db.query<{ id: string }>(`select id from property_units where organization_id = $1 and add_key = $2`, [
+      organizationId,
+      input.addKey,
+    ]);
+    if (had.rows[0]) {
+      const unit = await readUnit(organizationId, viewer, had.rows[0].id);
+      if (unit) return { unit: strip(unit), repeated: true };
+      return { refused: "That unit was already added by someone else." };
+    }
+    if (!input.reference?.trim()) return { refused: "A unit needs a reference." };
+    const { addKey, purpose, bayutLocationId, bayutLocationName, ...fields } = input;
+    const [employeeId, adminId] = actorIds(actor);
+    const agent = viewer.seesAll && fields.agentEmployeeId !== undefined ? fields.agentEmployeeId : employeeId;
+    if (agent && !(await isStaff(organizationId, agent))) return { refused: NOT_STAFF };
+    const { sql, args } = setClause({ ...fields, agentEmployeeId: agent }, UNIT_COLUMNS, 8);
+    const columns = sql.map((s) => s.split(" = ")[0]);
+    const { rows } = await db.query<{ id: string }>(
+      `insert into property_units (organization_id, step, created_by_employee_id, created_by_admin_id,
+                                   purpose, bayut_location_id, bayut_location_name, add_key${columns.map((c) => `, ${c}`).join("")})
+       values ($1, 'S5', $2, $3, $4, $5, $6, $7${columns.map((_, i) => `, $${8 + i}`).join("")}) returning id`,
+      [organizationId, employeeId, adminId, purpose, bayutLocationId ?? null, bayutLocationName ?? null, addKey, ...args]
+    );
+    await logMove(organizationId, actor, { unitId: rows[0].id }, "created", null, "S5");
+    return { unit: strip((await readUnit(organizationId, viewer, rows[0].id))!), repeated: false };
+  });
+}
+
+/** Thrown inside the transaction so the move to Listing & ads is undone when Bayut's switch is refused. */
+class NotListed extends Error {
+  constructor(readonly answer: Refused | "closed" | null) {
+    super("not listed");
+  }
+}
+
+/**
+ * "Save and list on Bayut" / "List on Bayut" from the add form: the card goes
+ * straight to S9 Listing & ads (the board's rules allow it once rent or sale and
+ * the permit are set) and Bayut is switched on, in one transaction — refused,
+ * nothing moves. The send itself is queued by the route, as for every switch.
+ */
+export async function listUnitNow(
+  organizationId: string,
+  actor: Actor,
+  viewer: Viewer,
+  id: string,
+  today: string,
+  switchOn: (unitId: string) => Promise<BoardUnit | Refused | "closed" | null>
+): Promise<BoardUnit | Refused | "closed" | null> {
+  try {
+    return await withTenant(organizationId, async () => {
+      const current = await readUnit(organizationId, viewer, id, true);
+      if (!current) return null;
+      if (current.closed) return "closed";
+      if (current.step !== "S9" && current.step !== "S10") {
+        if (current.purpose === null) return { refused: "Choose rent or sale first." };
+        const problem = moveProblem(current, "S9", today);
+        if (problem) return { refused: problem };
+        const [employeeId, adminId] = actorIds(actor);
+        await getPool().query(
+          `update property_units
+              set step = 'S9', in_step_since = now(), updated_at = now(), updated_by_employee_id = $3, updated_by_admin_id = $4
+            where organization_id = $1 and id = $2 and closed_at is null`,
+          [organizationId, id, employeeId, adminId]
+        );
+        await logMove(organizationId, actor, { unitId: id }, "moved", current.step, "S9");
+      }
+      const answer = await switchOn(id);
+      if (answer === null || answer === "closed" || "refused" in answer) throw new NotListed(answer);
+      return answer;
+    });
+  } catch (err) {
+    if (err instanceof NotListed) return err.answer;
+    throw err;
+  }
+}
+
 /** Saves the fields given (the Bayut location among them); the step and the purpose change only by moving. */
 export async function updateUnit(
   organizationId: string,
