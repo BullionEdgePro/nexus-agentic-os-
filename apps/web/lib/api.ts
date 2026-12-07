@@ -1,4 +1,5 @@
 import type {
+  AttentionList,
   AuditDays,
   Board,
   BoardDeal,
@@ -2212,6 +2213,12 @@ export function getCustomers(
   if (options.offset) params.set("offset", String(options.offset));
   // "?" always: an empty query is harmless, and the path stays one literal.
   return request(`/api/organizations/${orgSlug}/customers?${params.toString()}`);
+}
+
+/** Needs attention for staff (piece 2): the signed-in staff member's own list. */
+export function getAttention(orgSlug: BusinessSlug): Promise<AttentionList> {
+  // "?" ends the path, as getCustomers does, so the route audit reads one literal.
+  return request(`/api/organizations/${orgSlug}/attention?`);
 }
 
 /** "Customer": a chat on your own number that was waiting is a customer. */

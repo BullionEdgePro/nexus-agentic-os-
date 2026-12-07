@@ -1,0 +1,90 @@
+import type { AttentionItem } from "@nexus/shared";
+
+/**
+ * NEEDS ATTENTION FOR STAFF (7 Dec 2026, piece 2): the button and the line on
+ * each item of a staff member's own list.
+ *
+ * Clocks and dates are Dubai's, where SFS works, whatever the browser's clock
+ * says. "Late" is red on the page: a day or more waiting, an overdue
+ * follow-up, a refusal, a permit that has ended.
+ */
+
+const LATE_AFTER_HOURS = 24;
+
+const CLOCK = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Asia/Dubai",
+});
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Dubai" });
+const DUBAI_DATE = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZone: "Asia/Dubai",
+});
+
+export function attentionAction(item: AttentionItem): { label: string; href: string } {
+  const chat = (id: string | null) => `/inbox?conversation=${encodeURIComponent(id ?? "")}`;
+  switch (item.kind) {
+    case "new_customer":
+    case "waiting":
+      return { label: "Reply", href: chat(item.conversationId) };
+    case "follow_up":
+      return { label: "Open follow-up", href: "/deck/tasks" };
+    case "viewing":
+      return { label: "Open booking", href: "/deck/bookings" };
+    case "unit":
+      return { label: "Open unit", href: `/deck/workflow?card=${encodeURIComponent(item.id)}` };
+    case "tagged":
+      return item.isClient
+        ? { label: "Open chat", href: chat(item.conversationId) }
+        : { label: "Open person", href: `/deck/customers?contact=${encodeURIComponent(item.id)}` };
+  }
+}
+
+/** Under an hour in minutes, under a day in hours, else whole days. */
+function duration(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/** Whole Dubai calendar days from `now` to `at` (0 today, 1 tomorrow). */
+function dubaiDaysAhead(at: Date, now: Date): number {
+  const day = (d: Date) => Date.parse(`${DUBAI_DATE.format(d)}T00:00:00Z`);
+  return Math.round((day(at) - day(now)) / 86_400_000);
+}
+
+export function attentionLine(item: AttentionItem, now: Date = new Date()): { text: string; late: boolean } {
+  const at = new Date(item.at);
+  const ago = now.getTime() - at.getTime();
+  const lateByWait = ago >= LATE_AFTER_HOURS * 3_600_000;
+
+  switch (item.kind) {
+    case "new_customer":
+      return { text: `New customer · waiting ${duration(ago)}`, late: lateByWait };
+    case "waiting":
+      return { text: `Waiting on you · ${duration(ago)}`, late: lateByWait };
+    case "follow_up":
+      return ago > 0
+        ? { text: `Follow-up overdue ${duration(ago)}`, late: true }
+        : { text: `Follow-up due ${CLOCK.format(at)}`, late: false };
+    case "viewing": {
+      const ahead = dubaiDaysAhead(at, now);
+      const when = ahead <= 0 ? "today" : ahead === 1 ? "tomorrow" : DAY.format(at);
+      return { text: `Viewing ${when} ${CLOCK.format(at)}`, late: false };
+    }
+    case "unit":
+      if (item.problem === "permit") {
+        const ended = dubaiDaysAhead(at, now) < 0;
+        return { text: `Permit ${ended ? "ended" : "ends"} ${DAY.format(at)}`, late: ended };
+      }
+      return { text: `Bayut refused it: ${item.reason?.trim() || "no reason given"}`, late: true };
+    case "tagged":
+      return { text: `Tagged ${item.reason ?? ""}`.trim(), late: false };
+  }
+}
