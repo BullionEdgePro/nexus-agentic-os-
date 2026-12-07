@@ -26,6 +26,8 @@ const NEW_FOR_DAYS = 14;
 const WAITING_HOURS = 2;
 /** A permit this close to its end (or past it) is the agent's to renew. */
 const PERMIT_WARN_DAYS = 14;
+/** The tags that put a person on the list (§3d), in the order they are named. */
+const TAGS_THAT_NEED_YOU = ["Urgent", "To do"];
 const LIMIT = 200;
 
 const iso = (value: Date | string): string => (value instanceof Date ? value : new Date(value)).toISOString();
@@ -36,28 +38,45 @@ const PERSON_LABEL = (ct: string) =>
 
 const PEOPLE_PARAMS = (organizationId: string, viewer: string) => [organizationId, viewer, null, null, null];
 
+/**
+ * The viewer's customers in this business (piece 1's rule) and where each came
+ * from, read ONCE and passed to the chat queries as an id list. Joined inside
+ * those queries instead, the planner guessed a dozen people where there were
+ * 1,700 and compared every customer with every chat (2.2 million comparisons,
+ * 1.2 s over 2,600 people, measured 7 Dec).
+ */
+async function viewerCustomers(organizationId: string, viewer: string): Promise<Map<string, CustomerChip>> {
+  const { rows } = await getPool().query<{ contact_id: string; chip: CustomerChip }>(
+    `${VIEWER_PEOPLE_SQL}
+     select contact_id, chip from scoped where is_customer`,
+    PEOPLE_PARAMS(organizationId, viewer)
+  );
+  return new Map(rows.map((row) => [row.contact_id, row.chip]));
+}
+
 /** 1–2. Their customers' chats that no person has answered yet, or where the customer wrote last. */
-async function chatsWaiting(organizationId: string, viewer: string): Promise<AttentionItem[]> {
+async function chatsWaiting(
+  organizationId: string,
+  viewer: string,
+  customers: Map<string, CustomerChip>
+): Promise<AttentionItem[]> {
+  if (customers.size === 0) return [];
   const { rows } = await getPool().query<{
     conversation_id: string;
+    contact_id: string;
     name: string;
-    chip: CustomerChip;
     first_inbound_at: Date;
     is_new: boolean;
     last_at: Date;
   }>(
-    `${VIEWER_PEOPLE_SQL},
-     theirs as (
-       select c.id as conversation_id, ${PERSON_LABEL("ct")} as name, s.chip, c.first_inbound_at,
+    `with theirs as (
+       select c.id as conversation_id, c.contact_id, ${PERSON_LABEL("ct")} as name, c.first_inbound_at,
               (c.first_inbound_at > now() - make_interval(days => ${NEW_FOR_DAYS})
                and not exists (select 1 from messages m
                                 where m.conversation_id = c.id and m.sender_type = 'human_agent')) as is_new,
               last.sender_type as last_sender, last.created_at as last_at
-         from scoped s
-         join contacts ct on ct.id = s.contact_id
-         join conversations c
-           on c.contact_id = s.contact_id
-          and coalesce(c.routed_organization_id, c.organization_id) = $1
+         from conversations c
+         join contacts ct on ct.id = c.contact_id
          join lateral (
            select m.sender_type, m.created_at
              from messages m
@@ -67,7 +86,8 @@ async function chatsWaiting(organizationId: string, viewer: string): Promise<Att
             order by m.created_at desc, case when m.direction = 'outbound' then 0 else 1 end
             limit 1
          ) last on true
-        where s.is_customer
+        where coalesce(c.routed_organization_id, c.organization_id) = $1
+          and c.contact_id = any ($3::uuid[])
           and c.first_inbound_at is not null
           and c.status in ('open', 'pending')
           and ${NOT_SNOOZED_SQL}
@@ -76,20 +96,20 @@ async function chatsWaiting(organizationId: string, viewer: string): Promise<Att
           -- Theirs: assigned to them, shared with them, or nobody's chat of a person in their book.
           and (c.employee_id = $2::uuid
                or $2::uuid = any (coalesce(c.collaborator_ids, '{}'))
-               or (c.employee_id is null and s.owner_employee_id = $2::uuid))
+               or (c.employee_id is null and ct.owner_employee_id = $2::uuid))
      )
-     select conversation_id, name, chip, first_inbound_at, is_new, last_at
+     select conversation_id, contact_id, name, first_inbound_at, is_new, last_at
        from theirs
       where is_new
          or (last_sender = 'contact' and last_at < now() - make_interval(hours => ${WAITING_HOURS}))`,
-    PEOPLE_PARAMS(organizationId, viewer)
+    [organizationId, viewer, [...customers.keys()]]
   );
   return rows.map((row) => ({
     kind: row.is_new ? "new_customer" : "waiting",
     id: row.conversation_id,
     conversationId: row.conversation_id,
     name: row.name,
-    chip: row.chip,
+    chip: customers.get(row.contact_id) ?? null,
     problem: null,
     reason: null,
     at: iso(row.is_new ? row.first_inbound_at : row.last_at),
@@ -211,85 +231,72 @@ async function unitProblems(organizationId: string, viewer: string): Promise<Att
  * business (tags live on conversations, §3d), until the tag is removed. A client
  * is an owner of a unit they are the agent on, or an owner in their book.
  */
-async function taggedPeople(organizationId: string, viewer: string): Promise<AttentionItem[]> {
-  // Most days nobody in the business carries either tag: skip the people query then.
-  const { rows: any } = await getPool().query<{ tagged: boolean }>(
-    `select exists (
-       select 1 from conversations c, unnest(c.tags) as t(name)
-        where coalesce(c.routed_organization_id, c.organization_id) = $1
-          and lower(btrim(t.name)) in ('urgent', 'to do')) as tagged`,
-    [organizationId]
+async function taggedPeople(
+  organizationId: string,
+  viewer: string,
+  customers: Map<string, CustomerChip>
+): Promise<AttentionItem[]> {
+  const { rows: owners } = await getPool().query<{ contact_id: string }>(
+    `select distinct u.owner_contact_id as contact_id
+       from property_units u
+       join contacts oc on oc.id = u.owner_contact_id
+      where u.organization_id = $1
+        and (u.agent_employee_id = $2 or oc.owner_employee_id = $2)`,
+    [organizationId, viewer]
   );
-  if (!any[0]?.tagged) return [];
+  const clients = new Set(owners.map((row) => row.contact_id).filter((id) => !customers.has(id)));
+  const people = [...customers.keys(), ...clients];
+  if (people.length === 0) return [];
+
   const { rows } = await getPool().query<{
+    conversation_id: string;
     contact_id: string;
     name: string;
-    chip: CustomerChip | null;
-    is_client: boolean;
-    conversation_id: string;
-    matched: string[];
+    tags: string[];
     last_at: Date;
   }>(
-    `${VIEWER_PEOPLE_SQL},
-     clients as (
-       select distinct u.owner_contact_id as contact_id
-         from property_units u
-         join contacts oc on oc.id = u.owner_contact_id
-        where u.organization_id = $1
-          and (u.agent_employee_id = $2::uuid or oc.owner_employee_id = $2::uuid)
-     ),
-     mine as (
-       select s.contact_id, s.chip, false as is_client from scoped s where s.is_customer
-       union all
-       select cl.contact_id, null, true
-         from clients cl
-        where not exists (select 1 from scoped s where s.contact_id = cl.contact_id and s.is_customer)
-     )
-     select m.contact_id, ${PERSON_LABEL("ct")} as name, m.chip, m.is_client,
-            latest.id as conversation_id, latest.last_at,
-            array(select wanted.tag
-                    from unnest(array['Urgent', 'To do']) with ordinality as wanted(tag, place)
-                   where exists (select 1
-                                   from conversations c, unnest(coalesce(c.tags, '{}')) as t(name)
-                                  where c.contact_id = m.contact_id
-                                    and coalesce(c.routed_organization_id, c.organization_id) = $1
-                                    and lower(btrim(t.name)) = lower(wanted.tag))
-                   order by wanted.place) as matched
-       from mine m
-       join contacts ct on ct.id = m.contact_id
-       join lateral (
-         select c.id, coalesce((select max(ms.created_at) from messages ms where ms.conversation_id = c.id), c.opened_at) as last_at
-           from conversations c
-          where c.contact_id = m.contact_id
-            and coalesce(c.routed_organization_id, c.organization_id) = $1
-            and exists (select 1 from unnest(coalesce(c.tags, '{}')) as t(name)
-                         where lower(btrim(t.name)) in ('urgent', 'to do'))
-          order by 2 desc
-          limit 1
-       ) latest on true`,
-    PEOPLE_PARAMS(organizationId, viewer)
+    `select c.id as conversation_id, c.contact_id, ${PERSON_LABEL("ct")} as name, c.tags,
+            coalesce((select max(ms.created_at) from messages ms where ms.conversation_id = c.id), c.opened_at) as last_at
+       from conversations c
+       join contacts ct on ct.id = c.contact_id
+      where coalesce(c.routed_organization_id, c.organization_id) = $1
+        and c.contact_id = any ($2::uuid[])
+        and exists (select 1 from unnest(coalesce(c.tags, '{}')) as t(name)
+                     where lower(btrim(t.name)) in ('urgent', 'to do'))`,
+    [organizationId, people]
   );
-  return rows.map((row) => ({
+
+  // One item per person: the tags across their chats here, the latest tagged chat to open.
+  const byPerson = new Map<string, { latest: (typeof rows)[number]; tags: Set<string> }>();
+  for (const row of rows) {
+    const seen = byPerson.get(row.contact_id);
+    const tags = seen?.tags ?? new Set<string>();
+    for (const name of row.tags) tags.add(name.trim().toLowerCase());
+    const latest = !seen || row.last_at > seen.latest.last_at ? row : seen.latest;
+    byPerson.set(row.contact_id, { latest, tags });
+  }
+  return [...byPerson.entries()].map(([contactId, { latest, tags }]) => ({
     kind: "tagged",
-    id: row.contact_id,
-    conversationId: row.conversation_id,
-    name: row.name,
-    chip: row.chip,
+    id: contactId,
+    conversationId: latest.conversation_id,
+    name: latest.name,
+    chip: customers.get(contactId) ?? null,
     problem: null,
-    reason: row.matched.join(" · "),
-    at: iso(row.last_at),
-    isClient: row.is_client,
+    reason: TAGS_THAT_NEED_YOU.filter((tag) => tags.has(tag.toLowerCase())).join(" · "),
+    at: iso(latest.last_at),
+    isClient: clients.has(contactId),
   }));
 }
 
 export async function listAttention(organizationId: string, viewer: string): Promise<AttentionList> {
   // One connection under the tenant: the groups run one after another.
+  const customers = await viewerCustomers(organizationId, viewer);
   const all: AttentionItem[] = [
-    ...(await chatsWaiting(organizationId, viewer)),
+    ...(await chatsWaiting(organizationId, viewer, customers)),
     ...(await followUpsDue(organizationId, viewer)),
     ...(await viewingsSoon(organizationId, viewer)),
     ...(await unitProblems(organizationId, viewer)),
-    ...(await taggedPeople(organizationId, viewer)),
+    ...(await taggedPeople(organizationId, viewer, customers)),
   ];
   all.sort(
     (a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
