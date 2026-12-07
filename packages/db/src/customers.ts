@@ -200,7 +200,7 @@ export async function listCustomers(
                                                     where w.contact_id = s.contact_id
                                                       and coalesce(w.routed_organization_id, w.organization_id) = $1))) as next_follow_up_at
            from scoped s
-           left join property_units u on u.id = s.origin_unit_id
+           left join property_units u on u.id = s.origin_unit_id and u.organization_id = $1
           where ${empty ? "false" : filterSql(effective)}
           order by s.last_message_at desc nulls last, s.contact_id
           limit ${limit} offset ${offset}
@@ -275,6 +275,28 @@ export async function customerVisibleTo(organizationId: string, contactId: strin
     [organizationId, contactId, viewer]
   );
   return rows.length > 0;
+}
+
+/**
+ * A chat brought in by a staff member's history import that a person was
+ * already answering counts as confirmed — the backfill's rule for every chat
+ * that existed before 117, so reconnecting a line never empties anyone's
+ * Customers list (review, 7 Dec 2026). Returns whether it was confirmed now.
+ */
+export async function confirmIfAnswered(conversationId: string): Promise<boolean> {
+  const { rowCount } = await getPool().query(
+    `update conversations c
+        set confirmed_customer_at = now()
+      where c.id = $1
+        and c.confirmed_customer_at is null
+        and c.first_inbound_at is not null
+        and exists (select 1 from messages m
+                     where m.conversation_id = c.id
+                       and m.direction = 'outbound'
+                       and m.sender_type = 'human_agent')`,
+    [conversationId]
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /**

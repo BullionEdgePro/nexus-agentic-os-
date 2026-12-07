@@ -295,12 +295,22 @@ contactsRoute.get("/:slug/contacts/:contactId", async (c) => {
   const organization = await findOrganizationBySlug(c.req.param("slug"));
   if (!organization) return c.json({ error: "Organization not found" }, 404);
 
-  const contact = await getContact(organization.id, c.req.param("contactId"), ownedBy(c));
+  const viewer = ownedBy(c);
+  const contact = await getContact(organization.id, c.req.param("contactId"), viewer);
   // Same 404 for "no such contact" and "not one of yours". Telling one firm
   // that a person exists elsewhere on this number is an answer it has no reason
   // to have -- and on a shared number it is a question two competitors could
   // ask about each other's clients.
   if (!contact) return c.json({ error: "Customer not found" }, 404);
+
+  // Scores and the remembered summary are an admin's (spec, 7 Dec 2026). The
+  // page already hid them from staff; the answer no longer carries them.
+  if (viewer) {
+    return c.json({
+      contact: { ...contact, leadScore: null, leadPriority: null, leadCategory: null, leadHistory: [] },
+      memory: null,
+    });
+  }
 
   // `getContactMemory` widens to the serving business itself -- it is one of
   // the reads that learned to, after four of five businesses spent weeks
@@ -342,6 +352,10 @@ contactsRoute.get("/:slug/contacts/:contactId", async (c) => {
 contactsRoute.delete("/:slug/contacts/:contactId/memory", async (c) => {
   const organization = await findOrganizationBySlug(c.req.param("slug"));
   if (!organization) return c.json({ error: "Organization not found" }, 404);
+  // Erasing is an admin's act, like the exports: staff are told "Not found".
+  if ((c.get("scope") as { role?: string } | undefined)?.role !== "operator") {
+    return c.json({ error: "Not found" }, 404);
+  }
 
   const contactId = c.req.param("contactId");
   const entitled = await contactBelongsToBusiness(organization.id, contactId);

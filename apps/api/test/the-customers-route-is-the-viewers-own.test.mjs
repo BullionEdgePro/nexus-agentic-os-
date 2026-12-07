@@ -52,3 +52,36 @@ test("not a customer checks the person is the viewer's before marking", () => {
 test("the old contacts list stays for the pickers that use it", () => {
   assert.match(handler("/:slug/contacts"), /listContacts\(/);
 });
+
+// ---- Review fixes (7 Dec 2026) ----------------------------------------------------------------
+
+test("staff get no scores and no remembered summary through the contact route", () => {
+  // The spec keeps scores and memory for admins; the page hid them, the API did not.
+  const get = handler("/:slug/contacts/:contactId");
+  assert.match(
+    get,
+    /if \(viewer\) \{\s*return c\.json\(\{\s*contact: \{ \.\.\.contact, leadScore: null, leadPriority: null, leadCategory: null, leadHistory: \[\] \},\s*memory: null,?\s*\}\);/
+  );
+  assert.ok(get.indexOf("if (viewer)") < get.indexOf("getContactMemory("), "staff never cause the memory read");
+});
+
+test("only an admin can erase a remembered summary", () => {
+  const del = handler("/:slug/contacts/:contactId/memory", "delete");
+  const guard = del.indexOf('role !== "operator"');
+  assert.ok(guard >= 0 && guard < del.indexOf("forgetContact("), "the role is checked before anything is erased");
+});
+
+test("mail from the portals themselves is a platform's, not a customer's", async () => {
+  const { isPlatformSender } = await import("../src/lib/platform-senders.ts");
+  for (const from of ["noreply@bayut.com", "support@propertyfinder.ae", "hello@dubizzle.com", "x@mail.bayut.com"]) {
+    assert.equal(isPlatformSender(from), true, from);
+  }
+  assert.equal(isPlatformSender("owner@notbayut.com"), false);
+});
+
+test("a staff member's imported history keeps the customers they were already answering", () => {
+  const history = readFileSync(new URL("../src/lib/whatsapp-history.ts", import.meta.url), "utf8");
+  const imported = history.indexOf("importHistoryThread(");
+  const confirmed = history.indexOf("confirmIfAnswered(result.conversationId)");
+  assert.ok(imported >= 0 && confirmed > imported, "each imported chat is checked for a person's reply");
+});

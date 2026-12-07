@@ -22,6 +22,10 @@ const PLATFORM_DOMAINS: readonly string[] = [
   "amazon.co.uk",
   "google.com",
   "majidalfuttaim.com", // Carrefour Marketplace (sellercom@carrefourmarketplace.majidalfuttaim.com)
+  // The property portals' own mail (tickets, API notices) is not a Bayut lead (review, 7 Dec 2026).
+  "bayut.com",
+  "propertyfinder.ae",
+  "dubizzle.com",
 ];
 
 export function isPlatformSender(address: string): boolean {

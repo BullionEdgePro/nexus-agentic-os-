@@ -176,6 +176,7 @@ mock.module("@nexus/db", {
     rememberWhatsAppUser: async () => undefined,
     assignConversationToEmployee: async () => {},
     claimForAutoAssign: async () => true,
+    confirmIfAnswered: async () => false,
     setConversationPhoneNumber: async () => {},
     findOrganizationByPhoneNumberId: async () => org("org-zip"),
     findOrganizationById: async (id) => (ORGS[id] ? org(id) : null),

@@ -25,6 +25,8 @@ const OTHER_ORG = "97979797-0000-4000-8000-000000000002";
 const AGENT = "97979797-0000-4000-8000-0000000000e1";
 const OTHER = "97979797-0000-4000-8000-0000000000e2";
 const STAFF_NUMBER = "979011";
+const THEIR_AGENT = "97979797-0000-4000-8000-0000000000e3";
+const GONE = "97979797-0000-4000-8000-0000000000e4";
 const person = (n) => `97979797-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
 
 let owner;
@@ -32,7 +34,7 @@ let dbTurn;
 let lib;
 let n = 0;
 
-async function newChat({ org = ORG, number = null, ownerEmployee = null } = {}) {
+async function newChat({ org = ORG, number = null, ownerEmployee = null, channel = "whatsapp" } = {}) {
   n += 1;
   await owner.query(
     `insert into contacts (id, organization_id, wa_id, channel, display_name, owner_employee_id)
@@ -41,8 +43,8 @@ async function newChat({ org = ORG, number = null, ownerEmployee = null } = {}) 
   );
   const id = (
     await owner.query(
-      `insert into conversations (organization_id, contact_id, channel, phone_number_id) values ($1, $2, 'whatsapp', $3) returning id`,
-      [org, person(n), number]
+      `insert into conversations (organization_id, contact_id, channel, phone_number_id) values ($1, $2, $4, $3) returning id`,
+      [org, person(n), number, channel]
     )
   ).rows[0].id;
   return { id, contact: person(n), org };
@@ -89,8 +91,9 @@ before(async () => {
   );
   await owner.query(
     `insert into employees (id, organization_id, employee_code, full_name, is_active, whatsapp_phone_number_id)
-     values ($1, $3, 'CF1', 'Agent One', true, $4), ($2, $3, 'CF2', 'Other Agent', true, null)`,
-    [AGENT, OTHER, ORG, STAFF_NUMBER]
+     values ($1, $3, 'CF1', 'Agent One', true, $4), ($2, $3, 'CF2', 'Other Agent', true, null),
+            ($5, $6, 'CF3', 'Their Agent', true, null), ($7, $3, 'CF4', 'Gone Agent', false, null)`,
+    [AGENT, OTHER, ORG, STAFF_NUMBER, THEIR_AGENT, OTHER_ORG, GONE]
   );
   process.env.DATABASE_URL = APP_URL;
   lib = await import("@nexus/db");
@@ -99,14 +102,13 @@ before(async () => {
 after(async () => {
   if (db.skip) return;
   try {
-    for (const org of [ORG, OTHER_ORG]) {
-      await owner.query(`delete from messages where organization_id = $1`, [org]);
-      await owner.query(`delete from conversations where organization_id = $1`, [org]);
-      await owner.query(`delete from property_units where organization_id = $1`, [org]);
-      await owner.query(`delete from contacts where organization_id = $1`, [org]);
-      await owner.query(`delete from employees where organization_id = $1`, [org]);
-      await owner.query(`delete from organizations where id = $1`, [org]);
+    // Table by table across both businesses: a chat routed between them leaves
+    // a contact of one booked to the other's agent.
+    const orgs = [ORG, OTHER_ORG];
+    for (const table of ["messages", "conversations", "property_units", "contacts", "employees"]) {
+      await owner.query(`delete from ${table} where organization_id = any($1)`, [orgs]);
     }
+    await owner.query(`delete from organizations where id = any($1)`, [orgs]);
   } finally {
     if (dbTurn) {
       await dbTurn.query("select pg_advisory_unlock(20261102)");
@@ -244,4 +246,125 @@ test("a portal chat with no matched unit says Bayut alone", db, async () => {
   const pf = await newChat();
   await say(pf, "Hi, check out this property I found on Property Finder.");
   assert.deepEqual(await inboxSource(pf), { kind: "property_finder", detail: null });
+});
+
+// ---- Review fixes (7 Dec 2026) --------------------------------------------------------------
+
+const ownerOf = async (chat) =>
+  (await owner.query(`select owner_employee_id from contacts where id = $1`, [chat.contact])).rows[0].owner_employee_id;
+
+test("a chat routed to this business is matched to THIS business's unit and agent", db, async () => {
+  // Review: on a shared number the first message lands before the switchboard routes the chat.
+  const ours = await unit(ORG, "SFS-321", "321", AGENT);
+  await unit(OTHER_ORG, "OTH-321", "321", THEIR_AGENT);
+  const chat = await newChat({ org: OTHER_ORG });
+  await say(chat, "https://www.bayut.com/property/details-321.html");
+  assert.equal(await ownerOf(chat), THEIR_AGENT, "before routing it is the number owner's listing");
+  await owner.query(`update conversations set routed_organization_id = $2 where id = $1`, [chat.id, ORG]);
+  assert.equal((await origin(chat)).origin_unit_id, ours);
+  assert.equal(await ownerOf(chat), AGENT, "the booking made for the other business's listing moves with the chat");
+  assert.deepEqual(await inboxSource(chat), { kind: "bayut", detail: "SFS-321" });
+});
+
+test("a unit of another business is never shown as this chat's", db, async () => {
+  const theirs = await unit(OTHER_ORG, "OTH-654", "654", null);
+  const chat = await newChat();
+  await say(chat, "https://www.bayut.com/property/details-654.html");
+  await owner.query(`update conversations set origin_unit_id = $2 where id = $1`, [chat.id, theirs]);
+  assert.deepEqual(await inboxSource(chat), { kind: "bayut", detail: null });
+});
+
+test("a Bayut lead for a removed agent's listing is nobody's, not the removed agent's", db, async () => {
+  const listed = await unit(ORG, "SFS-909", "909", GONE);
+  const chat = await newChat();
+  await say(chat, "https://www.bayut.com/property/details-909.html");
+  assert.equal((await origin(chat)).origin_unit_id, listed);
+  assert.equal(await ownerOf(chat), null);
+});
+
+test("a chat on a staff member's line stays theirs when the line is later released", db, async () => {
+  const chat = await newChat({ number: STAFF_NUMBER });
+  await say(chat, "Hello");
+  try {
+    await owner.query(`update employees set whatsapp_phone_number_id = null where id = $1`, [AGENT]);
+    assert.deepEqual(await inboxSource(chat), { kind: "staff_number", detail: "Agent One" });
+    const waiting = await lib.withTenant(ORG, () => lib.listCustomers(ORG, { viewer: null, filter: "to_confirm" }));
+    assert.ok(waiting.rows.some((row) => row.contactId === chat.contact), "still waits to be confirmed");
+  } finally {
+    await owner.query(`update employees set whatsapp_phone_number_id = $2 where id = $1`, [AGENT, STAFF_NUMBER]);
+  }
+});
+
+test("a chat whose line is set after its first message (a history import) is still on that line", db, async () => {
+  const chat = await newChat();
+  await say(chat, "Hello");
+  await owner.query(`update conversations set phone_number_id = $2 where id = $1`, [chat.id, STAFF_NUMBER]);
+  assert.deepEqual(await inboxSource(chat), { kind: "staff_number", detail: "Agent One" });
+});
+
+test("an imported chat a person already answered counts as confirmed, as old chats do", db, async () => {
+  const answered = await newChat({ number: STAFF_NUMBER });
+  await say(answered, "Is the flat still free?", { minutesAgo: 600 });
+  await say(answered, "Yes, come Tuesday", { direction: "outbound", sender: "human_agent", minutesAgo: 590 });
+  const aiOnly = await newChat({ number: STAFF_NUMBER });
+  await say(aiOnly, "Hello", { minutesAgo: 600 });
+  assert.equal(await lib.withTenant(ORG, () => lib.confirmIfAnswered(answered.id)), true);
+  assert.equal(await lib.withTenant(ORG, () => lib.confirmIfAnswered(aiOnly.id)), false);
+  assert.notEqual((await origin(answered)).confirmed_customer_at, null);
+  assert.equal((await origin(aiOnly)).confirmed_customer_at, null);
+});
+
+test("the portal's name alone counts only on WhatsApp, and only as a whole word", db, async () => {
+  const read = async (body, names = true) =>
+    (await owner.query(`select portal, ref from portal_in_message($1, $2)`, [body, names])).rows;
+  assert.deepEqual(await read("my bayutiful home"), []);
+  assert.deepEqual(await read("saw it on Bayut", false), []);
+  assert.deepEqual(await read("https://www.bayut.com/property/details-5.html", false), [{ portal: "bayut", ref: "5" }]);
+  const email = await newChat({ channel: "email" });
+  await say(email, "Dear team, we list on Bayut and Property Finder. Regards");
+  assert.equal((await origin(email)).origin_portal, null);
+  const wa = await newChat();
+  await say(wa, "saw it on Bayut");
+  assert.equal((await origin(wa)).origin_portal, "bayut");
+});
+
+test("a Stop reply is not someone writing to you", db, async () => {
+  // Review: after a bulk send, every owner who taps Stop would list as a Campaign customer.
+  const chat = await newChat();
+  await say(chat, "Stop promotions", { minutesAgo: 20 });
+  assert.equal((await origin(chat)).first_inbound_at, null);
+  await say(chat, "Actually, is the villa still available?", { minutesAgo: 10 });
+  assert.notEqual((await origin(chat)).first_inbound_at, null);
+
+  await owner.query(`update conversations set first_inbound_at = null where id = $1`, [chat.id]);
+  await owner.query(`select fill_first_inbound()`);
+  const kept = (await origin(chat)).first_inbound_at;
+  const real = (
+    await owner.query(`select created_at from messages where conversation_id = $1 and body like 'Actually%'`, [chat.id])
+  ).rows[0].created_at;
+  assert.equal(kept.getTime(), real.getTime());
+});
+
+test("every Stop the processor honours is one the database skips", db, async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../../packages/agents/src/opt-out.ts", import.meta.url), "utf8");
+  const set = src.slice(src.indexOf("const EXACT = new Set(["), src.indexOf("]);", src.indexOf("const EXACT")));
+  const words = [...set.matchAll(/^\s*"([^"]+)",/gm)].map((m) => m[1]);
+  assert.ok(words.length >= 15, `read ${words.length} words`);
+  for (const word of [...words, "STOP", " Stop! ", "Unsubscribe."]) {
+    assert.equal((await owner.query(`select is_an_opt_out($1) as yes`, [word])).rows[0].yes, true, word);
+  }
+  assert.equal((await owner.query(`select is_an_opt_out('stop by tomorrow?') as yes`)).rows[0].yes, false);
+});
+
+test("a message arriving between the trigger and the backfill does not hide the chat's real first message", db, async () => {
+  const chat = await newChat();
+  await say(chat, "https://www.bayut.com/property/details-31337.html", { minutesAgo: 60 });
+  // As if this chat had been filled from a later message first.
+  await owner.query(
+    `update conversations set first_inbound_at = now(), origin_portal = null, origin_portal_ref = null where id = $1`,
+    [chat.id]
+  );
+  await owner.query(`select fill_first_inbound()`);
+  assert.equal((await origin(chat)).origin_portal_ref, "31337");
 });

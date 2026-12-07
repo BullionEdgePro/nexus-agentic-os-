@@ -1,6 +1,7 @@
 import type { WhatsAppHistoryChunk, WhatsAppWebhookEntry } from "@nexus/shared";
 import {
   claimForAutoAssign,
+  confirmIfAnswered,
   findEmployeeByPhoneNumberId,
   importHistoryThread,
   nameContactIfUnnamed,
@@ -199,6 +200,9 @@ async function importChunk(
       await withTenant(employee.organizationId, async () => {
         await setConversationPhoneNumber(result.conversationId, phoneNumberId);
         await claimForAutoAssign(result.conversationId, employee.id, employee.fullName);
+        // A chat they were already answering is a customer, as for every chat
+        // that existed before 117 — reconnecting a line never empties their list.
+        await confirmIfAnswered(result.conversationId);
       });
       imported += result.inserted;
       chats++;

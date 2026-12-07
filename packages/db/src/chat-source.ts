@@ -32,15 +32,22 @@ export function chatSourceJoins(c: string): string {
         order by br.sent_at desc
         limit 1
      ) src_camp on true
-     -- The staff member whose own WhatsApp line this chat is on.
+     -- The staff member whose own WhatsApp line this chat is on: the one KEPT when
+     -- the person first wrote (117), so a line released or moved later changes
+     -- nothing; for a chat nobody has written in yet, whoever holds the line now.
      left join lateral (
        select eh.full_name from employees eh
-        where ${c}.phone_number_id is not null and eh.whatsapp_phone_number_id = ${c}.phone_number_id
+        where (${c}.first_inbound_at is not null and eh.id = ${c}.origin_line_employee_id)
+           or (${c}.first_inbound_at is null and ${c}.phone_number_id is not null
+               and eh.whatsapp_phone_number_id = ${c}.phone_number_id)
         order by eh.is_active desc
         limit 1
      ) src_held on true
-     -- The unit the first message's portal link is (117).
-     left join property_units src_unit on src_unit.id = ${c}.origin_unit_id
+     -- The unit the first message's portal link is (117), and only ever one of
+     -- this chat's own serving business.
+     left join property_units src_unit
+       on src_unit.id = ${c}.origin_unit_id
+      and src_unit.organization_id = coalesce(${c}.routed_organization_id, ${c}.organization_id)
      -- The business's own number: a chat on it is never "to confirm".
      left join organizations src_org on src_org.id = coalesce(${c}.routed_organization_id, ${c}.organization_id)`;
 }
