@@ -102,3 +102,6 @@ export function staffSnoozeTimes(now: Date = new Date()): { label: string; until
     { label: "Tomorrow 9:00", until: nineTomorrow },
   ];
 }
+
+/** Sent by the page after each load, so the sidebar count matches it at once. */
+export const ATTENTION_EVENT = "nexus:attention-total";

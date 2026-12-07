@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
 import { getAttention } from "@/lib/api";
+import { ATTENTION_EVENT } from "@/lib/attention";
 
 /**
  * The staff sidebar's count beside Needs attention (7 Dec 2026, piece 2): how
@@ -28,11 +29,20 @@ export function AttentionBadge({ slug }: { slug: string | null }) {
         .catch(() => {
           if (!cancelled) setStale(true);
         });
+    // The Needs attention page says its total after each load (a snooze too).
+    const fromPage = (event: Event) => {
+      const total = (event as CustomEvent<number>).detail;
+      if (typeof total !== "number") return;
+      setCount(total);
+      setStale(false);
+    };
     void refresh();
     const timer = setInterval(refresh, 120_000); // every two minutes, as the page
+    window.addEventListener(ATTENTION_EVENT, fromPage);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      window.removeEventListener(ATTENTION_EVENT, fromPage);
     };
   }, [slug]);
 

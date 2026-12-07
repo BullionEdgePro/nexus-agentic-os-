@@ -247,3 +247,11 @@ test("a failed check keeps the last count and says so", () => {
   // Never a dark badge standing for a real 0: nothing until a count is known.
   assert.match(badge, /if \(count === null \|\| count === 0\) return null;/);
 });
+
+test("the sidebar count follows the page at once, after a snooze too", () => {
+  const page = read("app/deck/operators/staff-attention.tsx");
+  assert.match(page, /window\.dispatchEvent\(new CustomEvent\(ATTENTION_EVENT, \{ detail: list\.total \}\)\)/);
+  const badge = read("app/attention-badge.tsx");
+  assert.match(badge, /window\.addEventListener\(ATTENTION_EVENT, /);
+  assert.match(badge, /window\.removeEventListener\(ATTENTION_EVENT, /);
+});

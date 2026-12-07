@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttentionItem, AttentionList, BusinessSlug } from "@nexus/shared";
 import { getAttention, readableError, snoozeConversation } from "@/lib/api";
-import { attentionAction, attentionLine, staffSnoozeTimes } from "@/lib/attention";
+import { ATTENTION_EVENT, attentionAction, attentionLine, staffSnoozeTimes } from "@/lib/attention";
 import { CUSTOMER_CHIPS } from "@/lib/chat-source";
 import { PageLoading, LoadFailed } from "@/app/kit/load-states";
 
@@ -48,6 +48,7 @@ export function StaffAttention({ business }: { business: BusinessSlug }) {
       if (ticket !== latest.current) return;
       setData(list);
       setLoadedKey(business);
+      window.dispatchEvent(new CustomEvent(ATTENTION_EVENT, { detail: list.total }));
     } catch (err) {
       if (ticket !== latest.current) return;
       setLoadError(readableError(err, "Your list could not be loaded."));

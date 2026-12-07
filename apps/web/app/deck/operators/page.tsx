@@ -23,6 +23,7 @@ import "../../kit/load-states.css";
 import { whereToFixIt } from "./where-to-fix-it";
 import { PageHead } from "@/app/kit/page-head";
 import { StaffAttention } from "./staff-attention";
+import "../../kit/kit.css";
 import "./staff-attention.css";
 import "../customers/customers.css";
 
