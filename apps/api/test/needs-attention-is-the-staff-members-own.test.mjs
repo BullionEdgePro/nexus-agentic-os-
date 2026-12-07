@@ -551,3 +551,71 @@ test("listAttention is fast enough for SFS's size", db, async () => {
   assert.ok(took < 500, `listAttention took ${Math.round(took)} ms`);
   console.log(`listAttention over 2,600 people: ${Math.round(took)} ms, ${total} items`);
 });
+
+/* ------------------------------------------------------------------ */
+/* The route: the signed-in staff member's own list                    */
+/* ------------------------------------------------------------------ */
+
+/** The real route behind the real tenant middleware, signed in as `scope`. */
+async function ask(scope, slug = "attention-org") {
+  const { Hono } = await import("hono");
+  const { attentionRoute } = await import("../src/routes/attention.ts");
+  const { requireTenantScope } = await import("../src/middleware/require-tenant-scope.ts");
+  const { tenantContext } = await import("../src/middleware/tenant-context.ts");
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    c.set("scope", scope);
+    await next();
+  });
+  app.use("/api/organizations/:slug/*", requireTenantScope);
+  app.use("/api/organizations/:slug/*", tenantContext);
+  app.route("/api/organizations", attentionRoute);
+  return app.request(`/api/organizations/${slug}/attention`);
+}
+
+const staff = (employeeId) => ({
+  sub: employeeId,
+  role: "employee",
+  employeeId,
+  organizationId: ORG,
+  organizationSlug: "attention-org",
+});
+
+test("the route lists the signed-in staff member's own items", db, async () => {
+  const mine = await newChat({ employee: ME });
+  await say(mine, "Hi from bayut.com", { minutesAgo: 30 });
+  const theirs = await newChat({ employee: COLLEAGUE });
+  await say(theirs, "Hi from dubizzle.com", { minutesAgo: 30 });
+
+  const asMe = await ask(staff(ME));
+  assert.equal(asMe.status, 200);
+  const body = await asMe.json();
+  assert.deepEqual(
+    body.items.map((item) => item.id),
+    [mine.id]
+  );
+  assert.equal(body.total, 1);
+  assert.ok(Date.parse(body.checkedAt));
+
+  const asColleague = await (await ask(staff(COLLEAGUE))).json();
+  assert.deepEqual(
+    asColleague.items.map((item) => item.id),
+    [theirs.id]
+  );
+});
+
+test("an admin is sent to the admin view", db, async () => {
+  const res = await ask({ sub: "admin", role: "operator" });
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: "Needs attention for staff is a staff member's own list." });
+});
+
+test("another business's list is refused", db, async () => {
+  const res = await ask(staff(ME), "attention-other");
+  assert.equal(res.status, 403);
+});
+
+test("the route answers no-store", db, async () => {
+  const res = await ask(staff(ME));
+  assert.equal(res.headers.get("cache-control"), "no-store");
+});
