@@ -73,7 +73,7 @@ export function listingRequest(f: ListingFactsIn): string {
   return `Write the listing from these facts only:\n${lines.map((l) => `- ${l}`).join("\n")}`;
 }
 
-const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w.-]+\.(?:com|ae|net|org|io)(?:\/\S*)?/gi;
+const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w.-]+\.(?:com|ae|net|org|io)\b(?:\/\S*)?/gi;
 const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g;
 const PHONE = /(?:\+|00)?\d[\d\s-]{6,}\d/g;
 const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu;

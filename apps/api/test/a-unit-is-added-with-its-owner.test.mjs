@@ -194,6 +194,47 @@ test("a draft Bayut refuses stays on Classify unit, with nothing switched on", d
   assert.equal(portals.rows[0].n, 0);
 });
 
+// Review fix (7 Dec 2026): in production every request already runs in one tenant
+// transaction, so the refusal must undo the move inside it, not only on its own.
+test("inside a request's transaction, a refused draft still stays on Classify unit", db, async () => {
+  const o = await person({ book: ME });
+  const { unit } = await add(unitInput(o));
+  await photos(unit.id, 1);
+  const listed = await lib.withTenant(ORG, () => listNow(unit.id));
+  assert.ok("refused" in listed);
+  const { rows } = await owner.query(`select step from property_units where id = $1`, [unit.id]);
+  assert.equal(rows[0].step, "S5");
+  const moves = await owner.query(`select count(*)::int as n from workflow_moves where unit_id = $1 and kind = 'moved'`, [unit.id]);
+  assert.equal(moves.rows[0].n, 0);
+});
+
+test("a second request with the same sitting, racing the first, gets the first unit", db, async () => {
+  const o = await person({ book: ME });
+  const input = unitInput(o);
+  // The first request has inserted its unit but not yet committed.
+  const first = await owner.connect();
+  try {
+    await first.query("begin");
+    const held = (
+      await first.query(
+        `insert into property_units (organization_id, step, reference, created_by_employee_id, agent_employee_id, add_key)
+         values ($1, 'S5', 'Marina Gate 1204', $2, $2, $3) returning id`,
+        [ORG, ME, input.addKey]
+      )
+    ).rows[0].id;
+    const second = lib.withTenant(ORG, () => add(input));
+    await new Promise((ok) => setTimeout(ok, 300)); // the second insert now waits on the first
+    await first.query("commit");
+    const result = await second;
+    assert.equal(result.unit.id, held);
+    assert.equal(result.repeated, true);
+  } finally {
+    first.release();
+  }
+  const { rows } = await owner.query(`select count(*)::int as n from property_units where add_key = $1`, [input.addKey]);
+  assert.equal(rows[0].n, 1);
+});
+
 test("a draft with no rent or sale is told so", db, async () => {
   const o = await person({ book: ME });
   const { unit } = await add(unitInput(o, { purpose: null }));
@@ -238,6 +279,14 @@ test("Clients: my owners with only the units I can open, and a colleague's owner
   const all = await lib.listClients(ORG, admin);
   assert.equal(all.length, 2);
   assert.equal(all.find((r) => r.contactId === o).units.length, 2);
+});
+
+test("Clients: a listing brought in from Bayut shows as live on Bayut, not as a draft", db, async () => {
+  const o = await person({ book: ME, name: "Imported" });
+  const { unit } = await add(unitInput(o));
+  await owner.query(`update property_units set bayut_import_id = 'b-777', bayut_import = '{}'::jsonb, bayut_imported_at = now() where id = $1`, [unit.id]);
+  const rows = await lib.listClients(ORG, me);
+  assert.deepEqual(rows.find((r) => r.contactId === o).units.map((u) => u.chip), ["Live on Bayut"]);
 });
 
 /* Tags on a person ------------------------------------------------------- */

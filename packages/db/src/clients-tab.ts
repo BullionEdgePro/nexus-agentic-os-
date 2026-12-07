@@ -102,7 +102,9 @@ export async function listClients(organizationId: string, viewer: Viewer): Promi
          select u.owner_contact_id as contact_id,
                 json_agg(json_build_object(
                   'id', u.id, 'reference', u.reference, 'community', u.community, 'closed_reason', u.closed_reason,
-                  'wanted', coalesce(p.wanted, false), 'state', p.remote_state,
+                  'wanted', coalesce(p.wanted, false),
+                  -- A listing brought in from Bayut is live there though Nexus never sent it.
+                  'state', coalesce(p.remote_state, case when u.bayut_import_id is not null then 'live' end),
                   'seen', ($2::boolean or u.agent_employee_id = $3::uuid or u.created_by_employee_id = $3::uuid)
                 ) order by u.closed_at nulls first, u.created_at desc) as units,
                 bool_or($2::boolean or u.agent_employee_id = $3::uuid or u.created_by_employee_id = $3::uuid) as mine

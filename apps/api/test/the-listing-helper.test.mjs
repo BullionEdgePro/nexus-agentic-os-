@@ -67,6 +67,11 @@ test("phone numbers, links, emails and emoji are taken out of the answer", () =>
   assert.match(out.description, /Unfurnished and ready\./);
 });
 
+test("a word after a full stop with no space is not taken for a link (review fix)", () => {
+  const out = readListing(JSON.stringify({ title: "Two Bed Apartment in Dubai Marina", description: "A bright two bedroom apartment.Comfortable living in Dubai Marina, close to the water." }));
+  assert.match(out.description, /apartment\.Comfortable living/);
+});
+
 test("an answer too short, or not JSON, is not used", () => {
   assert.equal(readListing("I cannot help with that."), null);
   assert.equal(readListing(JSON.stringify({ title: "Flat", description: "Nice flat." })), null);

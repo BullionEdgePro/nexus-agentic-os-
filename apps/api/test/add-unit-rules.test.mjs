@@ -14,6 +14,8 @@ test("a UAE mobile typed locally becomes the full number", () => {
   assert.equal(ownerWaId("0501234567"), "971501234567");
   assert.equal(ownerWaId("501234567"), "971501234567");
   assert.equal(ownerWaId("+971 50 123 4567"), "971501234567");
+  assert.equal(ownerWaId("+971 050 123 4567"), "971501234567", "the local 0 typed after +971 (review fix)");
+  assert.equal(ownerWaId("00971 0501234567"), "971501234567");
   assert.equal(ownerWaId("00971501234567"), "971501234567");
 });
 

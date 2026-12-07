@@ -16,6 +16,7 @@ import { bayutProblems, type BayutContext } from "../portals/bayut-listing.js";
 export function ownerWaId(raw: string): string | null {
   let digits = (raw ?? "").replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
+  if (/^9710\d{9}$/.test(digits)) digits = `971${digits.slice(4)}`; // "+971 050 …": the local 0 typed after the country code
   if (/^05\d{8}$/.test(digits)) digits = `971${digits.slice(1)}`;
   else if (/^5\d{8}$/.test(digits)) digits = `971${digits}`;
   if (digits.length < 8 || digits.length > 15) return null;

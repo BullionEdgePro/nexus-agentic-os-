@@ -68,6 +68,7 @@ export function PriceCheck({ slug, facts }: { slug: BusinessSlug; facts: Listing
   const priceKey = [facts.purpose, facts.propertyType, facts.community, facts.bedrooms, facts.priceAed].join("|");
   useEffect(() => {
     if (!facts.purpose || !facts.propertyType || !facts.community) {
+      asked.current += 1; // an answer still on its way is for facts no longer there
       setPriceLine(null);
       return;
     }

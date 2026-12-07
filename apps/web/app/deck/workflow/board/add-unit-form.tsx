@@ -139,7 +139,10 @@ export function AddUnitForm({
     };
   }, [slug, isAdmin, agentId]);
 
-  useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The previews are let go when the form closes: read through a ref, since the list grows after mount.
+  const shownPhotos = useRef(photos);
+  shownPhotos.current = photos;
+  useEffect(() => () => shownPhotos.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
   async function searchLocation() {
     setLocationNote("");

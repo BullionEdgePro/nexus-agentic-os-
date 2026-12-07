@@ -15,7 +15,7 @@ import {
   type PropertyType,
   type Purpose,
 } from "@nexus/shared";
-import { getPool, withTenant } from "./client.js";
+import { getPool, withSavepoint, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 
 /**
@@ -683,9 +683,20 @@ export async function addUnitFromForm(
     const { rows } = await db.query<{ id: string }>(
       `insert into property_units (organization_id, step, created_by_employee_id, created_by_admin_id,
                                    purpose, bayut_location_id, bayut_location_name, add_key${columns.map((c) => `, ${c}`).join("")})
-       values ($1, 'S5', $2, $3, $4, $5, $6, $7${columns.map((_, i) => `, $${8 + i}`).join("")}) returning id`,
+       values ($1, 'S5', $2, $3, $4, $5, $6, $7${columns.map((_, i) => `, $${8 + i}`).join("")})
+       on conflict (organization_id, add_key) where add_key is not null do nothing
+       returning id`,
       [organizationId, employeeId, adminId, purpose, bayutLocationId ?? null, bayutLocationName ?? null, addKey, ...args]
     );
+    if (!rows[0]) {
+      // Another request with the same sitting saved it first (a double tap racing itself): theirs is the unit.
+      const theirs = await db.query<{ id: string }>(`select id from property_units where organization_id = $1 and add_key = $2`, [
+        organizationId,
+        addKey,
+      ]);
+      const unit = theirs.rows[0] ? await readUnit(organizationId, viewer, theirs.rows[0].id) : null;
+      return unit ? { unit: strip(unit), repeated: true } : { refused: "That unit was already added by someone else." };
+    }
     await logMove(organizationId, actor, { unitId: rows[0].id }, "created", null, "S5");
     return { unit: strip((await readUnit(organizationId, viewer, rows[0].id))!), repeated: false };
   });
@@ -713,7 +724,9 @@ export async function listUnitNow(
   switchOn: (unitId: string) => Promise<BoardUnit | Refused | "closed" | null>
 ): Promise<BoardUnit | Refused | "closed" | null> {
   try {
-    return await withTenant(organizationId, async () => {
+    // A savepoint, because a request already runs in one transaction: the throw below must
+    // undo the move to Listing & ads even then (review fix, 7 Dec 2026).
+    return await withTenant(organizationId, () => withSavepoint(async () => {
       const current = await readUnit(organizationId, viewer, id, true);
       if (!current) return null;
       if (current.closed) return "closed";
@@ -733,7 +746,7 @@ export async function listUnitNow(
       const answer = await switchOn(id);
       if (answer === null || answer === "closed" || "refused" in answer) throw new NotListed(answer);
       return answer;
-    });
+    }));
   } catch (err) {
     if (err instanceof NotListed) return err.answer;
     throw err;
