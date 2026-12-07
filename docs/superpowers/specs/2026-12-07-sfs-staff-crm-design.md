@@ -32,7 +32,8 @@
 
 ## 1. Piece 1 — where a customer came from, and the Customers tab
 
-### 1a. The record (new, on `contacts`, migration 117)
+### 1a. The record (new, on `conversations`, migration 117)
+*Claude's call after the builder check:* the record sits on the **conversation**, not the contact, because a conversation belongs to one business while a contact can be served by several (`served_organization_ids`). "When did this person first write to *this* business, and from where" is then exact per business. For a person, the Customers views use their earliest conversation in that business that has `first_inbound_at`.
 - `origin_kind` text: `bayut` | `dubizzle` | `property_finder` | `meta_ad` | `campaign` | `staff_link` | `direct`.
 - `origin_detail` text (≤200): the portal reference / ad headline / campaign name / staff member's name.
 - `origin_unit_id` uuid null → `property_units(id)` on delete set null: the unit the portal message named, when Nexus can match it.
@@ -45,20 +46,22 @@
 2. **Meta ad** — the conversation has `ad_referral` (migration 116).
 3. **Campaign** — the same rule the inbox uses: a Bulk send to this contact on the same channel within 30 days before the first inbound.
 4. **Staff link** — `referred_by_employee_id` on the conversation.
-5. **Direct** — anything else (referral, walk-in, someone who found the number). A message to a staff member's own number with no other marker is `direct`.
+5. **Direct** — anything else (referral, walk-in, someone who found the number).
+   - *Claude's call (personal contacts):* a `direct` chat that arrives on a **staff member's own number** is held as **"To confirm"**: it is not counted as a customer and stays out of Needs attention until that staff member taps **"Customer"** (or "Not a customer"). A "To confirm" strip with the count sits at the top of their Customers tab. On the business's main number, `direct` counts as a customer at once. Portal, Meta ad, campaign and staff-link chats are customers at once on any number. Stored as `conversations.confirmed_customer_at` (null = not yet).
 - The inbox's computed `source` gains the three portal kinds, reading `origin_kind` when it is a portal, so the inbox tag and the Customers chip always agree. One shared label function in `packages/shared`.
 
 ### 1c. Backfill (in migration 117, after the columns)
-- For every existing contact with at least one inbound message: `first_inbound_at` = their first inbound message time, and the kind from the same rules applied to that first message. Contacts with no inbound message stay null.
+- For every existing conversation with at least one inbound message: `first_inbound_at` = its first inbound message time, and the kind from the same rules applied to that first message. Conversations with no inbound message stay null.
+- Existing `direct` chats on staff members' own numbers are backfilled as **confirmed** (`confirmed_customer_at` = migration time) when a person has already replied in them; otherwise "To confirm". So no customer a staff member is already working with disappears on day one.
 - Re-runnable (only fills nulls). Takes a backup first like every migration.
 
 ### 1d. Who is on the Customers tab
 A contact is a **customer** when all hold:
-- `first_inbound_at is not null` (they actually wrote from outside — imported lists such as the 2,284 Damac owners stay out until they reply; then they are `campaign` if a Bulk send reached them in the 30 days before, else `direct`);
+- one of their conversations in this business has `first_inbound_at` set and is a confirmed customer (§1b rule 5) (they actually wrote from outside — imported lists such as the 2,284 Damac owners stay out until they reply; then they are `campaign` if a Bulk send reached them in the 30 days before, else `direct`);
 - `not_a_customer_at is null`;
 - not a colleague (their WhatsApp id is not an active employee's `whatsapp_number` — reuse `looksLikeAColleague`);
 - not an owner-only person: a contact that owns a unit (§3) is a **client** and shows on Clients; it also shows on Customers only if its `origin_kind` is a portal, `meta_ad` or `campaign` (they also came to rent/buy).
-- Staff see only their own book (`owner_employee_id` = them, as today). Admins see everyone.
+- *Claude's call (whose customer it is):* a staff member sees a customer when **any** of these holds: the customer is in their book (`owner_employee_id`), or one of the customer's chats in this business is assigned to them or they are a collaborator on it (`conversationVisibleTo`, the rule today's staff Needs attention and inbox already use). A customer with no book owner and no assigned chat is seen by admins (and stays in admin Needs attention as today) — never silently by nobody: admin Customers gets a "Nobody's yet" chip with the count.
 - **Portal lead with no book owner:** when `origin_unit_id` is set and the contact has no `owner_employee_id`, the unit's agent becomes the book owner (so a Bayut lead lands with the agent of that listing). Chat routing is not changed by this.
 
 ### 1e. The Customers tab (staff and admin)
@@ -104,6 +107,8 @@ Items (in this order of urgency within the list, then by how long it has waited)
 - The button says what will happen:
   - **"Save and list on Bayut"** when every check passes and Bayut is connected — the unit is created on **S9 Listing & ads** with the owner linked, and Bayut is switched on for it (Bayut alone, which carries dubizzle on SFS's plan — commit a139a38). The send is queued at once. The card then shows "Sending to Bayut…" → "Live on Bayut" or Bayut's refusal reason. Credits/plan rules are Bayut's; Nexus shows its answer.
   - **"Save as draft"** when something is missing — the unit is created on **S5 Classify unit** with a banner "Missing: 2 photos, permit expiry" and a **List on Bayut** button that re-runs the checks and does the same as above once complete.
+- *Claude's call (skipping S6–S8):* "Save and list" goes from S5 straight to S9, which the board's own rules already allow (`moveProblem` needs only classification, Form A date and a valid permit — all collected in step 2). The move is recorded in `workflow_moves` like any other, with the note "Listed from the add form". The rent/sale paperwork of S6/S7 (cheques, Ejari-ready, title deed, owner documents) is **not blocking**: it shows on the card as a "Papers to collect" checklist the agent ticks later. Bayut does not need it.
+- The "What's still missing" line and the draft banner evaluate `portalProblems` **as if the card were on S9**, so a draft on S5 never shows "move the card to Listing & ads" as missing.
 - Unit + owner link + fields + photos are saved together: if any part fails, nothing is half-saved and the form keeps everything typed, with the reason.
 - Saving twice (double tap, slow network) never makes two units: the form sends a one-time key; the server returns the first unit for a repeated key.
 - If Bayut's rules change after SFS's open question to Bayut (Exposure plan), only the Bayut call changes; this flow stays.
@@ -112,7 +117,7 @@ Items (in this order of urgency within the list, then by how long it has waited)
 - **Clients** (new sidebar item, real-estate businesses only, next to Customers): every contact that owns at least one unit. Staff see clients in their book or owning a unit they are agent on; admins see all.
   - Row: name, phone, units as status chips (Draft · Live on Bayut · Refused · Let · Sold), tags, last contact.
   - Detail: contact details, units (open the card), chats, tags, notes.
-- **Tags move from chats to people** (`contacts.tags text[]`, ≤15 per person, GIN index). Migration 117 copies each person's existing conversation tags onto them (union). The inbox tag editor then edits the person's tags (one place; the chat shows the person's tags). `conversations.tags` is left in place but no longer written.
+- *Claude's call after the builder check (tags stay where they are):* tags remain on **conversations** (`conversations.tags`, per business), so nothing leaks between businesses, saved Bulk customer lists (`packages/db/src/segments.ts`) keep working unchanged, and Zipicka/Juris Prime see no change. On Customers and Clients a person shows the **union** of their conversation tags in this business; tagging a person there writes to their most recent conversation in this business (every contact has one — `ensureContactForServingBusiness` opens it); removing a tag removes it from all their conversations in this business. No tag migration.
 - **Quick tags** offered first: Urgent, To do, Call back, Viewing booked, Hot, Not interested. Any other text is allowed. Urgent and To do feed Needs attention (§2 item 6).
 
 ## 4. Piece 4 — AI helper in step 2
@@ -128,7 +133,7 @@ Items (in this order of urgency within the list, then by how long it has waited)
 
 ## 5. Approaches considered
 
-1. **Build on what Nexus already has (chosen).** Extend `contacts` with the "came from" record and tags, reuse the board's units, owner link, checks and Bayut sync, reuse the Claude writer. One copy of every customer and unit; the rules that decide "complete for Bayut" stay in one place. Delivered in 4 pieces, each deployed on its own.
+1. **Build on what Nexus already has (chosen).** Add the "came from" record to conversations (per business), keep tags on conversations, reuse the board's units, owner link, checks and Bayut sync, reuse the Claude writer. One copy of every customer and unit; the rules that decide "complete for Bayut" stay in one place. Delivered in 4 pieces, each deployed on its own.
 2. **A separate CRM section** (its own customers/owners/listings tables and screens). Cleaner to design from scratch, but it keeps a second copy of the same people and units that would drift from the inbox and the board — against "reliable".
 3. **Only reshape the screens (filters in the browser, no new columns).** Fast, but it can't tell an imported list from a real customer or a Bayut lead from a direct one, so the Customers rule in §1d would be guesswork.
 
@@ -136,7 +141,7 @@ Owner chose 1 (standing rule: Claude's recommendation; stated in conversation 7 
 
 ## 6. Build order, releases and checks
 
-1. Piece 1 (migration 117: origin columns, tags, backfill; Customers tab).
+1. Piece 1 (migration 117: origin columns on conversations, backfill; Customers tab).
 2. Piece 2 (Needs attention for staff).
 3. Piece 3 (two-step add unit, list on Save, Clients, tags in inbox).
 4. Piece 4 (AI helper, price check).
@@ -152,7 +157,11 @@ Owner chose 1 (standing rule: Claude's recommendation; stated in conversation 7 
 - How the live Needs attention query is split per item type.
 - Copy wording, within the house style (plain words, no jargon).
 
-## 8. Open items outside this design
+## 8. Open question for the owner (from the builder check)
+
+- **Do Bayut, dubizzle and Property Finder leads reach Nexus at all?** A portal listing shows the phone number of the Bayut user (the agent). If those numbers are not connected to Nexus, portal leads land on agents' personal WhatsApp and the portal chips stay empty — piece 1 would then need a way to bring them in (for example connecting each agent's Bayut number, or Bayut's lead emails). To be answered before piece 1 is planned; proposed: a read-only check on live (which numbers Bayut listings show vs. which numbers Nexus holds, plus 5–10 anonymised first messages per portal for the test fixtures), only with the owner's OK.
+
+## 9. Open items outside this design
 
 - SFS's question to Bayut about the Exposure-based plan (sent 7 Dec). Until answered, "list on Bayut" sends Bayut alone, which carries dubizzle.
 - Pooja has no Bayut user, so her units can't pass `bayutProblems` until a Profolio user is made and linked (an admin task in Portal settings).
