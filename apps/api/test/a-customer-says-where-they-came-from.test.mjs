@@ -224,3 +224,24 @@ test("the backfill fills old chats the same way and confirms chats a person answ
 
   assert.equal((await owner.query(`select fill_first_inbound() as n`)).rows[0].n, 0);
 });
+
+const inboxSource = async (chat) => {
+  const rows = await lib.withTenant(ORG, () => lib.getConversationsForOrganization(ORG, 500, null, null, chat.id));
+  return rows.find((row) => row.id === chat.id)?.source;
+};
+
+test("the inbox says a chat came from Bayut, with the unit's reference", db, async () => {
+  await unit(ORG, "SFS-1023", "1023", AGENT);
+  const chat = await newChat();
+  await say(chat, "https://www.bayut.com/property/details-1023.html");
+  assert.deepEqual(await inboxSource(chat), { kind: "bayut", detail: "SFS-1023" });
+});
+
+test("a portal chat with no matched unit says Bayut alone", db, async () => {
+  const chat = await newChat();
+  await say(chat, "https://www.bayut.com/property/details-424242.html");
+  assert.deepEqual(await inboxSource(chat), { kind: "bayut", detail: null });
+  const pf = await newChat();
+  await say(pf, "Hi, check out this property I found on Property Finder.");
+  assert.deepEqual(await inboxSource(pf), { kind: "property_finder", detail: null });
+});

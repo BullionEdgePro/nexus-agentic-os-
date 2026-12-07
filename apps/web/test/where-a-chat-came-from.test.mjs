@@ -17,7 +17,7 @@ import { SOURCE_KINDS, sourceLabel, sourceTag } from "@/lib/chat-source";
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("every source has a plain name, most specific first", () => {
-  assert.deepEqual(SOURCE_KINDS, ["ad", "campaign", "staff_link", "staff_number", "whatsapp", "facebook", "instagram", "email"]);
+  assert.deepEqual(SOURCE_KINDS, ["bayut", "dubizzle", "property_finder", "ad", "campaign", "staff_link", "staff_number", "whatsapp", "facebook", "instagram", "email"]);
   assert.equal(sourceLabel("ad"), "Facebook / Instagram ad");
   assert.equal(sourceLabel("campaign"), "Reply to a campaign");
   assert.equal(sourceLabel("staff_link"), "A staff member's link");

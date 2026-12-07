@@ -1,4 +1,5 @@
 import { getPool, withAllTenants } from "./client.js";
+import { CHAT_SOURCE_DETAIL, CHAT_SOURCE_KIND, chatSourceJoins } from "./chat-source.js";
 import type { BusinessSlug, ConversationSummary, ConversationChannel, ConversationSourceKind } from "@nexus/shared";
 
 interface ConversationSummaryRow {
@@ -141,25 +142,10 @@ export async function getConversationsForOrganization(
        (select la.category from lead_assessments la
          where la.conversation_id = c.id
          order by la.created_at desc limit 1) as lead_category,
-       -- WHERE IT CAME FROM (5 Dec 2026), most specific first, from what is
-       -- already recorded: the ad Meta named (116), a staff member's link
-       -- (074), a campaign sent before they first wrote, the channel, then the
-       -- staff member whose own number the chat is on (079).
-       case
-         when c.ad_referral is not null then 'ad'
-         when c.referred_by_employee_id is not null then 'staff_link'
-         when camp.name is not null then 'campaign'
-         when c.channel in ('facebook', 'instagram', 'email') then c.channel
-         when held.full_name is not null then 'staff_number'
-         else 'whatsapp'
-       end as source_kind,
-       case
-         when c.ad_referral is not null then nullif(left(c.ad_referral->>'headline', 120), '')
-         when c.referred_by_employee_id is not null then refr.full_name
-         when camp.name is not null then camp.name
-         when c.channel in ('facebook', 'instagram', 'email') then null
-         else held.full_name
-       end as source_detail,
+       -- WHERE IT CAME FROM (5 Dec 2026; one rule with Customers, 7 Dec):
+       -- see chat-source.ts.
+       ${CHAT_SOURCE_KIND("c")} as source_kind,
+       ${CHAT_SOURCE_DETAIL("c")} as source_detail,
        -- UNREAD FOR THIS READER: customer messages after their last look. A
        -- thread they have never opened counts from our last reply instead, so
        -- old history does not arrive as 40 unread.
@@ -183,36 +169,7 @@ export async function getConversationsForOrganization(
      from conversations c
      join contacts ct on ct.id = c.contact_id
      left join employees e on e.id = c.employee_id
-     left join employees refr on refr.id = c.referred_by_employee_id
-     -- When the customer first wrote in this chat.
-     left join lateral (
-       select min(mi.created_at) as at from messages mi
-        where mi.conversation_id = c.id and mi.direction = 'inbound'
-     ) fi on true
-     -- The latest campaign this customer was sent on THIS chat's channel, in the
-     -- 30 days BEFORE they first wrote (or at all, if they never have). One sent
-     -- after they wrote, months before, or on another channel did not bring them
-     -- (review fix, 6 Dec 2026).
-     left join lateral (
-       select coalesce(nullif(b.email_subject, ''), mt.meta_template_name, 'A campaign') as name
-         from broadcast_recipients br
-         join broadcasts b on b.id = br.broadcast_id
-         left join message_templates mt on mt.id = b.template_id
-        where br.contact_id = c.contact_id
-          and br.sent_at is not null
-          and coalesce(b.channel, 'whatsapp') = coalesce(c.channel, 'whatsapp')
-          and br.sent_at <= coalesce(fi.at, now())
-          and (fi.at is null or br.sent_at >= fi.at - interval '30 days')
-        order by br.sent_at desc
-        limit 1
-     ) camp on true
-     -- The staff member whose own WhatsApp line this chat is on.
-     left join lateral (
-       select eh.full_name from employees eh
-        where c.phone_number_id is not null and eh.whatsapp_phone_number_id = c.phone_number_id
-        order by eh.is_active desc
-        limit 1
-     ) held on true
+     ${chatSourceJoins("c")}
      left join conversation_reads rd on rd.conversation_id = c.id and rd.reader = $3
      left join lateral (
        select body, created_at, direction from messages

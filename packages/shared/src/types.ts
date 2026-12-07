@@ -184,6 +184,9 @@ export interface AgentConfig {
  * member's own number, or the channel itself.
  */
 export type ConversationSourceKind =
+  | "bayut"
+  | "dubizzle"
+  | "property_finder"
   | "ad"
   | "campaign"
   | "staff_link"
@@ -192,6 +195,12 @@ export type ConversationSourceKind =
   | "facebook"
   | "instagram"
   | "email";
+
+/**
+ * The Customers tab's chips (7 Dec 2026): every source falls into one. "direct"
+ * is a staff member's number, plain WhatsApp, Messenger, Instagram or email.
+ */
+export type CustomerChip = "bayut" | "dubizzle" | "property_finder" | "ad" | "campaign" | "staff_link" | "direct";
 
 export interface ConversationSource {
   kind: ConversationSourceKind;

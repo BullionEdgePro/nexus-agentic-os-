@@ -1,4 +1,4 @@
-import type { ConversationSource, ConversationSourceKind } from "@nexus/shared";
+import type { ConversationSource, ConversationSourceKind, CustomerChip } from "@nexus/shared";
 
 /**
  * Where a chat came from, in words (5 Dec 2026).
@@ -10,6 +10,9 @@ import type { ConversationSource, ConversationSourceKind } from "@nexus/shared";
  * lists them in.
  */
 export const SOURCE_KINDS: ConversationSourceKind[] = [
+  "bayut",
+  "dubizzle",
+  "property_finder",
   "ad",
   "campaign",
   "staff_link",
@@ -21,6 +24,9 @@ export const SOURCE_KINDS: ConversationSourceKind[] = [
 ];
 
 const LABELS: Record<ConversationSourceKind, string> = {
+  bayut: "Bayut",
+  dubizzle: "dubizzle",
+  property_finder: "Property Finder",
   ad: "Facebook / Instagram ad",
   campaign: "Reply to a campaign",
   staff_link: "A staff member's link",
@@ -43,6 +49,10 @@ export function sourceTag(source: ConversationSource | undefined | null): string
   if (!source) return null;
   const detail = source.detail?.trim() || null;
   switch (source.kind) {
+    case "bayut":
+    case "dubizzle":
+    case "property_finder":
+      return detail ? `${LABELS[source.kind]} · ${detail}` : LABELS[source.kind];
     case "ad":
       return detail ? `Ad · ${detail}` : "Ad";
     case "campaign":
@@ -53,5 +63,34 @@ export function sourceTag(source: ConversationSource | undefined | null): string
       return detail ? `${detail}'s number` : "A staff number";
     default:
       return null;
+  }
+}
+
+/**
+ * The Customers tab's chips (7 Dec 2026), in the order they show. Every source
+ * falls into exactly one; "Direct" is a staff number, plain WhatsApp,
+ * Messenger, Instagram or email.
+ */
+export const CUSTOMER_CHIPS: Array<{ chip: CustomerChip; label: string }> = [
+  { chip: "bayut", label: "Bayut" },
+  { chip: "dubizzle", label: "dubizzle" },
+  { chip: "property_finder", label: "Property Finder" },
+  { chip: "ad", label: "Meta ads" },
+  { chip: "campaign", label: "Campaign" },
+  { chip: "staff_link", label: "Staff link" },
+  { chip: "direct", label: "Direct" },
+];
+
+export function chipFor(kind: ConversationSourceKind): CustomerChip {
+  switch (kind) {
+    case "bayut":
+    case "dubizzle":
+    case "property_finder":
+    case "ad":
+    case "campaign":
+    case "staff_link":
+      return kind;
+    default:
+      return "direct";
   }
 }
