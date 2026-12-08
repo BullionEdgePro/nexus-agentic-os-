@@ -40,7 +40,7 @@
 import { getPool, withContactOwner } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import { ensureContactForServingBusiness } from "./contact-identity.js";
-import { withTenant, withAllTenants, acrossEveryBusiness } from "./client.js";
+import { withTenant, withAllTenants, acrossEveryBusiness, withServingTenant } from "./client.js";
 
 /**
  * "May this person see this contact?"
@@ -213,7 +213,13 @@ export async function addClient(input: AddClientInput): Promise<AddClientResult>
     capturedByEmployeeId: input.employeeId,
   });
 
-  const { rows } = await withTenant(ensured.ownerOrganizationId, () =>
+  // As the number's owner, on the connection in hand (8 Dec 2026): inside the
+  // staff member's own request a nested withTenant keeps their business, so on
+  // a shared number (SFS answers on Zipicka's) this update matched no row,
+  // toClient(undefined) threw and the request answered 500 -- the add form and
+  // "Add client" refused every NEW person. withServingTenant switches, checked
+  // against the shared number; with no ambient context it is withTenant.
+  const { rows } = await withServingTenant(ensured.ownerOrganizationId, () =>
     pool.query<Row>(
       `update contacts ct
           set owner_employee_id = $2,
