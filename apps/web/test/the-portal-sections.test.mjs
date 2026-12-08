@@ -200,7 +200,7 @@ test("once Bayut is connected, Bayut and dubizzle cannot be ticked by hand", () 
   assert.deepEqual(labels(ticks), ["Property Finder", "Meta", "TikTok"]);
   assert.match(ticks, /Bayut and dubizzle go on only by their switches in Portals\./);
   // Not connected: the boxes stay, as before.
-  assert.deepEqual(labels(handTicks(detail(READY))), ["Bayut", "Dubizzle", "Property Finder", "Meta", "TikTok"]);
+  assert.deepEqual(labels(handTicks(detail(READY))), ["Bayut", "dubizzle", "Property Finder", "Meta", "TikTok"]);
 });
 
 // "Make it automatically list on Bayut and dubizzle" (owner, 7 Dec 2026): with Bayut connected, a

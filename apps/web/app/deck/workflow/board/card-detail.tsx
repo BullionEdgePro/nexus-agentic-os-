@@ -46,7 +46,7 @@ import { ListingHelper } from "./listing-helper";
 
 const PORTAL_NAME: Record<Portal, string> = {
   bayut: "Bayut",
-  dubizzle: "Dubizzle",
+  dubizzle: "dubizzle",
   property_finder: "Property Finder",
   meta: "Meta",
   tiktok: "TikTok",
