@@ -1,4 +1,5 @@
 import type { AttentionItem } from "@nexus/shared";
+import { bayutRefusalLine } from "@/lib/workflow/bayut-refusal";
 
 /**
  * NEEDS ATTENTION FOR STAFF (7 Dec 2026, piece 2): the button and the line on
@@ -89,7 +90,7 @@ export function attentionLine(item: AttentionItem, now: Date = new Date()): { te
         const ended = dubaiDaysAhead(at, now) < 0;
         return { text: `Permit ${ended ? "ended" : "ends"} ${DAY.format(at)}`, late: ended };
       }
-      return { text: `Bayut refused it: ${item.reason?.trim() || "no reason given"}`, late: true };
+      return { text: `Bayut refused it: ${bayutRefusalLine(item.reason)}`, late: true };
     case "tagged":
       return { text: `Tagged ${item.reason ?? ""}`.trim(), late: false };
   }

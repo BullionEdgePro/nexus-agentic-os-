@@ -13,6 +13,7 @@ import {
   type BoardUnit,
   type PortalTarget,
 } from "@nexus/shared";
+import { bayutRefusalLine } from "@/lib/workflow/bayut-refusal";
 
 /**
  * A unit's Portals section (7 Nov 2026): one switch per portal, what each is
@@ -170,13 +171,13 @@ function bayutState(unit: BoardUnit, portal: BayutPortal, board: Board, timezone
   if (connection === "none") return "Waiting for the Bayut connection";
   if (connection === "token-refused") return "Bayut refused the token — an admin can check it in Portal settings";
   if (connection === "check-failed") return "Bayut could not be reached to check the token — an admin can check it again in Portal settings";
-  if (row.state === "refused") return `Bayut refused it: ${row.message ?? "no reason given"}`;
+  if (row.state === "refused") return `Bayut refused it: ${bayutRefusalLine(row.message)}`;
   if (awaited) {
     if (row.permitComment) return `Waiting for Bayut's permit check — ${row.permitComment}`;
     return `Sent to ${where}${row.publishedAt ? ` ${dayOf(row.publishedAt, timezone)}` : ""} — waiting for Bayut to publish it`;
   }
   if (row.state === "live") {
-    if (row.message) return `Live on ${where}, but Bayut refused the last change: ${row.message}`;
+    if (row.message) return `Live on ${where}, but Bayut refused the last change: ${bayutRefusalLine(row.message)}`;
     return `Live on ${where}${row.syncedAt ? ` — checked ${readAt(row.syncedAt, timezone)}` : ""}. Edit it here, not in Profolio.`;
   }
   if (row.state === "failed") return "Could not reach Bayut — trying again";

@@ -24,6 +24,7 @@ import { PortalsSection, isPublished, portalState, switchOnConfirm } from "@/app
 import { BayutLocationPicker, searchStart } from "@/app/deck/workflow/board/bayut-location";
 import { CardDetail } from "@/app/deck/workflow/board/card-detail";
 import { checkBayutToken, linkBayutAgent, removeBayutToken, saveBayutToken, searchBayutLocations } from "@/lib/api";
+import { bayutRefusalLine } from "@/lib/workflow/bayut-refusal";
 
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
 const noop = () => {};
@@ -86,7 +87,7 @@ test("Bayut's line, every row of the table, the first that applies winning", () 
   assert.equal(b({}, {}, { permitExpiresOn: "2026-11-01" }), "Off the portals: a permit that has not expired");
   assert.equal(b({}, { bayutConnection: "none" }), "Waiting for the Bayut connection");
   assert.equal(b({}, { bayutConnection: "token-refused" }), "Bayut refused the token — an admin can check it in Portal settings");
-  assert.equal(b({ state: "refused", message: "Permit number does not match", syncedAt: SYNCED }), "Bayut refused it: Permit number does not match");
+  assert.equal(b({ state: "refused", message: "Permit number does not match", syncedAt: SYNCED }), `Bayut refused it: ${bayutRefusalLine("Permit number does not match")}`);
   assert.equal(
     b({ state: "pending", permitComment: "Permit under review", publishedAt: ASKED }),
     "Waiting for Bayut's permit check — Permit under review"
@@ -94,7 +95,7 @@ test("Bayut's line, every row of the table, the first that applies winning", () 
   assert.equal(b({ state: "pending", publishedAt: ASKED }), "Sent to Bayut 23 Nov — waiting for Bayut to publish it");
   assert.equal(
     b({ state: "live", message: "Price must be a whole number", syncedAt: SYNCED }),
-    "Live on Bayut, but Bayut refused the last change: Price must be a whole number"
+    `Live on Bayut, but Bayut refused the last change: ${bayutRefusalLine("Price must be a whole number")}`
   );
   assert.equal(b({ state: "live", syncedAt: SYNCED }), "Live on Bayut — checked 10:42, 23 Nov. Edit it here, not in Profolio.");
   assert.equal(b({ state: "failed", message: "HTTP 503", publishedAt: ASKED }), "Could not reach Bayut — trying again");
@@ -116,10 +117,10 @@ test("dubizzle's line says dubizzle wherever the listing is; Bayut's connection,
   assert.equal(d({}, {}, { permitExpiresOn: "2026-11-01" }), "Off the portals: a permit that has not expired");
   assert.equal(d({}, { bayutConnection: "none" }), "Waiting for the Bayut connection");
   assert.equal(d({}, { bayutConnection: "token-refused" }), "Bayut refused the token — an admin can check it in Portal settings");
-  assert.equal(d({ state: "refused", message: "Duplicate listing" }), "Bayut refused it: Duplicate listing");
+  assert.equal(d({ state: "refused", message: "Duplicate listing" }), `Bayut refused it: ${bayutRefusalLine("Duplicate listing")}`);
   assert.equal(d({ state: "pending", permitComment: "Permit under review" }), "Waiting for Bayut's permit check — Permit under review");
   assert.equal(d({ state: "pending", publishedAt: ASKED }), "Sent to dubizzle 23 Nov — waiting for Bayut to publish it");
-  assert.equal(d({ state: "live", message: "Too many photos", syncedAt: SYNCED }), "Live on dubizzle, but Bayut refused the last change: Too many photos");
+  assert.equal(d({ state: "live", message: "Too many photos", syncedAt: SYNCED }), `Live on dubizzle, but Bayut refused the last change: ${bayutRefusalLine("Too many photos")}`);
   assert.equal(d({ state: "live", syncedAt: SYNCED }), "Live on dubizzle — checked 10:42, 23 Nov. Edit it here, not in Profolio.");
   assert.equal(d({ state: "failed" }), "Could not reach Bayut — trying again");
   assert.equal(d({ state: "unpublished", publishedAt: ASKED }), "Published less than a day ago — Nexus tries again 09:00, 24 Nov");

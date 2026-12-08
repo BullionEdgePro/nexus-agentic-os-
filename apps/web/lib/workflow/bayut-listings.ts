@@ -1,4 +1,5 @@
 import type { Board, BoardUnit } from "@nexus/shared";
+import { bayutRefusalLine } from "./bayut-refusal";
 
 /**
  * The admin's Bayut page (5 Dec 2026): every Bayut listing on the board in one
@@ -86,3 +87,20 @@ export const WHERE_WORD: Record<BayutWhere, string> = {
 /** Whether "Take off Bayut" applies: brought in, and live or in draft somewhere. */
 export const canTakeOff = (row: BayutRow) =>
   row.source === "bayut" && (["live", "draft"] as BayutWhere[]).some((w) => w === row.bayut || w === row.dubizzle);
+
+/**
+ * Why a listing Nexus made is not on Bayut (8 Dec 2026, the owner: "show to my
+ * staff also the reason why bayut if failed to list the property"): Bayut's
+ * reason and what to fix, as the unit's own window says it. A brought-in
+ * listing is managed in Profolio and has none; null when there is nothing to say.
+ */
+export function bayutWhy(row: BayutRow): string | null {
+  if (row.source !== "nexus") return null;
+  const { bayut, dubizzle } = row.unit.portals;
+  const refused = [bayut, dubizzle].find((p) => p.state === "refused");
+  if (refused) return `Bayut refused it: ${bayutRefusalLine(refused.message)}`;
+  const changed = [bayut, dubizzle].find((p) => p.state === "live" && p.message?.trim());
+  if (changed) return `Live, but Bayut refused the last change: ${bayutRefusalLine(changed.message)}`;
+  if (bayut.state === "failed" || dubizzle.state === "failed") return "Could not reach Bayut — Nexus tries again by itself.";
+  return null;
+}

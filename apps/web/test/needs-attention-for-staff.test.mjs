@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { attentionAction, attentionLine, staffSnoozeTimes } from "@/lib/attention";
+import { bayutRefusalLine } from "@/lib/workflow/bayut-refusal";
 
 const NOW = new Date("2026-12-07T10:00:00Z");
 const hoursBefore = (h) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
@@ -148,14 +149,14 @@ test("a viewing says today or tomorrow at a Dubai clock", () => {
   assert.equal(attentionLine(item({ kind: "viewing", at: "2026-12-08T07:00:00Z" }), NOW).text, "Viewing tomorrow 11:00");
 });
 
-test("a refused unit gives Bayut's reason, or says none was given", () => {
+test("a refused unit gives Bayut's reason and what to fix, or says none was given (8 Dec 2026)", () => {
   assert.deepEqual(
     attentionLine(item({ kind: "unit", problem: "refused", reason: "Permit number does not match" }), NOW),
-    { text: "Bayut refused it: Permit number does not match", late: true }
+    { text: `Bayut refused it: ${bayutRefusalLine("Permit number does not match")}`, late: true }
   );
   assert.equal(
     attentionLine(item({ kind: "unit", problem: "refused", reason: null }), NOW).text,
-    "Bayut refused it: no reason given"
+    "Bayut refused it: Bayut gave no reason. Ask an admin to look at it."
   );
 });
 

@@ -2,6 +2,7 @@ import { boardColumns, moveProblem, permitState, PORTAL_TARGETS, type Board, typ
 import { cardTitle } from "@/app/deck/workflow/board/board-card";
 import { isPublishedOn, PORTAL_LABEL, portalState } from "@/app/deck/workflow/board/portals-section";
 import { isMine } from "./board-layout";
+import { bayutRefusal } from "./bayut-refusal";
 
 /**
  * "My board" on My Day (25 Nov 2026): a staff member's own cards on the
@@ -58,7 +59,11 @@ function need(card: BoardCard, board: Board, timezone: string, now: number): Nee
   const expiresAt = card.permitExpiresOn ? Date.parse(`${card.permitExpiresOn}T00:00:00Z`) : 0;
   if (permit === "expired") return { rank: RANK.permitExpired, at: expiresAt, text: `${title} — permit expired` };
   const refused = PORTAL_TARGETS.find((p) => card.portals[p]?.wanted && card.portals[p]?.state === "refused");
-  if (refused) return { rank: RANK.refused, at: 0, text: `${title} — ${PORTAL_LABEL[refused]} refused it` };
+  if (refused) {
+    // Why, in Bayut's words (8 Dec 2026); the card itself says what to fix.
+    const why = card.portals[refused]?.message?.trim() ? `: ${bayutRefusal(card.portals[refused]?.message).said}` : "";
+    return { rank: RANK.refused, at: 0, text: `${title} — ${PORTAL_LABEL[refused]} refused it${why}` };
+  }
   if (permit === "expiring" && card.permitExpiresOn) {
     return { rank: RANK.permitExpiring, at: expiresAt, text: `${title} — permit expires ${dayMonth(card.permitExpiresOn)}` };
   }

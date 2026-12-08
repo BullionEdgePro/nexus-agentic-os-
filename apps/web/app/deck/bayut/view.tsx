@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { bayutPermitWords, type Board } from "@nexus/shared";
 import type { BayutStatusData } from "@/lib/api";
-import { WHERE_WORD, bayutCounts, bayutRows, canTakeOff, rowMatches, type BayutRow } from "@/lib/workflow/bayut-listings";
+import { WHERE_WORD, bayutCounts, bayutRows, bayutWhy, canTakeOff, rowMatches, type BayutRow } from "@/lib/workflow/bayut-listings";
 
 /** Profolio, Bayut's own dashboard (5 Dec 2026): opened in a new tab, never driven by Nexus. */
 export const BAYUT_PROFOLIO_URL = "https://www.bayut.com/profolio";
@@ -160,6 +160,7 @@ export function BayutListingsView({
             {shown.map((row) => {
               const u = row.unit;
               const ref = u.bayutImport?.bayutReference ?? u.bayutImport?.bayutId ?? null;
+              const why = bayutWhy(row);
               return (
                 <li key={u.id} className="wf-bayut-row">
                   {row.cover ? (
@@ -180,6 +181,11 @@ export function BayutListingsView({
                       {ref ? ` · Bayut ref ${ref}` : ""}
                       {bayutPermitWords(u.bayutImport?.permitStatus) ? ` · ${bayutPermitWords(u.bayutImport?.permitStatus)}` : ""}
                     </span>
+                    {why ? (
+                      <span className="wf-board-portal-warn wf-bayut-why" dir="auto">
+                        {why}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="wf-bayut-where">
                     <span className={`wf-bayut-chip is-${row.bayut}`}>Bayut: {WHERE_WORD[row.bayut]}</span>
