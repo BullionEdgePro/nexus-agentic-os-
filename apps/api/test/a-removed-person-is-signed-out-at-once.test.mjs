@@ -100,7 +100,8 @@ test("a removed person's open live inbox is closed within a minute", async () =>
   const hub = readFileSync(new URL("../src/ws/inbox-hub.ts", import.meta.url), "utf8");
   const sweep = hub.slice(hub.indexOf("const recheck = setInterval("));
   assert.ok(sweep.length > 0, "there is a periodic re-check");
-  assert.match(sweep.slice(0, 1200), /sessionHolderIsActive\(\{ employeeId: client\.employeeId \?\? undefined, adminId: client\.adminId \?\? undefined \}\)/);
+  // sessionHolder since 8 Dec 2026 (it also reads the business-admin flag).
+  assert.match(sweep.slice(0, 1200), /sessionHolder\(\{\s*employeeId: client\.employeeId \?\? undefined,\s*adminId: client\.adminId \?\? undefined,/);
   assert.match(sweep.slice(0, 1200), /client\.socket\.close\(4401/);
   assert.match(hub, /clearInterval\(recheck\)/);
 });

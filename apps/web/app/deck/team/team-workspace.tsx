@@ -18,6 +18,7 @@ import {
   getAssignedConversations,
   takeToOwnWhatsApp,
   issueAccessCode,
+  setBusinessAdmin,
   captureLead,
   getEmployeeLeads,
   labelLead,
@@ -288,6 +289,36 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
     }
   }
 
+  /**
+   * Make a staff member this business's admin, or not (8 Dec 2026, migration
+   * 119). They then see every chat, customer, task and unit of this business --
+   * never another business -- and still cannot change the team, Bayut settings,
+   * Bulk or exports. Asked first, like Remove: it widens what someone sees.
+   */
+  async function onToggleBusinessAdmin(member: TeamMember) {
+    const on = member.businessAdmin !== true;
+    const business_ = labelFor(business);
+    const question = on
+      ? `Make ${member.fullName} the admin of ${business_}? They will see every chat, customer, task and unit of ${business_} (no other business). Team, Bayut settings, Bulk and exports stay yours.`
+      : `${member.fullName} will see only their own work again. Continue?`;
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await setBusinessAdmin(business, member.id, on);
+      setNotice(
+        on
+          ? `${member.fullName} is now the admin of ${business_}. It takes effect on their next click.`
+          : `${member.fullName} sees only their own work again.`
+      );
+      await loadTeam(business);
+    } catch (err) {
+      setError(readable(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onRestore(person: RemovedTeamMember) {
     setBusy(true);
     setError("");
@@ -512,6 +543,7 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
                       <span className="rl">
                         {member.jobTitle ?? member.employeeCode}
                         {member.adminId && member.jobTitle !== "Admin" ? " · Admin" : ""}
+                        {member.businessAdmin ? ` · ${labelFor(business)} admin` : ""}
                       </span>
                     </span>
                     <span className="wa">
@@ -554,6 +586,22 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
                   >
                     Sign-in code
                   </button>
+                  {member.adminId ? null : (
+                    <button
+                      type="button"
+                      className="team-remove alt"
+                      disabled={busy}
+                      aria-pressed={member.businessAdmin === true}
+                      onClick={() => onToggleBusinessAdmin(member)}
+                      title={
+                        member.businessAdmin
+                          ? `${member.fullName} sees all of ${labelFor(business)}. Click to make them staff again.`
+                          : `Let ${member.fullName} see all of ${labelFor(business)}, and no other business`
+                      }
+                    >
+                      {member.businessAdmin ? "Admin ✓" : "Make admin"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="team-remove"

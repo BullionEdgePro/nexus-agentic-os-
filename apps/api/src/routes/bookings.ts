@@ -11,7 +11,7 @@ import {
   withSavepoint,
   type BookingStatus,
 } from "@nexus/db";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -74,7 +74,8 @@ bookingsRoute.get("/", async (c) => {
   // has no employee row and would filter down to nothing.
   // A staff member's list is their own without asking (22 Oct 2026); ?mine=1
   // used to be opt-in and the web pages never sent it.
-  const mine = scope.role !== "operator";
+  // ...and so does their business's own admin (migration 119), for that business.
+  const mine = !seesWholeBusiness(scope);
   // ?upcoming=1 hides what has already happened. Off by default: an operator
   // asking whether yesterday's viewing went ahead has to have somewhere to look.
   const upcomingOnly = c.req.query("upcoming") === "1";

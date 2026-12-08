@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { search } from "@nexus/db";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -34,6 +34,12 @@ searchRoute.get("/", async (c) => {
   }
 
   // A staff member finds their own clients and tasks, not their colleagues'.
-  const hits = await search(term, organizationId, 8, scope.role === "employee" ? scope.employeeId ?? "00000000-0000-0000-0000-000000000000" : null);
+  // Their business's admin (migration 119) finds anything in that business.
+  const hits = await search(
+    term,
+    organizationId,
+    8,
+    scope.role === "employee" && !seesWholeBusiness(scope) ? scope.employeeId ?? "00000000-0000-0000-0000-000000000000" : null
+  );
   return c.json({ hits, term });
 });

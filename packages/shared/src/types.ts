@@ -667,6 +667,11 @@ export interface Employee {
   humanFirst: boolean;
 
   isActive: boolean;
+  /**
+   * Their business's admin (migration 119, 8 Dec 2026): sees the whole of their
+   * own business, never another. Set only by an admin account.
+   */
+  businessAdmin?: boolean;
 }
 
 /** Outcome of the presence engine for one employee at one instant. */

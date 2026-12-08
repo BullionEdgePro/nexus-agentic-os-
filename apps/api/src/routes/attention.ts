@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { findOrganizationBySlug, listAttention } from "@nexus/db";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 
 /**
  * NEEDS ATTENTION (7 Dec 2026, piece 2; 8 Dec 2026).
@@ -19,7 +19,8 @@ export const attentionRoute = new Hono();
 
 attentionRoute.get("/:slug/attention", async (c) => {
   const scope = c.get("scope") as SessionScope | undefined;
-  const isAdmin = scope?.role === "operator";
+  // The admin, or the business's own admin (migration 119): the whole business.
+  const isAdmin = seesWholeBusiness(scope);
   const viewer = isAdmin ? null : scope?.role === "employee" ? (scope.employeeId ?? null) : null;
   if (!isAdmin && !viewer) {
     return c.json({ error: "Needs attention is a staff member's own list." }, 403);

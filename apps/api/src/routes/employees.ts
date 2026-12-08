@@ -9,6 +9,7 @@ import {
   createEmployee,
   freeEmployeeCode,
   deactivateEmployee,
+  setEmployeeBusinessAdmin,
   listRemovedEmployees,
   reactivateEmployee,
   assignConversationToEmployee,
@@ -61,7 +62,7 @@ import {
 import { publishInboxEvent } from "../lib/pubsub.js";
 import { buildHandoverBrief } from "@nexus/agents";
 import { assertPublicUrl } from "@nexus/knowledge";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 import { actorOf } from "../lib/actor.js";
 import { readStaffChanges, recordStaffChange } from "../lib/staff-changes.js";
@@ -242,6 +243,45 @@ employeesRoute.delete("/:slug/employees/:employeeId", async (c) => {
     "Employee removed from the rota"
   );
   return c.json({ deactivated: changed, employeeId: employee.id });
+});
+
+/**
+ * Make a staff member this business's admin, or not (migration 119, 8 Dec 2026).
+ *
+ * OWNER ONLY: an admin account. A business admin is still a staff member and is
+ * refused here, so nobody can grant it to themselves or a colleague. The person
+ * must be on THIS business's staff; an id from another business is "not found".
+ * Takes effect on their next click: requireAuth reads the flag on every request.
+ */
+employeesRoute.patch("/:slug/employees/:employeeId/business-admin", async (c) => {
+  if (scopeOf(c).role !== "operator") {
+    return c.json({ error: "Only the owner can make someone the business's admin." }, 403);
+  }
+  const organization = await findOrganizationBySlug(c.req.param("slug"));
+  if (!organization) return c.json({ error: "Organization not found" }, 404);
+
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Body must be JSON" }, 400);
+  }
+  if (typeof body.on !== "boolean") return c.json({ error: "on must be true or false." }, 400);
+
+  const employee = await findEmployeeById(c.req.param("employeeId"));
+  if (!employee || employee.organizationId !== organization.id) {
+    return c.json({ error: "Employee not found" }, 404);
+  }
+  if (body.on && !employee.isActive) return c.json({ error: "That person has been removed from the team." }, 400);
+
+  const changed = await setEmployeeBusinessAdmin(organization.id, employee.id, body.on);
+  if (!changed) return c.json({ error: "Employee not found" }, 404);
+  const actor = await actorOf(c);
+  logger.info(
+    { organizationSlug: organization.slug, employeeId: employee.id, fullName: employee.fullName, businessAdmin: body.on, by: actor.name, byId: actor.id },
+    body.on ? "Staff member made the business's admin" : "Staff member is no longer the business's admin"
+  );
+  return c.json({ employeeId: employee.id, businessAdmin: body.on });
 });
 
 /**
@@ -1046,7 +1086,7 @@ employeesRoute.get("/:slug/leads", async (c) => {
   // A staff member's leads are their own, whatever the query asks for.
   const leadScope = scopeOf(c);
   const employeeId =
-    leadScope.role === "employee" ? leadScope.employeeId ?? null : c.req.query("employeeId") || null;
+    leadScope.role === "employee" && !seesWholeBusiness(leadScope) ? leadScope.employeeId ?? null : c.req.query("employeeId") || null;
   const leads = await listEmployeeLeads(organization.id, employeeId);
 
   // The labels already given, folded in here rather than fetched separately by
@@ -1128,7 +1168,7 @@ employeesRoute.get("/:slug/employees/:employeeId/conversations", async (c) => {
   // A staff member asks for their own only — the id came from the URL, and a
   // colleague's list is the admin's to see (22 Oct 2026).
   const scope = scopeOf(c);
-  if (scope.role === "employee" && scope.employeeId !== employee.id) {
+  if (scope.role === "employee" && !seesWholeBusiness(scope) && scope.employeeId !== employee.id) {
     return c.json({ error: "Employee not found" }, 404);
   }
 

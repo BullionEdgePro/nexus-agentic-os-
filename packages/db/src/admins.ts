@@ -204,17 +204,38 @@ export async function listAdmins(): Promise<Array<Omit<AdminAccount, "passwordHa
  * any request has a business.
  */
 export async function sessionHolderIsActive(holder: { employeeId?: string; adminId?: string }): Promise<boolean> {
-  if (!holder.employeeId && !holder.adminId) return true;
+  return (await sessionHolder(holder)).active;
+}
+
+/**
+ * The same one lookup, and whether a staff member is their business's admin
+ * (migration 119, 8 Dec 2026). Read here, on every request, so the flag is never
+ * taken from the cookie and switching it off ends it on the next click.
+ * `businessAdmin` is true only for an active staff record of the business the
+ * session names: a session can never be an admin of any other business.
+ */
+export async function sessionHolder(holder: {
+  employeeId?: string;
+  adminId?: string;
+  organizationId?: string;
+}): Promise<{ active: boolean; businessAdmin: boolean }> {
+  if (!holder.employeeId && !holder.adminId) return { active: true, businessAdmin: false };
   return withAllTenants("session check: is the signed-in person still active", async () => {
+    let businessAdmin = false;
     if (holder.employeeId) {
-      const { rows } = await getPool().query(`select 1 from employees where id = $1 and is_active`, [holder.employeeId]);
-      if (rows.length === 0) return false;
+      const { rows } = await getPool().query<{ organization_id: string; is_business_admin: boolean }>(
+        `select organization_id, is_business_admin from employees where id = $1 and is_active`,
+        [holder.employeeId]
+      );
+      const row = rows[0];
+      if (!row) return { active: false, businessAdmin: false };
+      businessAdmin = row.is_business_admin === true && !!holder.organizationId && row.organization_id === holder.organizationId;
     }
     if (holder.adminId) {
       const { rows } = await getPool().query(`select 1 from admins where id = $1 and is_active`, [holder.adminId]);
-      if (rows.length === 0) return false;
+      if (rows.length === 0) return { active: false, businessAdmin: false };
     }
-    return true;
+    return { active: true, businessAdmin };
   });
 }
 

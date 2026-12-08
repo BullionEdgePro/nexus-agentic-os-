@@ -1,7 +1,8 @@
 import type { ServerType } from "@hono/node-server";
 import { WebSocketServer, WebSocket } from "ws";
 import type { InboxSocketEvent } from "@nexus/shared";
-import { conversationViewers, conversationVisibleTo, sessionHolderIsActive } from "@nexus/db";
+import { conversationViewers, sessionHolder } from "@nexus/db";
+import { hearsInboxEvent } from "./inbox-audience.js";
 import { subscribeToInboxEvents } from "../lib/pubsub.js";
 import { subscribeToTeamEvents, type TeamEvent } from "../lib/team-events.js";
 import { verifySessionToken, readCookie, SESSION_COOKIE } from "../lib/session.js";
@@ -24,6 +25,15 @@ interface Client {
   employeeId: string | null;
   /** The named admin behind an operator session, so their socket can be closed if they are removed. */
   adminId: string | null;
+  /** The staff member's business, for the business-admin check (migration 119). */
+  organizationId: string | null;
+  /**
+   * A staff member who is their business's admin (migration 119, 8 Dec 2026)
+   * hears every conversation of THEIR business -- organizationSlug still pins
+   * them to it. Read from the staff record at connect and on the one-minute
+   * re-check below, never from the cookie.
+   */
+  wholeBusiness: boolean;
   /**
    * Which stream this socket asked for (24 Oct 2026): the inbox at /ws, team
    * chat at /ws/team. Kept apart so a team message never rides the inbox
@@ -61,11 +71,12 @@ export function attachInboxWebSocketServer(httpServer: ServerType): () => void {
       const verified = await verifySessionToken(token, env.sessionSecret);
       // A removed person's cookie stops here too (audit, 4 Nov 2026), as on
       // every REST request (require-auth.ts).
-      const session =
-        verified &&
-        (await sessionHolderIsActive({ employeeId: verified.employeeId, adminId: verified.adminId }).catch(() => false))
-          ? verified
-          : null;
+      const holder = verified
+        ? await sessionHolder({ employeeId: verified.employeeId, adminId: verified.adminId, organizationId: verified.organizationId }).catch(
+            () => null
+          )
+        : null;
+      const session = verified && holder?.active ? verified : null;
       if (!session) {
         logger.warn("Rejected unauthenticated WebSocket upgrade on the inbox stream");
         socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
@@ -77,12 +88,22 @@ export function attachInboxWebSocketServer(httpServer: ServerType): () => void {
         const stream = url.pathname === TEAM_PATH ? "team" : "inbox";
         const client: Client =
           session.role === "operator"
-            ? { socket: ws, organizationSlug: url.searchParams.get("org"), employeeId: null, adminId: session.adminId ?? null, stream }
+            ? {
+                socket: ws,
+                organizationSlug: url.searchParams.get("org"),
+                employeeId: null,
+                adminId: session.adminId ?? null,
+                organizationId: null,
+                wholeBusiness: false,
+                stream,
+              }
             : {
                 socket: ws,
                 organizationSlug: session.organizationSlug ?? "",
                 employeeId: session.employeeId ?? "",
                 adminId: null,
+                organizationId: session.organizationId ?? null,
+                wholeBusiness: holder?.businessAdmin === true,
                 stream,
               };
         clients.add(client);
@@ -95,17 +116,20 @@ export function attachInboxWebSocketServer(httpServer: ServerType): () => void {
   const unsubscribe = subscribeToInboxEvents((event: InboxSocketEvent) => {
     void (async () => {
       const payload = JSON.stringify(event);
+      // A business admin is a candidate whatever the label: the event carries the
+      // slug of the number's OWNER, and the business serving the chat decides
+      // (inbox-audience.ts).
       const listening = [...clients].filter(
         (client) =>
           client.stream !== "team" &&
-          (!client.organizationSlug || client.organizationSlug === event.organizationSlug)
+          (!client.organizationSlug || client.organizationSlug === event.organizationSlug || client.wholeBusiness)
       );
       // Asked once per event, and only when a staff member is listening.
       const viewers = listening.some((client) => client.employeeId)
         ? await conversationViewers(event.conversationId).catch(() => null)
         : null;
       for (const client of listening) {
-        if (client.employeeId && !(viewers && conversationVisibleTo(viewers, client.employeeId))) continue;
+        if (!hearsInboxEvent(client, event, viewers)) continue;
         if (client.socket.readyState === WebSocket.OPEN) client.socket.send(payload);
       }
     })();
@@ -125,14 +149,20 @@ export function attachInboxWebSocketServer(httpServer: ServerType): () => void {
 
   // A removed person's open stream is closed within a minute (review, 4 Nov
   // 2026). The check at upgrade alone left an open tab receiving customer
-  // messages after its person was removed. A failed check leaves the socket be.
+  // messages after its person was removed. A failed check leaves the socket be,
+  // except that it stops hearing the whole business until a check succeeds.
+  // The same check notices a business-admin flag switched on or off.
   const recheck = setInterval(() => {
     void (async () => {
       for (const client of [...clients]) {
         if (!client.employeeId && !client.adminId) continue;
-        const active = await sessionHolderIsActive({ employeeId: client.employeeId ?? undefined, adminId: client.adminId ?? undefined }).catch(
-          () => true
-        );
+        const holder = await sessionHolder({
+          employeeId: client.employeeId ?? undefined,
+          adminId: client.adminId ?? undefined,
+          organizationId: client.organizationId ?? undefined,
+        }).catch(() => ({ active: true, businessAdmin: false }));
+        client.wholeBusiness = holder.businessAdmin;
+        const active = holder.active;
         if (!active) {
           clients.delete(client);
           client.socket.close(4401, "Your access to Nexus has been removed.");

@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { conversationViewers, conversationVisibleTo, findConversationById, getConversationRouting } from "@nexus/db";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -97,6 +97,10 @@ export const requireConversationScope: MiddlewareHandler = async (c, next) => {
       conversationId,
     });
   }
+
+  // Their business's admin (migration 119, 8 Dec 2026) opens any chat of THIS
+  // business -- the business check above has already run and still decides.
+  if (seesWholeBusiness(scope)) return next();
 
   // THE PERSON, NOT ONLY THE BUSINESS (22 Oct 2026). A staff member opened any
   // colleague's chat by id — messages, notes, details, tasks, AI summary — and

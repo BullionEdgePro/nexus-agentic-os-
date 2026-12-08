@@ -31,7 +31,8 @@ const read = (...p) => readFileSync(join(root, ...p), "utf8");
 const GUARD = read("apps", "api", "src", "middleware", "require-tenant-scope.ts");
 const ORGS = read("apps", "api", "src", "routes", "organizations.ts");
 const CONVERSATIONS = read("packages", "db", "src", "conversations.ts");
-const HUB = read("apps", "api", "src", "ws", "inbox-hub.ts");
+// The per-person rule moved to inbox-audience.ts (8 Dec 2026, business admins).
+const HUB = read("apps", "api", "src", "ws", "inbox-hub.ts") + read("apps", "api", "src", "ws", "inbox-audience.ts");
 
 const me = "11111111-1111-1111-1111-111111111111";
 const colleague = "22222222-2222-2222-2222-222222222222";

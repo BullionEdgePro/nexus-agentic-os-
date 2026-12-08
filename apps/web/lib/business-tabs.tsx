@@ -100,6 +100,8 @@ export function useVisibleBusinesses() {
   const [role, setRole] = useState<"operator" | "employee" | null>(null);
   const [mine, setMine] = useState<string | null>(null);
   const [myEmployeeId, setMyEmployeeId] = useState<string | null>(null);
+  // Their business's admin (migration 119): sees the whole of their one business.
+  const [businessAdmin, setBusinessAdmin] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -109,6 +111,7 @@ export function useVisibleBusinesses() {
         setRole(me.role);
         setMine(me.businessSlug);
         setMyEmployeeId(me.employeeId ?? null);
+        setBusinessAdmin(me.businessAdmin === true);
       })
       // FAILS CLOSED. If we cannot establish who is asking, the narrow answer
       // is the safe one: show nothing rather than every business's name to
@@ -118,6 +121,7 @@ export function useVisibleBusinesses() {
           setRole("employee");
           setMine(null);
           setMyEmployeeId(null);
+          setBusinessAdmin(false);
         }
       });
     return () => {
@@ -130,7 +134,7 @@ export function useVisibleBusinesses() {
     ? TENANTS.filter((tenant) => tenant.status !== "offline")
     : TENANTS.filter((tenant) => tenant.slug === mine);
 
-  return { businesses, isOperator, known: role !== null, mySlug: mine, myEmployeeId };
+  return { businesses, isOperator, known: role !== null, mySlug: mine, myEmployeeId, businessAdmin };
 }
 
 /**

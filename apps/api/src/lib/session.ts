@@ -69,6 +69,27 @@ export interface SessionScope {
    * account behind them at all.
    */
   adminId?: string;
+  /**
+   * This staff member is their business's admin (migration 119, 8 Dec 2026).
+   *
+   * NEVER FROM THE TOKEN: the decoder below builds the scope field by field and
+   * does not read it. Set only by requireAuth (and the inbox stream) from the
+   * staff record, on every request, and only for the business the session
+   * names. Ask `seesWholeBusiness`, not this field.
+   */
+  businessAdmin?: boolean;
+}
+
+/**
+ * Does this caller see the whole of the business they are in, rather than only
+ * their own work? An admin account does (it sees every business); a staff member
+ * does only when they are their business's admin. Their business never widens:
+ * a business admin is still an `employee` scope, so every business lock applies.
+ */
+export function seesWholeBusiness(scope: SessionScope | undefined | null): boolean {
+  if (!scope) return false;
+  if (scope.role === "operator") return true;
+  return scope.role === "employee" && scope.businessAdmin === true && !!scope.employeeId && !!scope.organizationId;
 }
 
 export async function verifySessionToken(

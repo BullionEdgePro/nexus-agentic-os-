@@ -7,7 +7,7 @@ import {
   updateAdminProfile,
   getPool,
 } from "@nexus/db";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -95,6 +95,10 @@ meRoute.get("/", async (c) => {
     employeeId: employee.id,
     fullName: employee.fullName,
     employeeCode: employee.employeeCode,
+    // Their business's admin (migration 119): the screens show the whole
+    // business. Taken from the scope requireAuth read from the staff record on
+    // this request, so it says exactly what the API will serve them.
+    businessAdmin: seesWholeBusiness(scope),
     businessName: organization?.name ?? null,
     businessSlug: organization?.slug ?? null,
     whatsappNumber: employee.whatsappNumber,

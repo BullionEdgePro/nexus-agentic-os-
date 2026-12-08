@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { env } from "../config/env.js";
 import { verifySessionToken, readCookie, SESSION_COOKIE, type SessionScope } from "../lib/session.js";
-import { findOrganizationBySlug, sessionHolderIsActive } from "@nexus/db";
+import { findOrganizationBySlug, sessionHolder } from "@nexus/db";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -108,7 +108,12 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   // Removed means signed out NOW (audit, 4 Nov 2026), not when the 12-hour
   // cookie runs out: a removed salesperson's open browser kept reading their
   // customers and replying as the business.
-  if (session && !(await sessionHolderIsActive({ employeeId: session.employeeId, adminId: session.adminId }))) {
+  // The same lookup says whether a staff member is their business's admin
+  // (migration 119): read here on every request, never from the cookie.
+  const holder = session
+    ? await sessionHolder({ employeeId: session.employeeId, adminId: session.adminId, organizationId: session.organizationId })
+    : null;
+  if (session && holder && !holder.active) {
     logger.warn({ sub: session.sub, path: c.req.path }, "Refused a session whose person was removed");
     return c.json(
       { error: "Your access to Nexus has been removed. Ask your manager if this is a mistake.", signedOut: "removed" },
@@ -118,7 +123,11 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   if (session) {
     c.set("operator", session.sub);
 
-    const viewing = await previewScope(c, session);
+    // Only a real staff session can be a business admin; "View as staff" builds
+    // a new scope below and never is one.
+    const signedIn: SessionScope =
+      session.role === "employee" && holder?.businessAdmin ? { ...session, businessAdmin: true } : session;
+    const viewing = await previewScope(c, signedIn);
     if ("error" in viewing) return c.json({ error: viewing.error }, 400);
 
     c.set("scope", viewing.scope);

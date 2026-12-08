@@ -222,14 +222,21 @@ export function conversationVisibleTo(
  */
 export async function conversationViewers(
   conversationId: string
-): Promise<{ employeeId: string | null; collaboratorIds: string[] } | null> {
+): Promise<{ employeeId: string | null; collaboratorIds: string[]; servingOrganizationId: string } | null> {
   return withAllTenants("conversation access: who it belongs to, checked before any scope exists", async () => {
-    const { rows } = await getPool().query<{ employee_id: string | null; collaborator_ids: string[] | null }>(
-      `select employee_id, collaborator_ids from conversations where id = $1`,
+    const { rows } = await getPool().query<{ employee_id: string | null; collaborator_ids: string[] | null; serving: string }>(
+      // The SERVING business too (8 Dec 2026): a business admin's live stream
+      // hears the chats their business serves, not every chat on its number.
+      `select employee_id, collaborator_ids, coalesce(routed_organization_id, organization_id) as serving
+         from conversations where id = $1`,
       [conversationId]
     );
     if (!rows[0]) return null;
-    return { employeeId: rows[0].employee_id, collaboratorIds: rows[0].collaborator_ids ?? [] };
+    return {
+      employeeId: rows[0].employee_id,
+      collaboratorIds: rows[0].collaborator_ids ?? [],
+      servingOrganizationId: rows[0].serving,
+    };
   });
 }
 

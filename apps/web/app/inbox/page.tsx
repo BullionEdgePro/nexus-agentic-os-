@@ -7,6 +7,7 @@ import { isBusinessScopedUserId, whatsAppAddressLabel } from "@nexus/shared";
 import { suggestReply, polishText, syncGmailInbox, readableError, attachmentUrl, getTeam } from "@/lib/api";
 import { useInboxStore } from "@/lib/store";
 import { activeFilterCount, filtersStartOpen, showsAssignee } from "@/lib/inbox-layout";
+import { hiddenFolder, showsOwnerFilter } from "@/lib/business-admin";
 import { useVisibleBusinesses } from "@/lib/business-tabs";
 import { AskColleague } from "./ask-colleague";
 import { SnoozeMenu } from "./snooze-menu";
@@ -310,7 +311,7 @@ export default function InboxPage() {
   // who is asking, it shows nothing rather than everything — a column of names
   // somebody cannot open teaches that the product is broken, and hands a staff
   // member the client list of businesses they have nothing to do with.
-  const { businesses, known, myEmployeeId } = useVisibleBusinesses();
+  const { businesses, known, myEmployeeId, businessAdmin } = useVisibleBusinesses();
 
   // Which folder is open. A staff member lands on "My chats" the moment we know
   // who they are — the question they came to answer ("who is waiting for me?")
@@ -605,9 +606,11 @@ export default function InboxPage() {
   const queues = useMemo(() => {
     const all = queueFolders(sla);
     // A staff member's list holds only their own chats (the server filters it
-    // since 22 Oct 2026), so "Unassigned" would always be empty for them.
-    return myEmployeeId ? all.filter((f) => f.key !== "unassigned") : all.filter((f) => f.key !== "mine");
-  }, [sla, myEmployeeId]);
+    // since 22 Oct 2026), so "Unassigned" would always be empty for them. Their
+    // business's admin (migration 119) gets the whole business: both folders.
+    const hidden = hiddenFolder(myEmployeeId, businessAdmin);
+    return all.filter((f) => f.key !== hidden);
+  }, [sla, myEmployeeId, businessAdmin]);
   const counts = useMemo(() => {
     const out = {} as Record<FolderKey, number>;
     for (const f of [...STATUS_FOLDERS, ...queues]) {
@@ -1038,8 +1041,8 @@ export default function InboxPage() {
 
         <h3 className="ibx-side-h">View</h3>
         <div className="ibx-filters">
-          {/* The admin's filter: a staff member sees only their own chats. */}
-          {!myEmployeeId ? (
+          {/* The admin's filter, and their business's admin's: a staff member sees only their own chats. */}
+          {showsOwnerFilter(myEmployeeId, businessAdmin) ? (
           <label className="ibx-filter">
             <span>Team member</span>
             <select

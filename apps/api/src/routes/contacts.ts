@@ -23,6 +23,7 @@ import {
   withServingTenant,
 } from "@nexus/db";
 import { logger } from "../lib/logger.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { rowFailure } from "../lib/row-failure.js";
 
 /**
@@ -68,8 +69,9 @@ function csvResponse(c: Context, csv: string, filename: string): Response {
  * private like conversations: a staff member sees the clients that are theirs.
  */
 function ownedBy(c: Context): string | null {
-  const scope = c.get("scope") as { role?: string; employeeId?: string } | undefined;
-  if (scope?.role === "operator") return null;
+  const scope = c.get("scope") as SessionScope | undefined;
+  // The admin, or the business's own admin (migration 119): the whole book.
+  if (seesWholeBusiness(scope)) return null;
   return scope?.employeeId ?? "00000000-0000-0000-0000-000000000000";
 }
 
@@ -208,8 +210,10 @@ contactsRoute.post("/:slug/contacts/import", async (c) => {
   const assignTo = typeof body?.assignTo === "string" && body.assignTo.trim() ? body.assignTo.trim() : null;
   let assignee: { id: string; fullName: string } | null = null;
   if (assignTo) {
-    const scope = c.get("scope") as { role?: string; employeeId?: string } | undefined;
-    if (scope?.role !== "operator" && scope?.employeeId !== assignTo) {
+    const scope = c.get("scope") as SessionScope | undefined;
+    // The business's own admin (migration 119) may fill any colleague's book;
+    // the check below still holds it to this business.
+    if (!seesWholeBusiness(scope) && scope?.employeeId !== assignTo) {
       // 400, not 403: this route never answers 403 (a distinguishable refusal
       // is how a shared number leaks who exists), even where nothing would leak.
       return c.json({ error: "You can only import into your own book." }, 400);

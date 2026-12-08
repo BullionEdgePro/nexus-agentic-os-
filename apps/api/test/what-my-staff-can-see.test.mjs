@@ -66,7 +66,7 @@ test("a script's bearer token is never downgraded", () => {
   // narrowing itself silently would look exactly like a job that ran and found
   // nothing to do.
   const bearerBranch = AUTH.indexOf('sub: "api-token"');
-  const cookieBranch = AUTH.indexOf("previewScope(c, session)");
+  const cookieBranch = AUTH.indexOf("previewScope(c, signedIn)");
   assert.ok(bearerBranch !== -1, "the bearer branch is gone");
   assert.ok(
     cookieBranch > bearerBranch,

@@ -22,7 +22,7 @@ const handler = (src, marker) => {
 
 test("a staff member asks only for their own conversations by employee id", () => {
   const body = handler(R("employees.ts"), 'employeesRoute.get("/:slug/employees/:employeeId/conversations"');
-  assert.match(body, /role === "employee" && scope\.employeeId !== employee\.id/);
+  assert.match(body, /role === "employee" && !seesWholeBusiness\(scope\) && scope\.employeeId !== employee\.id/);
 });
 
 test("a staff member's leads are their own, whatever the query says", () => {
@@ -50,15 +50,15 @@ test("exports of the whole customer base are the admin's", () => {
 });
 
 test("search finds a staff member's own things only", () => {
-  assert.match(R("search.ts"), /search\(term, organizationId, 8, scope\.role === "employee" \? scope\.employeeId/);
+  assert.match(R("search.ts"), /scope\.role === "employee" && !seesWholeBusiness\(scope\) \? scope\.employeeId/);
   const DB = read("packages", "db", "src", "search.ts");
   assert.match(DB, /owner_employee_id = \$\d+::uuid/);
   assert.match(DB, /t\.employee_id = \$\d+::uuid/);
 });
 
 test("tasks and bookings: a staff member's list is theirs without asking", () => {
-  assert.match(R("tasks.ts"), /const mine = scope\.role !== "operator";/);
-  assert.match(R("bookings.ts"), /const mine = scope\.role !== "operator";/);
+  assert.match(R("tasks.ts"), /const mine = !seesWholeBusiness\(scope\);/);
+  assert.match(R("bookings.ts"), /const mine = !seesWholeBusiness\(scope\);/);
 });
 
 test("findings: a staff member sees the ones about their own conversations", () => {

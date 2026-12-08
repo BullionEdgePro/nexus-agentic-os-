@@ -91,7 +91,7 @@ import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
 import { queueBayutCycle, queueBayutUnit } from "../queue/bayut-sync-queue.js";
 import { takeOffBayut } from "../services/bayut-take-off.js";
 import { queuePfCycle, queuePfUnit } from "../queue/pf-sync-queue.js";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 
 /**
  * The workflow board (3 Nov 2026): SFS staff move units and deals through the
@@ -113,7 +113,11 @@ export const workflowBoardRoute = new Hono();
 const scopeOf = (c: Context) => (c.get("scope") as SessionScope | undefined) ?? { sub: "unknown", role: "employee" as const };
 
 function viewerOf(scope: SessionScope): Viewer {
-  return scope.role === "operator" ? { employeeId: null, seesAll: true } : { employeeId: scope.employeeId ?? null, seesAll: false };
+  // Their business's admin (migration 119) sees every unit and deal of it, and
+  // keeps their own id so My board is still theirs.
+  return scope.role === "operator"
+    ? { employeeId: null, seesAll: true }
+    : { employeeId: scope.employeeId ?? null, seesAll: seesWholeBusiness(scope) };
 }
 
 function actorOf(scope: SessionScope): Actor | null {
@@ -1052,7 +1056,12 @@ workflowBoardRoute.get("/:slug/workflow-board/add-context", async (c) => {
   const { organization, answer } = await boardBusiness(c);
   if (!organization) return answer;
   const scope = scopeOf(c);
-  const agent = scope.role === "operator" ? (c.req.query("agent") || null) : (scope.employeeId ?? null);
+  const agent =
+    scope.role === "operator"
+      ? (c.req.query("agent") || null)
+      : seesWholeBusiness(scope)
+        ? (c.req.query("agent") || scope.employeeId || null)
+        : (scope.employeeId ?? null);
   if (agent && !/^[0-9a-f-]{36}$/i.test(agent)) return c.json({ error: "Invalid agent." }, 400);
   return c.json({ today: todayIn(organization.timezone), ...(await addFormContext(organization.id, agent)) });
 });

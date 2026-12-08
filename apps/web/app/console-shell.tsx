@@ -24,6 +24,8 @@ const MORE_KEY = "nexus.rail.more";
 import { deskFor, workflowFor } from "@nexus/shared";
 import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header-menus";
 import { fontVariables } from "@/lib/fonts";
+import { getMe, type Me } from "@/lib/api";
+import { railFootLabel } from "@/lib/business-admin";
 import "./deck/deck.css";
 import "./console-shell.css";
 import "./motion.css";
@@ -93,6 +95,23 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
   const labelFor = (item: (typeof NAV)[number]) => (role === "employee" && item.staffLabel) || item.label;
 
   const visible = visibleNav(role, mySlug);
+
+  // Whether a staff member is their business's admin (migration 119) is read
+  // from Me, which the API answers from the staff record -- never the cookie.
+  const [me, setMe] = useState<Pick<Me, "businessAdmin" | "businessName"> | null>(null);
+  useEffect(() => {
+    if (role !== "employee") return;
+    let cancelled = false;
+    getMe()
+      .then((fresh) => {
+        if (!cancelled) setMe({ businessAdmin: fresh.businessAdmin, businessName: fresh.businessName });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [role]);
+  const foot = railFootLabel(role, me);
 
   // The link itself, so the grouped run and the fallback render it identically.
   const link = (item: (typeof NAV)[number]) => (
@@ -196,8 +215,8 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
             </svg>
           </span>
           <span className="rail-foot-text">
-            <span className="rail-foot-name">{role === "operator" ? "Admin" : "Staff"}</span>
-            <span className="rail-foot-role">{role === "operator" ? "All businesses" : "Your own work"}</span>
+            <span className="rail-foot-name">{foot.name}</span>
+            <span className="rail-foot-role">{foot.role}</span>
           </span>
         </span>
         {/* Light or dark, and sound on or off, beside the way out. */}

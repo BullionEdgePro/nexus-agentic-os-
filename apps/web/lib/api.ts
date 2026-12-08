@@ -490,6 +490,8 @@ export interface TeamMember {
   id: string;
   employeeCode: string;
   fullName: string;
+  /** Their business's admin (migration 119, 8 Dec 2026); on the owner's Team list only. */
+  businessAdmin?: boolean;
   /** Set when this record is an admin's seat (migration 108). */
   adminId?: string | null;
   email?: string | null;
@@ -3160,6 +3162,8 @@ export interface Me {
   jobTitle: string | null;
   /** The zone this person's working hours and presence are read in. */
   timezone?: string | null;
+  /** Their business's admin (migration 119): the screens show the whole of their business. */
+  businessAdmin?: boolean;
   /**
    * Your own last sign-in, and what from.
    *
@@ -3175,6 +3179,18 @@ export interface Me {
 
 export function getMe(): Promise<Me> {
   return request("/api/me");
+}
+
+/** Make a staff member their business's admin, or not (owner only, migration 119). */
+export function setBusinessAdmin(
+  slug: BusinessSlug,
+  employeeId: string,
+  on: boolean
+): Promise<{ employeeId: string; businessAdmin: boolean }> {
+  return request(`/api/organizations/${slug}/employees/${employeeId}/business-admin`, {
+    method: "PATCH",
+    body: JSON.stringify({ on }),
+  });
 }
 
 // ============================================================

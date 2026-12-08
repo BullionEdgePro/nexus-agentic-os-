@@ -15,7 +15,7 @@ import {
 } from "@nexus/db";
 import { parseSocialAccounts } from "@nexus/employees";
 import { readerOf } from "../lib/actor.js";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 
 export const organizationsRoute = new Hono();
 
@@ -89,7 +89,9 @@ organizationsRoute.get("/:slug/conversations", async (c) => {
   const scope = c.get("scope") as SessionScope | undefined;
   const reader = readerOf(scope);
   // A staff member gets their own conversations only; the admin, the business.
-  const viewer = scope?.role === "employee" ? scope.employeeId ?? "00000000-0000-0000-0000-000000000000" : null;
+  // So does the business's own admin (migration 119), within this business.
+  const viewer =
+    scope?.role === "employee" && !seesWholeBusiness(scope) ? scope.employeeId ?? "00000000-0000-0000-0000-000000000000" : null;
   // The chat a link points at is listed even when empty, so a brand-new
   // customer's chat still opens; the staff rule above still decides who may
   // see it. 500, not 200: empty chats are now left out, and SFS alone has

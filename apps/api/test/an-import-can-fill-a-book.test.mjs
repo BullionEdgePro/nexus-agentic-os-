@@ -28,7 +28,7 @@ test("assignTo must be somebody in this business, checked before any row is touc
 
 test("a staff member may fill only their own book; the owner may fill anybody's", () => {
   assert.match(handlerBody, /You can only import into your own book\./);
-  assert.match(handlerBody, /role !== "operator"/);
+  assert.match(handlerBody, /!seesWholeBusiness\(scope\) && scope\?\.employeeId !== assignTo/);
 });
 
 test("a contact already in somebody else's book is not moved, and the row says whose", () => {

@@ -779,7 +779,8 @@
 /* A narrow panel: the row takes the full width, the buttons go under it. */
 @container roster (max-width: 540px) {
   .team-member { flex-basis: 100%; }
-  .team-list li > .team-remove.alt { margin-left: auto; }
+  /* Only the first button pushes right, so Sign-in code and Make admin sit together. */
+  .team-list li > .team-member + .team-remove.alt { margin-left: auto; }
 }
 /* Narrower still: the number moves under the name too. */
 @container roster (max-width: 380px) {

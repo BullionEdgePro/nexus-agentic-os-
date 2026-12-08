@@ -17,7 +17,7 @@ import {
   isolated,
 } from "@nexus/db";
 import { completeText } from "@nexus/agents";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 import { describeNow, localStamp, zonedLocalToUtc } from "../lib/zoned-time.js";
 
@@ -83,7 +83,8 @@ tasksRoute.get("/", async (c) => {
   // operator has no employee row, so for them it would filter to nothing.
   // A staff member's list is their own without asking (22 Oct 2026); ?mine=1
   // used to be opt-in and the web pages never sent it.
-  const mine = scope.role !== "operator";
+  // ...and so does their business's own admin (migration 119), for that business.
+  const mine = !seesWholeBusiness(scope);
 
   const [tasks, counts] = await Promise.all([
     listTasks({

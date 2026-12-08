@@ -34,6 +34,7 @@ interface EmployeeRow {
   last_login_device: string | null;
   human_first: boolean;
   is_active: boolean;
+  is_business_admin: boolean;
   whatsapp_verified_name: string | null;
   whatsapp_business_account_id: string | null;
   whatsapp_connected_at: string | null;
@@ -48,7 +49,7 @@ const EMPLOYEE_COLUMNS = `
   permissions, whatsapp_phone_number_id, whatsapp_number, timezone, working_hours, break_schedule, social_accounts,
   languages, skills, expertise, twin_enabled, ai_personality, response_style, knowledge_collection,
   escalation_rules, twin_disclosure, digital_signature, manual_presence, manual_presence_until,
-  last_seen_at, last_login_at, last_login_device, human_first, is_active,
+  last_seen_at, last_login_at, last_login_device, human_first, is_active, is_business_admin,
   whatsapp_verified_name, whatsapp_connected_at, whatsapp_quality_rating,
   can_broadcast, broadcast_monthly_cap, whatsapp_business_account_id, admin_id
 `;
@@ -93,6 +94,7 @@ function toEmployee(row: EmployeeRow): Employee {
     lastLoginDevice: row.last_login_device,
     humanFirst: row.human_first,
     isActive: row.is_active,
+    businessAdmin: row.is_business_admin === true,
     adminId: row.admin_id ?? null,
   };
 }
@@ -496,6 +498,20 @@ export async function deactivateEmployee(employeeId: string): Promise<boolean> {
   const { rowCount } = await getPool().query(
     `update employees set is_active = false, updated_at = now() where id = $1 and is_active = true`,
     [employeeId]
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/**
+ * Make a staff member their business's admin, or not (migration 119, 8 Dec 2026).
+ * Only within the business named: an id from another business changes nothing
+ * and answers false. Removed staff cannot be made admins.
+ */
+export async function setEmployeeBusinessAdmin(organizationId: string, employeeId: string, on: boolean): Promise<boolean> {
+  const { rowCount } = await getPool().query(
+    `update employees set is_business_admin = $3, updated_at = now()
+      where id = $2 and organization_id = $1 and (is_active or not $3)`,
+    [organizationId, employeeId, on]
   );
   return (rowCount ?? 0) > 0;
 }
