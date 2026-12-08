@@ -20,7 +20,7 @@ test("the admin's phone tabs: Inbox, Team, Attention, Overview", () => {
   assert.match(T, /export function MobileTabs\(\{ role \}: \{ role: "operator" \| "employee" \}\)/);
   assert.match(T, /\(role === "operator" \? ADMIN_TABS : TABS\)\.map\(/);
   // Staff keep theirs.
-  assert.match(T, /\{ href: "\/inbox", label: "Queue",/);
+  assert.match(T, /\{ href: "\/inbox", label: "Chat",/);
 });
 
 test("the shell gives both roles their tabs, and the admin a phone Menu with View as staff", () => {

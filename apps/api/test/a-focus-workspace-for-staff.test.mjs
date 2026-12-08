@@ -120,7 +120,7 @@ test("a swipe needs a finger and 96px, never fires on a scroll, and can be undon
 
 test("staff get Queue, Team, Follow-ups and Me at the bottom of a phone", () => {
   const TABS = read("apps", "web", "app", "mobile-tabs.tsx");
-  for (const label of ["Queue", "Team", "Follow-ups", "Me"]) assert.match(TABS, new RegExp(`label: "${label}"`));
+  for (const label of ["Chat", "Team", "Follow-ups", "Me"]) assert.match(TABS, new RegExp(`label: "${label}"`));
   assert.match(read("apps", "web", "app", "mobile-tabs.css"), /@media \(max-width: 759px\)/);
   assert.match(read("apps", "web", "app", "console-shell.tsx"), /role === "employee" \? <MobileTabs \/> : null/);
 });

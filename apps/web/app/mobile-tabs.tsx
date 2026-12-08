@@ -11,7 +11,7 @@ import { toneOf } from "@/lib/nav";
  * Shown under 760px only; the sidebar is still there for everything else.
  */
 const TABS = [
-  { href: "/inbox", label: "Queue", d: "M4 5h16v11H8l-4 4V5Z" },
+  { href: "/inbox", label: "Chat", d: "M4 5h16v11H8l-4 4V5Z" },
   {
     href: "/deck/team-chat",
     label: "Team",
