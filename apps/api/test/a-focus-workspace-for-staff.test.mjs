@@ -24,7 +24,7 @@ test("staff land on their queue: waiting, longest waiting first", () => {
   assert.match(landing, /setOldestFirst\(true\)/);
   assert.match(src, /\["awaiting", "Waiting"\]/);
   assert.match(src, /\["snoozed", "Snoozed"\]/);
-  assert.match(read("apps", "web", "lib", "nav.tsx"), /staffLabel: "My queue"/);
+  assert.match(read("apps", "web", "lib", "nav.tsx"), /staffLabel: "Chat"/);
 });
 
 test("each chat says why it matters", () => {
