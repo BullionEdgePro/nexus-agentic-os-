@@ -36,6 +36,7 @@ mock.module("@nexus/db", {
     ensureContactForServingBusiness: async () => { throw new Error("ensureContactForServingBusiness is not part of this test"); },
     findOwners: async () => { throw new Error("findOwners is not part of this test"); },
     listClients: async () => { throw new Error("listClients is not part of this test"); },
+    liveListings: async () => { throw new Error("liveListings is not part of this test"); },
     listUnitNow: async () => { throw new Error("listUnitNow is not part of this test"); },
     ownerInBook: async () => { throw new Error("ownerInBook is not part of this test"); },
     setPersonTags: async () => { throw new Error("setPersonTags is not part of this test"); },

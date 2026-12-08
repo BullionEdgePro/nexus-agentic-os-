@@ -4,6 +4,7 @@ import type {
   Board,
   BoardDeal,
   BoardUnit,
+  LiveListing,
   BusinessSlug,
   CardMove,
   CustomerFilter,
@@ -3079,6 +3080,11 @@ export type BayutStatusData = {
 
 export function getBayutStatus(slug: BusinessSlug): Promise<BayutStatusData> {
   return request(`/api/organizations/${slug}/workflow-board/bayut`);
+}
+
+/** Every listing of the business live on Bayut or dubizzle, for everyone there (8 Dec 2026). */
+export function getLiveListings(slug: BusinessSlug): Promise<{ listings: LiveListing[] }> {
+  return request(`/api/organizations/${slug}/workflow-board/bayut/live`);
 }
 
 /** Bayut's deep locations matching `q` (3+ characters) in the unit's city (blank is Dubai), for a card's Bayut location. */

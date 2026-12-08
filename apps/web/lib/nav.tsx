@@ -409,11 +409,12 @@ export const NAV: NavItem[] = [
   },
   {
     href: "/deck/bayut",
-    label: "Bayut",
+    label: "Bayut / dubizzle",
     needsWorkflow: true,
     // Every Bayut listing on the board, the switch that brings the account's
     // Bayut listings in, and "Take off Bayut" (5 Dec 2026). Staff use it too,
-    // for the listings they list; the switch stays an admin's.
+    // for the listings they list; the switch stays an admin's. Since 8 Dec 2026
+    // everyone also sees every listing live on Bayut or dubizzle, colleagues' too.
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <path d="M4 11.5L12 5l8 6.5" />

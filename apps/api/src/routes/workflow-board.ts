@@ -57,6 +57,7 @@ import {
   ensureContactForServingBusiness,
   findOwners,
   listClients,
+  liveListings,
   listUnitNow,
   ownerInBook,
   setPersonTags,
@@ -924,6 +925,21 @@ workflowBoardRoute.get("/:slug/workflow-board/bayut", async (c) => {
     },
     bayutImport: await bayutImportSummary(organization.id),
   });
+});
+
+// Bayut / dubizzle (8 Dec 2026), the owner: "all staff can seen it all live lising in both
+// website". Every open listing live on Bayut or dubizzle, for everyone at the business,
+// colleagues' included; only what the portals show. The viewer is the session's own.
+workflowBoardRoute.get("/:slug/workflow-board/bayut/live", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const { agencyName } = await bayutConnectionView(organization.id);
+  const listings = await liveListings(organization.id, viewerOf(scopeOf(c)), {
+    agencyName,
+    photoUrl: (photoId) => `${apiBaseUrl()}/portal-photos/${photoId}.jpg`,
+  });
+  c.header("cache-control", "no-store");
+  return c.json({ listings });
 });
 
 // "Bring our Bayut listings onto the board" (5 Dec 2026): on runs a cycle at once.

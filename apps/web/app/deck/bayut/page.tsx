@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BUSINESSES_WITH_WORKFLOW, type Board, type BusinessSlug } from "@nexus/shared";
+import { BUSINESSES_WITH_WORKFLOW, type Board, type BusinessSlug, type LiveListing } from "@nexus/shared";
 import { useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import {
   checkBayutNow,
   getBayutStatus,
+  getLiveListings,
   getWorkflowBoard,
   readableError,
   setBayutImportOn,
@@ -24,7 +25,9 @@ import "../workflow/workflow.css";
 import "../../kit/load-states.css";
 
 /**
- * Bayut (5 Dec 2026): the business's Bayut connection, the switch
+ * Bayut / dubizzle (5 Dec 2026; renamed 8 Dec 2026, when every listing live on
+ * Bayut or dubizzle became visible to everyone at the business — the owner: "all
+ * staff can seen it all live lising in both website"): the business's Bayut connection, the switch
  * that brings its Bayut listings onto the board, "Check Bayut now", every Bayut
  * listing on the board with where it is, and "Take off Bayut" for the ones
  * brought in — Profolio now sends staff to their CRM to delete a listing.
@@ -40,6 +43,7 @@ export default function BayutPage() {
   const [slug, setSlug] = useState<BusinessSlug | null>(null);
   const [settings, setSettings] = useState<BayutStatusData | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
+  const [live, setLive] = useState<LiveListing[] | null>(null);
   const [problem, setProblem] = useState("");
   const [message, setMessage] = useState("");
 
@@ -51,9 +55,10 @@ export default function BayutPage() {
   const load = useCallback(async () => {
     if (!slug) return;
     try {
-      const [s, b] = await Promise.all([getBayutStatus(slug), getWorkflowBoard(slug)]);
+      const [s, b, l] = await Promise.all([getBayutStatus(slug), getWorkflowBoard(slug), getLiveListings(slug)]);
       setSettings(s);
       setBoard(b);
+      setLive(l.listings);
       setProblem("");
     } catch (err) {
       setProblem(readableError(err));
@@ -76,7 +81,7 @@ export default function BayutPage() {
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root wf-page">
         <header className="act-head wf-title">
-          <h1>Bayut{slug ? ` · ${nameOf(slug)}` : ""}</h1>
+          <h1>Bayut / dubizzle{slug ? ` · ${nameOf(slug)}` : ""}</h1>
         </header>
         <div className="kit-pills wf-bayut-links">
           <a className="kit-pill quiet" href={BAYUT_PROFOLIO_URL} target="_blank" rel="noreferrer noopener">
@@ -105,6 +110,7 @@ export default function BayutPage() {
             timezone="Asia/Dubai"
             message={message}
             canSwitch={isOperator}
+            live={live}
             photoSrc={(unitId, photoId) => unitPhotoUrl(slug, unitId, photoId)}
             cardHref={(unitId) => `/deck/workflow?business=${encodeURIComponent(slug)}&card=${encodeURIComponent(unitId)}`}
             onImport={async (on) => {

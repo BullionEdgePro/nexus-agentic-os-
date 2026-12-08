@@ -46,6 +46,7 @@ export * from "./client-book.js";
 export * from "./staff-work.js";
 export * from "./workflow-audit.js";
 export * from "./workflow-board.js";
+export * from "./live-listings.js";
 export * from "./client-desk.js";
 export * from "./portal-listings.js";
 export * from "./pf-connection.js";

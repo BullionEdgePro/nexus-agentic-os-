@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { bayutPermitWords, type Board } from "@nexus/shared";
 import type { BayutStatusData } from "@/lib/api";
+import type { LiveListing } from "@nexus/shared";
+import { LiveListingsSection } from "./live-listings";
 import { WHERE_WORD, bayutCounts, bayutRows, bayutWhy, canTakeOff, rowMatches, type BayutRow } from "@/lib/workflow/bayut-listings";
 
 /** Profolio, Bayut's own dashboard (5 Dec 2026): opened in a new tab, never driven by Nexus. */
@@ -41,6 +43,7 @@ export function BayutListingsView({
   photoSrc,
   cardHref,
   canSwitch = true,
+  live,
   onImport,
   onCheckNow,
   onRefresh,
@@ -50,6 +53,8 @@ export function BayutListingsView({
   board: Board;
   /** An admin's: the switch. Staff see it, and their own listings only (5 Dec 2026). */
   canSwitch?: boolean;
+  /** Every listing of the business live on Bayut or dubizzle (8 Dec 2026); null while it loads, undefined to leave it out. */
+  live?: LiveListing[] | null;
   timezone: string;
   message: string;
   photoSrc: (unitId: string, photoId: string) => string;
@@ -135,7 +140,10 @@ export function BayutListingsView({
         </li>
       </ul>
 
+      {live !== undefined ? <LiveListingsSection listings={live} cardHref={cardHref} /> : null}
+
       <section className="wf-window-part">
+        <h2 className="wf-live-title">{canSwitch ? "Every Bayut listing on the board" : "Your listings"}</h2>
         <label htmlFor="bayut-search" className="wf-bayut-search-label">
           Search
         </label>

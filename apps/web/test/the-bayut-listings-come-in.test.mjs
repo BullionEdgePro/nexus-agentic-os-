@@ -150,7 +150,7 @@ test("without a token the page says so and offers no switch", () => {
 
 test("everyone at a business with a workflow has a Bayut door in the Work section", () => {
   const door = NAV.find((n) => n.href === "/deck/bayut");
-  assert.equal(door?.label, "Bayut");
+  assert.equal(door?.label, "Bayut / dubizzle", "renamed 8 Dec 2026");
   assert.equal(door?.operatorOnly, undefined, "staff use the page too (5 Dec 2026)");
   assert.equal(door?.needsWorkflow, true, "only where there is a board: SFS");
   assert.ok(NAV_GROUPS.find((g) => g.title === "Work")?.hrefs.includes("/deck/bayut"));

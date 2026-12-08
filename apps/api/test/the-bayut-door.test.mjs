@@ -53,6 +53,7 @@ mock.module("@nexus/db", {
     ensureContactForServingBusiness: async () => { throw new Error("ensureContactForServingBusiness is not part of this test"); },
     findOwners: async () => { throw new Error("findOwners is not part of this test"); },
     listClients: async () => { throw new Error("listClients is not part of this test"); },
+    liveListings: stub("liveListings"),
     listUnitNow: async () => { throw new Error("listUnitNow is not part of this test"); },
     ownerInBook: async () => { throw new Error("ownerInBook is not part of this test"); },
     setPersonTags: async () => { throw new Error("setPersonTags is not part of this test"); },
@@ -717,6 +718,25 @@ test("the Bayut status: staff see the connection and the switch, never the token
   const admin = await (await json(ADMIN, "GET", "/bayut")).json();
   assert.equal(admin.bayut.tokenEnding, "9z8y");
   assert.equal((await json(PREVIEW, "GET", "/bayut")).status, 200, "a preview looks");
+});
+
+// Bayut / dubizzle (8 Dec 2026): every staff member sees every live listing of the business.
+test("everyone at the business gets its live listings, as themselves; covers at the public photo address", async () => {
+  answers.bayutConnectionView = SAVED;
+  answers.liveListings = [{ unitId: "u1", canOpen: false, title: "Rinal's villa" }];
+  const staff = await json(STAFF, "GET", "/bayut/live");
+  assert.equal(staff.status, 200);
+  assert.equal(staff.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await staff.json(), { listings: answers.liveListings });
+  const [[org, viewer, opts]] = called("liveListings");
+  assert.equal(org, SFS.id);
+  assert.deepEqual(viewer, { employeeId: "emp-aisha", seesAll: false }, "the viewer is the session's staff member, never a parameter");
+  assert.equal(opts.agencyName, AGENCY_NAME);
+  assert.match(opts.photoUrl("abc"), /\/portal-photos\/abc\.jpg$/);
+
+  assert.equal((await json(ADMIN, "GET", "/bayut/live")).status, 200);
+  assert.equal(called("liveListings")[1][1].seesAll, true, "an admin sees every card");
+  assert.equal((await json(PREVIEW, "GET", "/bayut/live")).status, 200, "a preview looks");
 });
 
 test("the switch on saves and runs a cycle at once; off only saves; the settings carry the summary", async () => {
