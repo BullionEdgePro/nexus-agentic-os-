@@ -18,6 +18,11 @@ import {
   pauseAiForContact,
   getConversationRouting,
   setEmployeeAccessCodeHash,
+  setFirstAccessCodeHash,
+  employeesWithAccessCode,
+  signInIdentifierTaken,
+  freeSignInCode,
+  findAdminByEmail,
   updateEmployeeSchedule,
   assignEmployeeWhatsAppNumber,
   listCalendars,
@@ -105,8 +110,22 @@ employeesRoute.get("/:slug/employees", async (c) => {
   // every staff member each colleague's email, phone number, rota, and the time
   // and device of their last sign-in. The owner still gets everything.
   if (scopeOf(c).role !== "operator") {
+    // Their business's admin (8 Dec 2026) also learns who is waiting for a first
+    // sign-in -- a yes/no, never the code or its hash -- so they can give one.
+    const scope = scopeOf(c);
+    const firstCodeFor = seesWholeBusiness(scope) && scope.organizationId === organization.id ? await employeesWithAccessCode(organization.id) : null;
     return c.json({
       employees: employees.map((employee) => ({
+        ...(firstCodeFor
+          ? {
+              canGiveFirstCode:
+                employee.isActive &&
+                !firstCodeFor.has(employee.id) &&
+                !employee.adminId &&
+                employee.businessAdmin !== true &&
+                employee.id !== scope.employeeId,
+            }
+          : {}),
         id: employee.id,
         employeeCode: employee.employeeCode,
         fullName: employee.fullName,
@@ -147,11 +166,20 @@ employeesRoute.post("/:slug/employees", async (c) => {
   // OWNER ONLY (2026-09-28). requireTenantScope pins the :slug to the caller's
   // business and nothing else — so any staff member could add people to their
   // own business, each one a new sign-in waiting to be issued.
-  if (scopeOf(c).role !== "operator") {
+  //
+  // AND THE BUSINESS'S OWN ADMIN (8 Dec 2026, the owner: "pooja can add new staff
+  // member on sfs international"): to their own business only, with the person's
+  // name, title and contact details. The AI settings stay the owner's.
+  const scope = scopeOf(c);
+  const businessAdmin = scope.role === "employee" && seesWholeBusiness(scope);
+  if (scope.role !== "operator" && !businessAdmin) {
     return c.json({ error: "Only the owner can add staff." }, 403);
   }
   const organization = await findOrganizationBySlug(c.req.param("slug"));
   if (!organization) return c.json({ error: "Organization not found" }, 404);
+  if (businessAdmin && organization.id !== scope.organizationId) {
+    return c.json({ error: "Only the owner can add staff." }, 403);
+  }
 
   let body: Record<string, unknown>;
   try {
@@ -172,16 +200,23 @@ employeesRoute.post("/:slug/employees", async (c) => {
   // to make one from, gets one too -- while a typed code that is taken is refused.
   const typed = typeof body.employeeCode === "string" && body.employeeCode.trim() ? body.employeeCode.trim().toLowerCase() : null;
   let employeeCode: string;
+  // A business admin's newcomer (8 Dec 2026) gets a sign-in NO business uses yet
+  // as a code or an email: sign-in searches every business and refuses two
+  // matches, so a duplicate would lock out the other person.
   if (typed) {
     if ((await freeEmployeeCode(organization.id, typed)) !== typed) {
       return c.json({ error: "That staff code is already in use in this business. Choose another." }, 409);
+    }
+    if (businessAdmin && (await signInIdentifierTaken(typed))) {
+      return c.json({ error: "That staff code is already someone's sign-in. Choose another." }, 409);
     }
     employeeCode = typed;
   } else {
     const fromName = fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     // Named for the business when the name gives nothing (review, 4 Nov 2026):
     // a bare "staff" in every business made code sign-in refuse it as ambiguous.
-    employeeCode = await freeEmployeeCode(organization.id, fromName || `${organization.slug}-staff`);
+    const base = fromName || `${organization.slug}-staff`;
+    employeeCode = businessAdmin ? await freeSignInCode(base) : await freeEmployeeCode(organization.id, base);
   }
 
   // Validated rather than stored as typed: an unusable number here produces a
@@ -195,25 +230,46 @@ employeesRoute.post("/:slug/employees", async (c) => {
     );
   }
 
+  const email = typeof body.email === "string" ? body.email.trim() || null : null;
+  // An admin account's email on a staff record would be linked to that account
+  // when it connects for this business (ensureAdminSeat) -- a seat a business
+  // admin could have given a sign-in to. Theirs to refuse; the owner may.
+  if (businessAdmin && email && (await findAdminByEmail(email))) {
+    return c.json({ error: "That email belongs to an admin account. Use the person's own email, or ask the owner." }, 409);
+  }
+  if (businessAdmin && email && (await signInIdentifierTaken(email))) {
+    return c.json({ error: "Someone already signs in with that email. Use the person's own email, or leave it empty." }, 409);
+  }
+  // The AI twin's settings are the owner's: a business admin's newcomer gets the defaults.
+  const aiSettings = businessAdmin
+    ? {}
+    : {
+        twinEnabled: typeof body.twinEnabled === "boolean" ? body.twinEnabled : undefined,
+        aiPersonality: typeof body.aiPersonality === "string" ? body.aiPersonality.trim() || null : null,
+        responseStyle: typeof body.responseStyle === "string" ? body.responseStyle.trim() || null : null,
+        humanFirst: typeof body.humanFirst === "boolean" ? body.humanFirst : undefined,
+      };
+
   const employee = await createEmployee({
     organizationId: organization.id,
     employeeCode,
     fullName,
-    email: typeof body.email === "string" ? body.email.trim() || null : null,
+    email,
     jobTitle: typeof body.jobTitle === "string" ? body.jobTitle.trim() || null : null,
     department: typeof body.department === "string" ? body.department.trim() || null : null,
     whatsappNumber: rawWhatsApp?.trim() || null,
     timezone: typeof body.timezone === "string" ? body.timezone : undefined,
     languages: Array.isArray(body.languages) ? (body.languages as string[]) : undefined,
     skills: Array.isArray(body.skills) ? (body.skills as string[]) : undefined,
-    twinEnabled: typeof body.twinEnabled === "boolean" ? body.twinEnabled : undefined,
-    aiPersonality: typeof body.aiPersonality === "string" ? body.aiPersonality.trim() || null : null,
-    responseStyle: typeof body.responseStyle === "string" ? body.responseStyle.trim() || null : null,
-    humanFirst: typeof body.humanFirst === "boolean" ? body.humanFirst : undefined,
+    ...aiSettings,
   });
 
   logger.info(
-    { organizationSlug: organization.slug, employeeCode: employee.employeeCode },
+    {
+      organizationSlug: organization.slug,
+      employeeCode: employee.employeeCode,
+      addedBy: businessAdmin ? { employeeId: scope.employeeId, businessAdmin: true } : { adminId: scope.adminId ?? null },
+    },
     "Employee profile saved"
   );
 
@@ -973,13 +1029,21 @@ employeesRoute.post("/:slug/whatsapp-numbers/:phoneNumberId/verify", async (c) =
 });
 
 employeesRoute.post("/:slug/employees/:employeeId/access-code", async (c) => {
-  const scope = c.get("scope");
-  if (scope?.role !== "operator") {
+  // The owner issues and re-issues anyone's. Their business's admin (8 Dec 2026)
+  // gives a newcomer their FIRST code and nothing more: never a colleague who
+  // already signs in (that would let them become that colleague), never an admin
+  // account's seat, a business admin, or themselves.
+  const scope = c.get("scope") as SessionScope | undefined;
+  const businessAdmin = scope?.role === "employee" && seesWholeBusiness(scope);
+  if (scope?.role !== "operator" && !businessAdmin) {
     return c.json({ error: "Only the operator can issue access codes." }, 403);
   }
 
   const organization = await findOrganizationBySlug(c.req.param("slug"));
   if (!organization) return c.json({ error: "Organization not found" }, 404);
+  if (businessAdmin && organization.id !== scope?.organizationId) {
+    return c.json({ error: "Only the owner can issue this sign-in." }, 403);
+  }
 
   const employee = await findEmployeeById(c.req.param("employeeId"));
   if (!employee || employee.organizationId !== organization.id) {
@@ -990,11 +1054,27 @@ employeesRoute.post("/:slug/employees/:employeeId/access-code", async (c) => {
   }
 
   const accessCode = generateAccessCode();
-  const stored = await setEmployeeAccessCodeHash(employee.id, hashAccessCode(accessCode));
-  if (!stored) return c.json({ error: "Could not set an access code for that employee." }, 500);
+  if (businessAdmin) {
+    const theirs =
+      employee.id === scope?.employeeId ||
+      !!employee.adminId ||
+      employee.businessAdmin === true ||
+      (!!employee.email && !!(await findAdminByEmail(employee.email)));
+    const given = !theirs && (await setFirstAccessCodeHash(organization.id, employee.id, hashAccessCode(accessCode)));
+    if (!given) {
+      return c.json({ error: "This person already has a sign-in, or theirs is the owner's to give. Ask the owner for a new code." }, 403);
+    }
+  } else {
+    const stored = await setEmployeeAccessCodeHash(employee.id, hashAccessCode(accessCode));
+    if (!stored) return c.json({ error: "Could not set an access code for that employee." }, 500);
+  }
 
   logger.info(
-    { organizationSlug: organization.slug, employeeId: employee.id },
+    {
+      organizationSlug: organization.slug,
+      employeeId: employee.id,
+      issuedBy: businessAdmin ? { employeeId: scope?.employeeId, businessAdmin: true, firstCode: true } : { adminId: scope?.adminId ?? null },
+    },
     "Access code issued for employee"
   );
 

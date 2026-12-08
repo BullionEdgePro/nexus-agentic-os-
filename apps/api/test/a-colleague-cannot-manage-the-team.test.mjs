@@ -21,8 +21,12 @@ const handler = (start) => {
   return ROUTE.slice(at, ROUTE.indexOf("\n});", at));
 };
 
-test("only the owner adds or removes staff", () => {
-  assert.match(handler('employeesRoute.post("/:slug/employees"'), /scopeOf\(c\)\.role !== "operator"/);
+test("only the owner removes staff; the owner, or the business's own admin (8 Dec 2026), adds them", () => {
+  // Who exactly may add, and to which business only, is proven against a real
+  // database in a-business-admin-sees-only-their-business.test.mjs.
+  const add = handler('employeesRoute.post("/:slug/employees"');
+  assert.match(add, /const businessAdmin = scope\.role === "employee" && seesWholeBusiness\(scope\);/);
+  assert.match(add, /scope\.role !== "operator" && !businessAdmin/);
   assert.match(handler('employeesRoute.delete("/:slug/employees/:employeeId"'), /scopeOf\(c\)\.role !== "operator"/);
 });
 

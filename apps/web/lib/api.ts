@@ -492,6 +492,8 @@ export interface TeamMember {
   fullName: string;
   /** Their business's admin (migration 119, 8 Dec 2026); on the owner's Team list only. */
   businessAdmin?: boolean;
+  /** On a business admin's Team list only: this person has never had a sign-in code, and theirs is the admin's to give. */
+  canGiveFirstCode?: boolean;
   /** Set when this record is an admin's seat (migration 108). */
   adminId?: string | null;
   email?: string | null;

@@ -645,6 +645,68 @@ export async function setEmployeeAccessCodeHash(
   return (rowCount ?? 0) > 0;
 }
 
+/**
+ * A newcomer's FIRST sign-in code, given by their business's admin (8 Dec 2026).
+ *
+ * Only when the person has never had one, is not an admin account's seat and is
+ * not a business admin -- in one statement, so two presses cannot both win and a
+ * colleague's existing sign-in can never be replaced (that is the owner's, via
+ * setEmployeeAccessCodeHash). False when any of that does not hold.
+ */
+export async function setFirstAccessCodeHash(organizationId: string, employeeId: string, hash: string): Promise<boolean> {
+  const { rowCount } = await getPool().query(
+    `update employees
+        set access_code_hash = $3, access_code_set_at = now(), updated_at = now()
+      where id = $2 and organization_id = $1 and is_active = true
+        and access_code_hash is null and admin_id is null and not is_business_admin`,
+    [organizationId, employeeId, hash]
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/**
+ * Whether anyone, in ANY business, already signs in with this email or staff
+ * code (8 Dec 2026). Sign-in looks a person up by either, across every business,
+ * and refuses two matches -- so a duplicate added in one business would lock out
+ * the person in the other. Inactive records count too: restoring one must not
+ * collide either.
+ */
+export async function signInIdentifierTaken(identifier: string): Promise<boolean> {
+  const needle = identifier.trim().toLowerCase();
+  if (!needle) return false;
+  const { rows } = await acrossEveryBusiness("a new staff member's sign-in must be nobody else's", () =>
+    getPool().query(`select 1 from employees where lower(email) = $1 or lower(employee_code) = $1 limit 1`, [needle])
+  );
+  return rows.length > 0;
+}
+
+/** A staff code made from `base` that no business uses yet as a code or an email: base, base-2, base-3… */
+export async function freeSignInCode(base: string): Promise<string> {
+  const wanted = base.toLowerCase();
+  const { rows } = await acrossEveryBusiness("a new staff member's sign-in must be nobody else's", () =>
+    getPool().query<{ taken: string }>(
+      `select lower(employee_code) as taken from employees where lower(employee_code) = $1 or lower(employee_code) like $1 || '-%'
+       union
+       select lower(email) from employees where lower(email) = $1 or lower(email) like $1 || '-%'`,
+      [wanted]
+    )
+  );
+  const taken = new Set(rows.map((row) => row.taken));
+  if (!taken.has(wanted)) return base;
+  for (let n = 2; ; n++) {
+    if (!taken.has(`${wanted}-${n}`)) return `${base}-${n}`;
+  }
+}
+
+/** Who at the business already has a sign-in code: ids only, never the hash. */
+export async function employeesWithAccessCode(organizationId: string): Promise<Set<string>> {
+  const { rows } = await getPool().query<{ id: string }>(
+    `select id from employees where organization_id = $1 and access_code_hash is not null`,
+    [organizationId]
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 export interface EmployeeLoginCandidate {
   id: string;
   organizationId: string;

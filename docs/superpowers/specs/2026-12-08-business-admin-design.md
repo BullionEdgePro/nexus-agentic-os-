@@ -49,6 +49,16 @@ She keeps the staff screens: Chat, Needs attention, Bayut, Workflow and so on. T
 - **The menu foot** reads "SFS admin · All of SFS" instead of "Staff · Your own work".
 - **"View as staff"** (an owner previewing) is never a business admin.
 
+## Adding staff, and every Bayut listing (8 Dec 2026, second ask)
+
+The owner: "pooja can add new staff member on sfs international also see all posting in bayut and dubizle".
+
+- **Add a colleague.** On her Team page (the staff directory), a business admin adds someone to her own business: name, job title, WhatsApp number, email. The AI twin's settings stay the owner's; the newcomer gets the defaults. Another business: refused (requireTenantScope, and the route checks again).
+- **A sign-in nobody else uses.** Sign-in looks a person up by email or staff code across EVERY business and refuses two matches. So her newcomer's email and staff code must be used by nobody, in any business, active or not; a made-up code skips to `name-2`, `name-3`… An admin account's email is refused too (it would be linked to that admin's seat).
+- **The first sign-in code only.** She can give a code to someone who has never had one, in one statement (`setFirstAccessCodeHash`), so two presses cannot both win. Never to a colleague who already signs in (that would let her become them), an admin account's seat, a business admin, or herself. Her Team list says who is waiting (`canGiveFirstCode`, a yes/no, never the code).
+- **Still the owner's:** removing or restoring someone, a new code for a lost one, rota and WhatsApp setup, and Make admin.
+- **Bayut / dubizzle.** Her board already holds every SFS unit (`seesAll`), so the Bayut page lists every listing of the business, and the live listings open for her. The page now says so ("Every Bayut listing on the board", not "Your listings"). Bringing listings in from Bayut, and Portal settings, stay the owner's.
+
 ## Proof
 
 - **API tests against a real database.** Each one signs a real cookie through `requireAuth`, with routes mounted as in index.ts.

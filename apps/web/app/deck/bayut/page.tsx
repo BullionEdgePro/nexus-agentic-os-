@@ -39,7 +39,7 @@ import "../../kit/load-states.css";
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
 export default function BayutPage() {
-  const { isOperator, known } = useVisibleBusinesses();
+  const { isOperator, known, businessAdmin } = useVisibleBusinesses();
   const [slug, setSlug] = useState<BusinessSlug | null>(null);
   const [settings, setSettings] = useState<BayutStatusData | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
@@ -110,6 +110,7 @@ export default function BayutPage() {
             timezone="Asia/Dubai"
             message={message}
             canSwitch={isOperator}
+            seesAll={isOperator || businessAdmin}
             live={live}
             photoSrc={(unitId, photoId) => unitPhotoUrl(slug, unitId, photoId)}
             cardHref={(unitId) => `/deck/workflow?business=${encodeURIComponent(slug)}&card=${encodeURIComponent(unitId)}`}

@@ -43,6 +43,7 @@ export function BayutListingsView({
   photoSrc,
   cardHref,
   canSwitch = true,
+  seesAll = canSwitch,
   live,
   onImport,
   onCheckNow,
@@ -53,6 +54,8 @@ export function BayutListingsView({
   board: Board;
   /** An admin's: the switch. Staff see it, and their own listings only (5 Dec 2026). */
   canSwitch?: boolean;
+  /** Every listing of the business, not only the viewer's: an admin's, and their business's admin's (8 Dec 2026). */
+  seesAll?: boolean;
   /** Every listing of the business live on Bayut or dubizzle (8 Dec 2026); null while it loads, undefined to leave it out. */
   live?: LiveListing[] | null;
   timezone: string;
@@ -99,8 +102,8 @@ export function BayutListingsView({
             <p className="wf-board-empty">
               {!canSwitch
                 ? imp.on
-                  ? `${counts.fromBayut} of your listings ${counts.fromBayut === 1 ? "is" : "are"} from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : ""}. Checked every 10 minutes. An admin turns this on or off.`
-                  : "Off: your Bayut listings are not brought onto the board yet. An admin turns this on or off."
+                  ? `${counts.fromBayut} of ${seesAll ? "the listings on the board" : "your listings"} ${counts.fromBayut === 1 ? "is" : "are"} from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : ""}. Checked every 10 minutes. An admin turns this on or off.`
+                  : `Off: ${seesAll ? "the business's" : "your"} Bayut listings are not brought onto the board yet. An admin turns this on or off.`
                 : imp.on
                   ? `${imp.cards} ${imp.cards === 1 ? "card" : "cards"} brought in from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : " · reading Bayut now"}. Checked every 10 minutes.`
                   : "Off: only units made in Nexus show here. On: every listing on your Bayut account becomes a card on Rent units or Sale units, kept up to date from Bayut."}
@@ -143,7 +146,7 @@ export function BayutListingsView({
       {live !== undefined ? <LiveListingsSection listings={live} cardHref={cardHref} /> : null}
 
       <section className="wf-window-part">
-        <h2 className="wf-live-title">{canSwitch ? "Every Bayut listing on the board" : "Your listings"}</h2>
+        <h2 className="wf-live-title">{seesAll ? "Every Bayut listing on the board" : "Your listings"}</h2>
         <label htmlFor="bayut-search" className="wf-bayut-search-label">
           Search
         </label>
@@ -157,8 +160,8 @@ export function BayutListingsView({
         />
         {rows.length === 0 ? (
           <p className="wf-board-empty">
-            {canSwitch
-              ? `No Bayut listings on the board yet.${imp.on ? "" : " Turn on “Bring our Bayut listings onto the board” to see the ones already on Bayut."}`
+            {seesAll
+              ? `No Bayut listings on the board yet.${imp.on || !canSwitch ? "" : " Turn on “Bring our Bayut listings onto the board” to see the ones already on Bayut."}`
               : "None of your listings are on Bayut. A listing shows here when you made it in Nexus or Bayut names you as its agent."}
           </p>
         ) : shown.length === 0 ? (

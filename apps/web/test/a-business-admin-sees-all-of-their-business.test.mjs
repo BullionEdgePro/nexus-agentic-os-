@@ -70,3 +70,55 @@ test("the owner switches it on Team, through the owner-only route", () => {
   assert.match(team, /window\.confirm\(/);
   assert.match(team, /onToggleBusinessAdmin/);
 });
+
+// --- 8 Dec 2026, the owner: "pooja can add new staff member on sfs international also see all
+// posting in bayut and dubizle" -------------------------------------------------------------------
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { BayutListingsView } from "@/app/deck/bayut/view";
+
+const SETTINGS = {
+  bayut: { saved: true, agencyName: "Sfs International Real Estate", tokenEnding: null, checkedAt: "2026-12-04T14:48:00.000Z", checkError: null },
+  bayutImport: { on: true, ranAt: "2026-12-05T08:00:00.000Z", cards: 3 },
+};
+const EMPTY_BOARD = {
+  viewer: { employeeId: "e1", seesAll: true }, units: [], deals: [], hidden: {}, hotWaiting: [],
+  closed30: { let: 0, sold: 0, won: 0, commissionAed: 0 }, today: "2026-12-08", portalFeed: null,
+};
+const bayutPage = (props) =>
+  renderToStaticMarkup(
+    createElement(BayutListingsView, {
+      settings: SETTINGS, board: EMPTY_BOARD, timezone: "Asia/Dubai", message: "", photoSrc: () => "", cardHref: () => "",
+      onImport: () => {}, onCheckNow: () => {}, onRefresh: () => {}, onTakeOff: async () => true, ...props,
+    })
+  );
+
+test("Bayut / dubizzle: a business admin's page speaks of every listing, and the switch stays the owner's", () => {
+  const admin = bayutPage({ canSwitch: false, seesAll: true });
+  assert.match(admin, /Every Bayut listing on the board/);
+  assert.doesNotMatch(admin, /Your listings|your listings/);
+  assert.match(admin, /disabled=""/, "the switch is not hers");
+  assert.match(admin, /No Bayut listings on the board yet/);
+
+  const staff = bayutPage({ canSwitch: false });
+  assert.match(staff, /Your listings/);
+  assert.match(staff, /None of your listings are on Bayut/);
+
+  const page = read("app/deck/bayut/page.tsx");
+  assert.match(page, /seesAll=\{isOperator \|\| businessAdmin\}/);
+  assert.match(page, /canSwitch=\{isOperator\}/);
+});
+
+test("Team: their business's admin adds a colleague and gives a newcomer a first sign-in", () => {
+  const api = read("lib/api.ts");
+  assert.match(api, /canGiveFirstCode\?: boolean;/);
+  const dir = read("app/deck/team/team-directory.tsx");
+  assert.match(dir, /getMe\(\)/);
+  assert.match(dir, /addTeamMember\(slug, /);
+  assert.match(dir, /issueAccessCode\(slug, member\.id\)/);
+  assert.match(dir, /m\.canGiveFirstCode \?/);
+  assert.match(dir, /Shown once/);
+  // The owner's: never offered here.
+  assert.doesNotMatch(dir, /removeTeamMember|setBusinessAdmin|restoreTeamMember/);
+});

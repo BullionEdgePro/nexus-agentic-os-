@@ -35,6 +35,7 @@ const POOJA = "95959595-0000-4000-8000-0000000000e1";
 const COLLEAGUE = "95959595-0000-4000-8000-0000000000e2";
 const OTHER_STAFF = "95959595-0000-4000-8000-0000000000e3";
 const ADMIN = "95959595-0000-4000-8000-0000000000a1";
+const SEAT = "95959595-0000-4000-8000-0000000000e4";
 // The real slug: the workflow board exists only for the businesses that have one.
 const SFS_SLUG = "sfs-international";
 const OTHER_SLUG = "ba-other";
@@ -127,6 +128,13 @@ before(async () => {
   await owner.query(
     `insert into admins (id, email, full_name, password_hash, is_active) values ($1, 'ba-owner@localhost.test', 'BA Owner', 'x', true)`,
     [ADMIN]
+  );
+  // The colleague already signs in with a code of their own; the owner's seat at
+  // SFS (an admin account's staff record) has none.
+  await owner.query(`update employees set access_code_hash = 'colleague-has-a-code', access_code_set_at = now() where id = $1`, [COLLEAGUE]);
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, is_active, admin_id) values ($1, $2, 'BA4', 'Owner Seat', true, $3)`,
+    [SEAT, SFS, ADMIN]
   );
 
   seeded.mine = await chat(SFS, POOJA, SFS_NUMBER, "Zed Pooja Customer");
@@ -359,7 +367,6 @@ test("with the flag, the owner's actions stay the owner's", db, async () => {
   await flag(POOJA, true);
   const token = await pooja();
   const refused = [
-    ["POST", sfs("/employees"), { fullName: "New Person", employeeCode: "BA9" }],
     ["DELETE", sfs(`/employees/${COLLEAGUE}`)],
     ["GET", sfs("/employees-removed")],
     ["POST", sfs(`/employees/${COLLEAGUE}/access-code`), {}],
@@ -386,6 +393,161 @@ test("with the flag, the owner's actions stay the owner's", db, async () => {
   }
   const colleague = await owner.query(`select is_business_admin from employees where id = $1`, [COLLEAGUE]);
   assert.equal(colleague.rows[0].is_business_admin, false, "a business admin made a colleague an admin");
+});
+
+// --- She adds staff to her business (owner, 8 Dec 2026: "pooja can add new staff member on sfs
+// international") and gives a newcomer their first sign-in, never a colleague's -------------------
+
+const ownerToken = () => signSession("ba-owner@localhost.test", { role: "operator", adminId: ADMIN });
+
+test("with the flag, Pooja adds a staff member to SFS, and to no other business", db, async () => {
+  await flag(POOJA, true);
+  const token = await pooja();
+  const added = await ask(token, "POST", sfs("/employees"), {
+    fullName: "Zed New Hire",
+    jobTitle: "Property Consultant",
+    whatsappNumber: "+971 50 123 4567",
+    email: "zed.newhire@localhost.test",
+    // The owner's settings: never taken from her.
+    aiPersonality: "Be pushy",
+    responseStyle: "Shouty",
+  });
+  assert.equal(added.status, 201, added.text);
+  const row = (
+    await owner.query(`select organization_id, full_name, job_title, ai_personality, response_style, access_code_hash, admin_id, is_business_admin from employees where id = $1`, [
+      added.body.employee.id,
+    ])
+  ).rows[0];
+  assert.equal(row.organization_id, SFS);
+  assert.equal(row.full_name, "Zed New Hire");
+  assert.equal(row.job_title, "Property Consultant");
+  assert.equal(row.ai_personality, null, "a business admin set the owner's AI settings");
+  assert.equal(row.response_style, null);
+  assert.equal(row.access_code_hash, null);
+  assert.equal(row.admin_id, null);
+  assert.equal(row.is_business_admin, false);
+  seeded.newHire = added.body.employee.id;
+
+  const elsewhere = await ask(token, "POST", otherBiz("/employees"), { fullName: "Zed Smuggled In" });
+  assert.equal(elsewhere.status, 403, elsewhere.text);
+  const smuggled = await owner.query(`select 1 from employees where full_name = 'Zed Smuggled In'`);
+  assert.equal(smuggled.rowCount, 0);
+});
+
+test("without the flag, a staff member still cannot add anyone", db, async () => {
+  await flag(POOJA, false);
+  const res = await ask(await pooja(), "POST", sfs("/employees"), { fullName: "Zed Not Allowed" });
+  assert.equal(res.status, 403, res.text);
+  assert.equal((await owner.query(`select 1 from employees where full_name = 'Zed Not Allowed'`)).rowCount, 0);
+});
+
+test("she cannot add a staff record under an admin account's email", db, async () => {
+  await flag(POOJA, true);
+  const res = await ask(await pooja(), "POST", sfs("/employees"), { fullName: "Zed Lookalike", email: "BA-Owner@localhost.test" });
+  assert.equal(res.status, 409, res.text);
+  assert.equal((await owner.query(`select 1 from employees where full_name = 'Zed Lookalike'`)).rowCount, 0);
+});
+
+test("a newcomer never takes a sign-in another business's staff already use", db, async () => {
+  // Sign-in looks a person up by email or staff code across every business and
+  // refuses two matches: a duplicate would lock the other business's person out.
+  await owner.query(`update employees set email = 'zed.other@localhost.test' where id = $1`, [OTHER_STAFF]);
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, is_active) values ($1, $2, 'zed-same-code', 'Zed Same Code', true)`,
+    [person(91), OTHER]
+  );
+  await flag(POOJA, true);
+  const token = await pooja();
+
+  const email = await ask(token, "POST", sfs("/employees"), { fullName: "Zed Email Twin", email: "Zed.Other@localhost.test" });
+  assert.equal(email.status, 409, email.text);
+  const typed = await ask(token, "POST", sfs("/employees"), { fullName: "Zed Typed Twin", employeeCode: "BA3" });
+  assert.equal(typed.status, 409, typed.text);
+  const emailAsCode = await ask(token, "POST", sfs("/employees"), { fullName: "Zed Code Twin", email: "zed-same-code" });
+  assert.equal(emailAsCode.status, 409, emailAsCode.text);
+
+  const derived = await ask(token, "POST", sfs("/employees"), { fullName: "Zed Same Code" });
+  assert.equal(derived.status, 201, derived.text);
+  const code = derived.body.employee.employeeCode.toLowerCase();
+  assert.notEqual(code, "zed-same-code");
+  const sharing = await owner.query(
+    `select count(*)::int as n from employees where lower(employee_code) = $1 or lower(email) = $1`,
+    [code]
+  );
+  assert.equal(sharing.rows[0].n, 1, `the code ${code} is used twice`);
+});
+
+test("she gives a newcomer their first sign-in code, once", db, async () => {
+  await flag(POOJA, true);
+  const token = await pooja();
+  const first = await ask(token, "POST", sfs(`/employees/${seeded.newHire}/access-code`), {});
+  assert.equal(first.status, 200, first.text);
+  assert.match(first.body.accessCode, /\S{6,}/);
+  assert.equal(first.body.employee.id, seeded.newHire);
+  const stored = (await owner.query(`select access_code_hash from employees where id = $1`, [seeded.newHire])).rows[0].access_code_hash;
+  assert.ok(stored, "no code stored");
+
+  // A second press would replace the code the newcomer now holds: that is the owner's.
+  const again = await ask(token, "POST", sfs(`/employees/${seeded.newHire}/access-code`), {});
+  assert.equal(again.status, 403, again.text);
+  assert.equal((await owner.query(`select access_code_hash from employees where id = $1`, [seeded.newHire])).rows[0].access_code_hash, stored);
+});
+
+test("she can never set the sign-in of a colleague who has one, the owner's seat, herself, or another business's staff", db, async () => {
+  await flag(POOJA, true);
+  const token = await pooja();
+  const before = (await owner.query(`select id, access_code_hash from employees where id = any($1) order by id`, [[COLLEAGUE, SEAT, POOJA, OTHER_STAFF]])).rows;
+  for (const id of [COLLEAGUE, SEAT, POOJA]) {
+    const res = await ask(token, "POST", sfs(`/employees/${id}/access-code`), {});
+    assert.equal(res.status, 403, `${id}: ${res.status} ${res.text}`);
+  }
+  const crossed = await ask(token, "POST", sfs(`/employees/${OTHER_STAFF}/access-code`), {});
+  assert.equal(crossed.status, 404, crossed.text);
+  const elsewhere = await ask(token, "POST", otherBiz(`/employees/${OTHER_STAFF}/access-code`), {});
+  assert.equal(elsewhere.status, 403, elsewhere.text);
+  const after = (await owner.query(`select id, access_code_hash from employees where id = any($1) order by id`, [[COLLEAGUE, SEAT, POOJA, OTHER_STAFF]])).rows;
+  assert.deepEqual(after, before, "a sign-in code changed");
+});
+
+test("another business admin's sign-in is not hers to set either", db, async () => {
+  await flag(POOJA, true);
+  await flag(COLLEAGUE, true);
+  await owner.query(`update employees set access_code_hash = null where id = $1`, [COLLEAGUE]);
+  try {
+    const res = await ask(await pooja(), "POST", sfs(`/employees/${COLLEAGUE}/access-code`), {});
+    assert.equal(res.status, 403, res.text);
+    assert.equal((await owner.query(`select access_code_hash from employees where id = $1`, [COLLEAGUE])).rows[0].access_code_hash, null);
+  } finally {
+    await flag(COLLEAGUE, false);
+    await owner.query(`update employees set access_code_hash = 'colleague-has-a-code' where id = $1`, [COLLEAGUE]);
+  }
+});
+
+test("her Team list says who is waiting for a first sign-in; a plain staff member's does not", db, async () => {
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, is_active) values ($1, $2, 'BA5', 'Zed Waiting', true)`,
+    [person(90), SFS]
+  );
+  await flag(POOJA, true);
+  const team = await get(await pooja(), sfs("/employees"));
+  assert.equal(team.status, 200, team.text);
+  const row = (id) => team.body.employees.find((e) => e.id === id);
+  assert.equal(row(person(90)).canGiveFirstCode, true);
+  assert.equal(row(COLLEAGUE).canGiveFirstCode, false);
+  assert.equal(row(SEAT).canGiveFirstCode, false);
+  assert.equal(row(POOJA).canGiveFirstCode, false);
+  assert.ok(!team.text.includes("colleague-has-a-code"), "a code hash left the building");
+
+  await flag(POOJA, false);
+  const plain = await get(await pooja(), sfs("/employees"));
+  assert.equal(plain.status, 200, plain.text);
+  assert.ok(plain.body.employees.every((e) => e.canGiveFirstCode === undefined));
+});
+
+test("the owner still gives anyone at SFS a new code", db, async () => {
+  const res = await ask(await ownerToken(), "POST", sfs(`/employees/${COLLEAGUE}/access-code`), {});
+  assert.equal(res.status, 200, res.text);
+  await owner.query(`update employees set access_code_hash = 'colleague-has-a-code' where id = $1`, [COLLEAGUE]);
 });
 
 // --- The flag comes from the database, never from the cookie ------------------------------------
