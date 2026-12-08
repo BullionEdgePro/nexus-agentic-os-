@@ -1128,7 +1128,7 @@ export default function InboxPage() {
       <section className="ibx-listcol" aria-label="Conversations">
         <header className="ibx-list-head">
           <h2 className="ibx-list-title">
-            {myEmployeeId && QUEUE_KEYS.includes(folder) ? "My queue" : FOLDER_TITLE[folder]}
+            {myEmployeeId && QUEUE_KEYS.includes(folder) ? "Chat" : FOLDER_TITLE[folder]}
             <span className="ibx-list-count">{visibleConversations.length}</span>
           </h2>
           {/* The folders and View filters, folded for staff (26 Nov 2026); the count
@@ -1187,7 +1187,7 @@ export default function InboxPage() {
           <div
             className={`ibx-chips${myEmployeeId ? "" : " ibx-chips-row"}`}
             role="tablist"
-            aria-label={myEmployeeId ? "My queue" : "Folders"}
+            aria-label={myEmployeeId ? "Chat" : "Folders"}
             onWheel={myEmployeeId ? undefined : wheelSideways}
             ref={chipsRow.ref}
             onScroll={chipsRow.measure}

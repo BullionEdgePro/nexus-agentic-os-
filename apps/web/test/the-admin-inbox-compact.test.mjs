@@ -36,7 +36,7 @@ test("the admin gets one row of folder chips, every folder in the owner's order"
   // Rendered for an admin, beside the staff's own chips — never both.
   assert.match(p, /\{myEmployeeId \? QUEUE_CHIPS : ADMIN_CHIPS\}|\(myEmployeeId \? QUEUE_CHIPS : ADMIN_CHIPS\)\.map/);
   assert.match(p, /className=\{`ibx-chips\$\{myEmployeeId \? "" : " ibx-chips-row"\}`\}/);
-  assert.match(p, /aria-label=\{myEmployeeId \? "My queue" : "Folders"\}/);
+  assert.match(p, /aria-label=\{myEmployeeId \? "Chat" : "Folders"\}/);
 });
 
 test("the admin's chip row never wraps: it scrolls sideways inside itself, a mouse wheel too", () => {

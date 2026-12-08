@@ -99,14 +99,26 @@ const FALLBACK_HORIZONS: DismissalHorizonOption[] = [
 
 const DEFAULT_HORIZON = "week";
 
+/** The address of the platform checks an admin can still open (`?view=checks`). */
+const CHECKS_VIEW = "checks";
+
 /**
- * Needs attention (7 Dec 2026, piece 2): staff see their OWN list (new and
- * waiting customers, follow-ups, viewings, unit problems, tagged people),
- * computed live. Admins keep the checks below, unchanged.
+ * Needs attention (7 Dec 2026, piece 2; 8 Dec 2026). The owner: "need attension
+ * if all came from customer only and bayut,dubdrizzle no morethn that".
+ *
+ * Everyone sees one list, computed live: new customers nobody has answered,
+ * customers waiting for a reply, and Bayut/dubizzle problems on units. Staff
+ * see their own; an admin sees the chosen business's whole list. The ten-minute
+ * platform checks are no longer this page: an admin opens them from the quiet
+ * link at the foot (?view=checks), unchanged.
  */
 export default function OperatorsPage() {
-  const { business, ready, isOperator } = usePageBusiness("zipicka");
-  if (ready && isOperator) return <AdminNeedsAttention />;
+  const { business, ready, isOperator, setBusiness } = usePageBusiness("sfs-international");
+  const [view, setView] = useState<string | null>(null);
+  useEffect(() => {
+    setView(new URLSearchParams(window.location.search).get("view"));
+  }, []);
+  if (ready && isOperator && view === CHECKS_VIEW) return <AdminNeedsAttention />;
   return (
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root">
@@ -114,12 +126,22 @@ export default function OperatorsPage() {
           title="Needs attention"
           about={
             <>
-              Your own list, checked live: new customers, customers waiting on you, follow-ups due, viewings
-              in the next two days, problems on your units, and people tagged Urgent or To do.
+              Only customers and Bayut/dubizzle, checked live: new customers nobody has answered, customers waiting
+              for a reply, and Bayut or dubizzle problems on units.
             </>
           }
         />
-        {!ready ? <PageLoading /> : !isOperator ? <StaffAttention business={business} /> : null}
+        {ready && isOperator ? (
+          <BusinessTabs value={business} includeAll={false} onChange={(slug) => slug && setBusiness(slug)} />
+        ) : null}
+        {!ready ? <PageLoading /> : <StaffAttention business={business} />}
+        {ready && isOperator ? (
+          <p className="sa-more">
+            <a className="sa-link" href={`/deck/operators?view=${CHECKS_VIEW}`}>
+              Platform checks
+            </a>
+          </p>
+        ) : null}
       </div>
     </div>
   );

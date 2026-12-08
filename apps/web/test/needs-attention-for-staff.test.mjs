@@ -187,13 +187,24 @@ test("the console asks the API for the staff member's own list", () => {
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("staff see their own list; the admin view is unchanged", () => {
+test("staff and admins see the same live list; the platform checks wait behind ?view=checks (8 Dec 2026)", () => {
   const page = read("app/deck/operators/page.tsx");
-  assert.match(page, /usePageBusiness\(/);
-  assert.match(page, /!isOperator[\s\S]{0,200}<StaffAttention business=\{business\}/);
+  assert.match(page, /usePageBusiness\("sfs-international"\)/);
+  // Everyone, once ready, gets the customers + Bayut/dubizzle list.
+  assert.match(page, /!ready \? <PageLoading \/> : <StaffAttention business=\{business\} \/>/);
+  // An admin picks one business (no "All businesses": the list is one business's).
+  assert.match(page, /<BusinessTabs value=\{business\} includeAll=\{false\}/);
+  // The old checks are opened only on purpose, by an admin.
+  assert.match(page, /isOperator && view === CHECKS_VIEW\) return <AdminNeedsAttention \/>/);
+  assert.match(page, /href=\{`\/deck\/operators\?view=\$\{CHECKS_VIEW\}`\}/);
   for (const marker of ["getNotReported(", "dismissFinding(", "describeSweep("]) {
-    assert.ok(page.includes(marker), `admin view still has ${marker}`);
+    assert.ok(page.includes(marker), `the checks view still has ${marker}`);
   }
+});
+
+test("the staff inbox is called Chat (8 Dec 2026)", () => {
+  assert.match(read("lib/nav.tsx"), /staffLabel: "Chat",/);
+  assert.doesNotMatch(read("app/inbox/page.tsx"), /"My queue"/);
 });
 
 test("the staff list is live and has one button per item", () => {

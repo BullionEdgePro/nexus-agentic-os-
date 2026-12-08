@@ -290,7 +290,7 @@ test("a person without a name or number is named by their address", db, async ()
 });
 
 /* ------------------------------------------------------------------ */
-/* 3–4. Follow-ups due and viewings soon                               */
+/* 3. Not on the list: follow-ups, viewings, tags (8 Dec 2026)        */
 /* ------------------------------------------------------------------ */
 
 /** A moment on Dubai's clock (UTC+4, no daylight saving), `day` days from Dubai's today. */
@@ -322,65 +322,20 @@ async function booking(employee, startsAt, { status = "confirmed", minutes = 30,
 
 const HOUR = 3_600_000;
 
-test("your follow-ups due today or late are listed, a colleague's are not", db, async () => {
-  const late = await task(ME, new Date(Date.now() - 2 * 24 * HOUR), { title: "Send the contract" });
-  const laterToday = await task(ME, new Date(Math.min(Date.now() + 60_000, dubai(1, 0).getTime() - 60_000)));
-  await task(ME, new Date(Date.now() + 3 * 24 * HOUR));
-  await task(COLLEAGUE, new Date(Date.now() - 24 * HOUR));
-  await task(ME, new Date(Date.now() - 24 * HOUR), { status: "done" });
-  const { items } = await list();
-  assert.deepEqual(
-    items.map((item) => [item.kind, item.id]),
-    [
-      ["follow_up", late],
-      ["follow_up", laterToday],
-    ]
-  );
-  assert.equal(items[0].name, "Send the contract");
-  assert.equal(items[0].conversationId, null);
-});
-
-test("today and tomorrow are Dubai's", db, async () => {
-  const tonight = await task(ME, dubai(0, 23, 30));
-  await task(ME, dubai(1, 0, 30));
-  const tomorrowLate = await booking(ME, dubai(1, 23, 0), { minutes: 30 });
-  await booking(ME, dubai(2, 9, 0));
-  const { items } = await list();
-  assert.deepEqual(
-    items.map((item) => [item.kind, item.id]),
-    [
-      ["follow_up", tonight],
-      ["viewing", tomorrowLate],
-    ]
-  );
-});
-
-test("a viewing that has ended, was cancelled or is a colleague's is not listed", db, async () => {
-  await booking(ME, new Date(Date.now() - 3 * HOUR), { minutes: 60 });
-  await booking(ME, new Date(Date.now() + 2 * HOUR), { status: "cancelled" });
-  await booking(COLLEAGUE, new Date(Date.now() + 2 * HOUR));
+test("follow-ups, viewings and Urgent/To do tags are not on the list: only customers and Bayut/dubizzle", db, async () => {
+  // The owner, 8 Dec 2026: "need attension if all came from customer only and bayut,dubdrizzle no morethn that".
+  await task(ME, new Date(Date.now() - 2 * 24 * HOUR), { title: "Send the contract" });
+  await booking(ME, new Date(Date.now() + 2 * HOUR));
+  const tagged = await newChat();
+  await say(tagged, "Hi, I saw it on bayut.com", { minutesAgo: 90 });
+  await reply(tagged, 80);
+  await owner.query(`update conversations set tags = $2 where id = $1`, [tagged.id, ["Urgent", "To do"]]);
   assert.deepEqual(await kinds(), []);
-});
-
-test("viewings come after follow-ups, soonest first", db, async () => {
-  const soon = await booking(ME, new Date(Date.now() + 10 * 60_000), { subject: "Lagoons villa viewing" });
-  const tomorrow = await booking(ME, dubai(1, 11, 0));
-  const late = await task(ME, new Date(Date.now() - HOUR));
-  const { items } = await list();
-  assert.deepEqual(
-    items.map((item) => [item.kind, item.id]),
-    [
-      ["follow_up", late],
-      ["viewing", soon],
-      ["viewing", tomorrow],
-    ]
-  );
-  assert.equal(items[1].reason, "Lagoons villa viewing");
-  assert.match(items[1].name, /^Customer \d+$/);
+  assert.deepEqual(await kinds(ORG, null), []);
 });
 
 /* ------------------------------------------------------------------ */
-/* 5–6. Unit problems and people tagged Urgent or To do                */
+/* 4. Bayut/dubizzle problems on units; the admin's whole list        */
 /* ------------------------------------------------------------------ */
 
 let units = 0;
@@ -408,16 +363,6 @@ const dubaiDate = (days) => {
   const at = dubai(days, 12);
   return at.toISOString().slice(0, 10);
 };
-
-const tag = (chat, tags) => owner.query(`update conversations set tags = $2 where id = $1`, [chat.id, tags]);
-
-/** A customer of ME's whom a person has answered, so only their tag can list them. */
-async function answeredCustomer(opts = {}) {
-  const chat = await newChat(opts);
-  await say(chat, "Hi, I saw it on bayut.com", { minutesAgo: 90 });
-  await reply(chat, 80);
-  return chat;
-}
 
 test("a unit Bayut refused shows Bayut's reason", db, async () => {
   const unit = await newUnit();
@@ -467,74 +412,47 @@ test("a permit ending within 14 days or already ended is listed; one ending in 2
   assert.equal(items[1].at, dubai(10, 0).toISOString());
 });
 
-test("a customer of yours tagged Urgent or To do is listed until the tag goes", db, async () => {
-  const chat = await answeredCustomer();
-  await tag(chat, ["Hot"]);
-  assert.deepEqual(await kinds(), []);
-  await tag(chat, ["urgent", "Hot"]);
-  const { items } = await list();
-  assert.equal(items.length, 1);
-  assert.deepEqual(
-    { kind: items[0].kind, id: items[0].id, conversationId: items[0].conversationId, reason: items[0].reason },
-    { kind: "tagged", id: chat.contact, conversationId: chat.id, reason: "Urgent" }
-  );
-  assert.equal(items[0].isClient, false);
-  assert.equal(items[0].chip, "bayut");
-  await tag(chat, ["To do", "Urgent"]);
-  assert.equal((await list()).items[0].reason, "Urgent · To do");
-  await tag(chat, []);
-  assert.deepEqual(await kinds(), []);
-});
+test("an admin (viewer null) sees every customer's chat and every unit's problem in the business", db, async () => {
+  const mine = await newChat({ employee: ME });
+  await say(mine, "Hi from bayut.com", { minutesAgo: 30 });
+  const theirs = await newChat({ employee: COLLEAGUE });
+  await say(theirs, "Hi from dubizzle.com", { minutesAgo: 30 });
+  const nobodys = await newChat({ employee: null });
+  await say(nobodys, "Hello?", { minutesAgo: 30 });
+  const colleaguesUnit = await newUnit({ agent: COLLEAGUE });
+  await portal(colleaguesUnit, { state: "refused", message: "Permit number does not match" });
 
-test("an owner of a unit you are agent on, tagged To do, is a client item", db, async () => {
-  const chat = await newChat();
-  await say(chat, "Hello, about my apartment", { minutesAgo: 90 });
-  await reply(chat, 80);
-  await newUnit({ ownerContact: chat.contact });
-  await tag(chat, ["To do"]);
-  const { items } = await list();
+  const { items } = await list(ORG, null);
   assert.deepEqual(
-    items.map((item) => [item.kind, item.id, item.conversationId, item.isClient, item.reason]),
-    [["tagged", chat.contact, chat.id, true, "To do"]]
+    items.map((item) => `${item.kind}:${item.id}`).sort(),
+    [`new_customer:${mine.id}`, `new_customer:${nobodys.id}`, `new_customer:${theirs.id}`, `unit:${colleaguesUnit}`].sort()
   );
-  assert.equal(items[0].chip, null);
-});
-
-test("a client's tag on a chat you cannot open counts only when the client is in your book", db, async () => {
-  const chat = await newChat({ employee: COLLEAGUE });
-  await say(chat, "About my apartment", { minutesAgo: 90 });
-  await reply(chat, 80);
-  await newUnit({ ownerContact: chat.contact });
-  await tag(chat, ["Urgent"]);
-  assert.deepEqual(await kinds(), []);
-  await owner.query(`update contacts set owner_employee_id = $2 where id = $1`, [chat.contact, ME]);
-  const { items } = await list();
+  // An admin can open every chat, a nobody's chat included.
+  for (const item of items.filter((i) => i.kind === "new_customer")) assert.equal(item.conversationId, item.id);
+  // A staff member still sees only their own.
   assert.deepEqual(
-    items.map((item) => [item.kind, item.id, item.conversationId, item.isClient, item.reason]),
-    [["tagged", chat.contact, null, true, "Urgent"]]
+    (await list()).items.map((item) => item.id),
+    [mine.id]
   );
 });
 
-test("a colleague's customer tagged Urgent is not yours", db, async () => {
-  const chat = await answeredCustomer({ employee: COLLEAGUE, ownerEmployee: COLLEAGUE });
-  await tag(chat, ["Urgent"]);
-  assert.deepEqual(await kinds(), []);
-  assert.deepEqual(await kinds(ORG, COLLEAGUE), ["tagged"]);
+test("an admin's list leaves out closed chats and colleagues' own numbers like a staff member's", db, async () => {
+  const colleague = await newChat({ employee: COLLEAGUE, waId: COLLEAGUE_WA });
+  await say(colleague, "Hi team", { minutesAgo: 30 });
+  const closed = await newChat({ employee: ME, status: "closed" });
+  await say(closed, "Hello", { minutesAgo: 30 });
+  assert.deepEqual(await kinds(ORG, null), []);
 });
 
-test("the full order is new, waiting, follow-up, viewing, unit, tagged", db, async () => {
-  const tagged = await answeredCustomer();
-  await tag(tagged, ["Urgent"]);
+test("the order is new, waiting, unit", db, async () => {
   await portal(await newUnit(), { state: "refused", message: "Missing photos" });
-  await booking(ME, new Date(Date.now() + HOUR));
-  await task(ME, new Date(Date.now() - HOUR));
   const waiting = await newChat();
   await say(waiting, "Hello", { minutesAgo: 400 });
   await reply(waiting, 300);
   await say(waiting, "Any news?", { minutesAgo: 180 });
   const fresh = await newChat();
   await say(fresh, "Hi from dubizzle.com", { minutesAgo: 5 });
-  assert.deepEqual(await kinds(), ["new_customer", "waiting", "follow_up", "viewing", "unit", "tagged"]);
+  assert.deepEqual(await kinds(), ["new_customer", "waiting", "unit"]);
 });
 
 test("listAttention is fast enough for SFS's size", db, async () => {
@@ -632,10 +550,21 @@ test("the route lists the signed-in staff member's own items", db, async () => {
   );
 });
 
-test("an admin is sent to the admin view", db, async () => {
+test("an admin gets the whole business's list", db, async () => {
+  const theirs = await newChat({ employee: COLLEAGUE });
+  await say(theirs, "Hi from dubizzle.com", { minutesAgo: 30 });
   const res = await ask({ sub: "admin", role: "operator" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    (await res.json()).items.map((item) => item.id),
+    [theirs.id]
+  );
+});
+
+test("a staff session without a staff record is refused", db, async () => {
+  const res = await ask({ sub: "x", role: "employee", organizationId: ORG, organizationSlug: "attention-org" });
   assert.equal(res.status, 403);
-  assert.deepEqual(await res.json(), { error: "Needs attention for staff is a staff member's own list." });
+  assert.deepEqual(await res.json(), { error: "Needs attention is a staff member's own list." });
 });
 
 test("another business's list is refused", db, async () => {
