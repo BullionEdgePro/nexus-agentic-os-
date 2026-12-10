@@ -84,6 +84,18 @@ test("Take off Bayut is not offered to look-only viewers, nor once it is off eve
   assert.match(html, /Taken off Bayut on 5 Dec/);
 });
 
+// 10 Dec 2026, live: closing cards took listings off Bayut, and nothing could put them back.
+test("closing leaves a listing on Bayut; one off Bayut can be put back, asked first because it uses credits", () => {
+  const live = render(FromBayutSection, { unit: UNIT, canEdit: true, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true });
+  assert.match(live, /Closing this card does not take it off Bayut/);
+  assert.doesNotMatch(live, /Put back on Bayut/);
+  const off = { ...UNIT, bayutImport: { ...BOX, portals: { bayut: "inactive", dubizzle: "inactive" }, takenOffAt: "2026-12-10T13:58:00.000Z" } };
+  assert.match(render(FromBayutSection, { unit: off, canEdit: true, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true }), />Put back on Bayut</);
+  const gone = { ...UNIT, bayutImport: { ...BOX, gone: true, portals: { bayut: null, dubizzle: null } } };
+  assert.match(render(FromBayutSection, { unit: gone, canEdit: true, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true }), />Put back on Bayut</);
+  assert.doesNotMatch(render(FromBayutSection, { unit: off, canEdit: false, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true }), /Put back on Bayut/);
+});
+
 test("the status line: gone, taken off, live, draft", () => {
   assert.equal(bayutStatusLine({ ...BOX, gone: true, portals: { bayut: null, dubizzle: null } }, TZ), "No longer on Bayut · last seen 5 Dec");
   assert.equal(bayutStatusLine({ ...BOX, portals: { bayut: "active", dubizzle: "active" } }, TZ), "Live on Bayut and dubizzle");

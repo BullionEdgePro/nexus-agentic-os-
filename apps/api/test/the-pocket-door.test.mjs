@@ -71,6 +71,8 @@ mock.module("@nexus/db", {
     setBayutImport: stub("setBayutImport"),
     bayutImportOf: stub("bayutImportOf"),
     recordBayutTakeOff: stub("recordBayutTakeOff"),
+    recordBayutPutBack: stub("recordBayutPutBack"),
+    permitOnBayutElsewhere: stub("permitOnBayutElsewhere"),
   },
 });
 mock.module(new URL("../src/lib/property-finder.ts", import.meta.url).href, {

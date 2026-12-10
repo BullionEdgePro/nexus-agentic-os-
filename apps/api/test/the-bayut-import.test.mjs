@@ -420,7 +420,9 @@ test("12. unpublished on every portal is off Bayut: the card closes; a new one t
   assert.deepEqual(move, [{ kind: "closed", closed_reason: "withdrawn", by_employee_id: null, by_admin_id: null }], "history: closed, by nobody (Nexus)");
 });
 
-test("13. a person closes a card that is still live on Bayut: the next cycle takes it off Bayut, once", db, async () => {
+test("13. closing a card that is live on Bayut leaves it on Bayut: only Take off Bayut takes it off", db, async () => {
+  // 10 Dec 2026, live: staff closed cards to tidy the board and the listings went off Bayut.
+  // The owner: "look why these listing get deactivated ... please fixed it".
   reset();
   pages = [[listing(9001), listing(9401, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] })]];
   await run();
@@ -430,38 +432,44 @@ test("13. a person closes a card that is still live on Bayut: the next cycle tak
   reset();
   clock = new Date(clock.getTime() + 2 * 60_000);
   await run();
-  assert.ok(calls.includes("remove 9401 bayut,dubizzle"), "taken off both portals");
-  assert.ok(!calls.some((c) => c.startsWith("remove 9001")), "an open card is left alone");
+  assert.deepEqual(writes(), [], "nothing is taken off Bayut");
   const after = await card(9401);
-  assert.deepEqual(after.bayut_import.portals, { bayut: "inactive", dubizzle: "inactive" });
-  assert.ok(after.bayut_import.takenOffAt);
-  assert.ok(after.closed_at, "still closed");
-  reset();
-  clock = new Date(clock.getTime() + 2 * 60_000);
-  await run();
-  assert.ok(!calls.some((c) => c.startsWith("remove 9401")), "Bayut's list still showing it live moments later does not ask again");
+  assert.deepEqual(after.bayut_import.portals, { bayut: "active", dubizzle: "active" });
+  assert.ok(after.closed_at, "still closed in Nexus");
 });
 
-test("14. a card a person closed while Bayut refuses the take-off is asked again next cycle; a closed card off Bayut is never asked", db, async () => {
+test("14. Put back on Bayut: a listing taken off from Nexus is published again and its card opens", db, async () => {
   reset();
-  pages = [[listing(9001), listing(9501, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "inactive" }] })]];
+  pages = [[listing(9001), listing(9501, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] })]];
   await run();
-  const open = await card(9501);
-  await lib.closeUnit(SFS, { employeeId: RIDA }, { employeeId: null, seesAll: true }, open.id, "let", null);
-  const saved = client.remove;
-  client.remove = async (token, bayutId, portals) => {
-    calls.push(`remove ${bayutId} ${portals.join(",")}`);
-    return { ok: false, kind: "unreachable", message: "HTTP 502" };
+  const unit = (await card(9501)).id;
+  await lib.closeUnit(SFS, { employeeId: RIDA }, { employeeId: null, seesAll: true }, unit, "withdrawn", null);
+  assert.deepEqual(await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock }), { ok: true });
+  assert.deepEqual(await takeOff.putBackOnBayut(SFS, (await card(9001)).id, { client, redis, now: () => clock }), {
+    refused: "It is already on Bayut.",
+  });
+  const saved = client.publish;
+  const asked = [];
+  // Exposure-based plan (7 Dec 2026): both portals at once is refused; Bayut alone carries dubizzle.
+  client.publish = async (token, bayutId, portals) => {
+    asked.push(`publish ${bayutId} ${portals.join(",")}`);
+    return portals.length > 1
+      ? { ok: false, kind: "refused", message: "Your agency is on an Exposure-based plan." }
+      : { ok: true, data: null };
   };
   reset();
-  clock = new Date(clock.getTime() + 2 * 60_000);
-  await run();
-  assert.ok(calls.includes("remove 9501 bayut"), "only the portal it is live on");
-  assert.equal((await card(9501)).bayut_import.portals.bayut, "active", "not recorded");
-  client.remove = saved;
-  reset();
-  clock = new Date(clock.getTime() + 2 * 60_000);
-  await run();
-  assert.ok(calls.includes("remove 9501 bayut"), "asked again");
-  assert.equal((await card(9501)).bayut_import.portals.bayut, "inactive");
+  assert.deepEqual(await takeOff.putBackOnBayut(SFS, unit, { client, redis, now: () => clock }), { ok: true });
+  client.publish = saved;
+  assert.deepEqual(asked, ["publish 9501 bayut,dubizzle", "publish 9501 bayut"]);
+  const after = await card(9501);
+  assert.equal(after.closed_at, null, "back on the board");
+  assert.equal(after.bayut_import.takenOffAt, undefined);
+  assert.deepEqual(after.bayut_import.portals, { bayut: "pending", dubizzle: "pending" });
+  assert.match(after.notes, /Put back on Bayut/);
+  client.publish = async () => ({ ok: false, kind: "refused", message: "Permit is not valid." });
+  await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock });
+  assert.deepEqual(await takeOff.putBackOnBayut(SFS, unit, { client, redis, now: () => clock }), {
+    refused: "Bayut did not put it back: Permit is not valid.",
+  });
+  client.publish = saved;
 });

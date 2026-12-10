@@ -36,15 +36,19 @@ export function FromBayutSection({
   canEdit,
   timezone,
   onTakeOff,
+  onPutBack = async () => false,
 }: {
   unit: BoardUnit;
   canEdit: boolean;
   timezone: string;
   /** Resolves true once Bayut took it off. */
   onTakeOff: () => Promise<boolean>;
+  /** Resolves true once Bayut took the publish (10 Dec 2026). */
+  onPutBack?: () => Promise<boolean>;
 }) {
   const box = unit.bayutImport;
   const [asking, setAsking] = useState(false);
+  const [askingBack, setAskingBack] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!box) return null;
   const on = bayutPortalsOn(box);
@@ -59,6 +63,15 @@ export function FromBayutSection({
     setBusy(false);
     if (done) setAsking(false);
   }
+
+  async function putBack() {
+    setBusy(true);
+    const done = await onPutBack();
+    setBusy(false);
+    if (done) setAskingBack(false);
+  }
+  // Off Bayut: taken off from Nexus, deactivated, or gone from Bayut's list (10 Dec 2026).
+  const off = on.length === 0 && !["pending"].some((s) => box.portals.bayut === s || box.portals.dubizzle === s);
 
   return (
     <section className="wf-window-part wf-board-fields wf-from-bayut" aria-label="From Bayut">
@@ -81,7 +94,7 @@ export function FromBayutSection({
         </ul>
       ) : null}
       <p className="wf-board-empty">
-        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. The listing itself (title, price, photos) is Bayut&apos;s: a change saved here stays in Nexus and is replaced when the listing changes on Bayut. Closing this card takes it off Bayut.
+        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. The listing itself (title, price, photos) is Bayut&apos;s: a change saved here stays in Nexus and is replaced when the listing changes on Bayut. Closing this card does not take it off Bayut; only the button below does.
       </p>
       {canEdit && on.length > 0 ? (
         asking ? (
@@ -99,6 +112,25 @@ export function FromBayutSection({
         ) : (
           <button type="button" className="kit-pill" onClick={() => setAsking(true)}>
             Take off Bayut
+          </button>
+        )
+      ) : null}
+      {canEdit && off ? (
+        askingBack ? (
+          <div className="wf-from-bayut-confirm" role="group" aria-label="Put back on Bayut">
+            <p>
+              Put this listing back on Bayut and dubizzle? It uses Bayut credits, like any listing. Bayut checks it again, permit included, before it shows.
+            </p>
+            <button type="button" className="kit-pill wf-from-bayut-yes" disabled={busy} onClick={() => void putBack()}>
+              {busy ? "Putting it back…" : "Yes, put it back on Bayut"}
+            </button>{" "}
+            <button type="button" className="kit-pill quiet" disabled={busy} onClick={() => setAskingBack(false)}>
+              Not now
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="kit-pill" onClick={() => setAskingBack(true)}>
+            Put back on Bayut
           </button>
         )
       ) : null}

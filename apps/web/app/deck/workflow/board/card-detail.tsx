@@ -243,6 +243,7 @@ export function CardDetail({
   onRevokePocketShare = () => {},
   onSearchBayut = async () => [],
   onTakeOffBayut = async () => false,
+  onPutBackBayut = async () => false,
   agents = null,
   onCheckListing,
   slug,
@@ -280,6 +281,8 @@ export function CardDetail({
   onSearchBayut?: (q: string, city: string) => Promise<BayutLocation[]>;
   /** "Take off Bayut" on a card brought in from Bayut (5 Dec 2026); resolves true once Bayut took it off. */
   onTakeOffBayut?: () => Promise<boolean>;
+  /** "Put back on Bayut" (10 Dec 2026); resolves true once Bayut took the publish. */
+  onPutBackBayut?: () => Promise<boolean>;
   /**
    * The business's active staff, for a unit card's Agent choice (28 Nov 2026). Null until the
    * list arrives (or when it could not be read): the card then shows the agent's name, no choice.
@@ -536,7 +539,7 @@ export function CardDetail({
         ) : null}
 
         {card.kind === "unit" && card.bayutImport ? (
-          <FromBayutSection unit={card} canEdit={canEdit} timezone={timezone} onTakeOff={onTakeOffBayut} />
+          <FromBayutSection unit={card} canEdit={canEdit} timezone={timezone} onTakeOff={onTakeOffBayut} onPutBack={onPutBackBayut} />
         ) : null}
         {groups.map((group) => (
           <section key={group} className="wf-window-part wf-board-fields">
@@ -688,8 +691,8 @@ export function CardDetail({
         <section className="wf-window-part">
           <h3>Close</h3>
           {card.kind === "unit" && card.bayutImport && !card.bayutImport.gone ? (
-            // 10 Dec 2026: closing a card brought in from Bayut takes it off Bayut too.
-            <p className="wf-board-hint">Closing it also takes it off Bayut and dubizzle, within a few minutes.</p>
+            // 10 Dec 2026: closing a card brought in from Bayut leaves the listing on Bayut.
+            <p className="wf-board-hint">Closing it here leaves it on Bayut and dubizzle. To take it off, use Take off Bayut above.</p>
           ) : null}
           <input aria-label="A note for closing (optional)" placeholder="A note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="wf-board-move-row">

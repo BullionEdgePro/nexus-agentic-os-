@@ -3071,6 +3071,11 @@ export function checkBayutNow(slug: BusinessSlug): Promise<{ queued: true }> {
   return request(`/api/organizations/${slug}/workflow-board/portal-settings/bayut/sync`, { method: "POST" });
 }
 
+/** "Put back on Bayut" (10 Dec 2026): Bayut publishes the brought-in listing again; the card comes back. A 409 carries Bayut's words. */
+export function putBackOnBayut(slug: BusinessSlug, unitId: string): Promise<BoardUnit> {
+  return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/bayut-import/put-back`, { method: "POST" });
+}
+
 /** "Take off Bayut" on a card brought in from Bayut: Bayut's soft delete; the card comes back. A 409 carries Bayut's words. */
 export function takeOffBayut(slug: BusinessSlug, unitId: string): Promise<BoardUnit> {
   return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/bayut-import/take-off`, { method: "POST" });

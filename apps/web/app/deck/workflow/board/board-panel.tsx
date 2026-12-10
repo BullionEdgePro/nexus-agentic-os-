@@ -19,6 +19,7 @@ import {
   revokePocketShare,
   searchBayutLocations,
   takeOffBayut,
+  putBackOnBayut,
   setUnitPocket,
   setUnitPortalWanted,
   listUnitOnBayut,
@@ -484,6 +485,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
           }
           onSearchBayut={(q, city) => searchBayutLocations(slug, q, city)}
           onTakeOffBayut={() => fromWindow(current, () => takeOffBayut(slug, current.id), "Taken off Bayut.")}
+          onPutBackBayut={() => fromWindow(current, () => putBackOnBayut(slug, current.id), "Sent back to Bayut — it shows once Bayut has checked it.")}
           agents={agents}
         />
       ) : null}

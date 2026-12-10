@@ -89,7 +89,7 @@ import { listingFactsGap, writeListing, type ListingFactsIn } from "../lib/listi
 import { pfClient, type PfAnswer } from "../lib/property-finder.js";
 import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
 import { queueBayutCycle, queueBayutUnit } from "../queue/bayut-sync-queue.js";
-import { takeOffBayut } from "../services/bayut-take-off.js";
+import { putBackOnBayut, takeOffBayut } from "../services/bayut-take-off.js";
 import { queuePfCycle, queuePfUnit } from "../queue/pf-sync-queue.js";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 
@@ -572,6 +572,18 @@ workflowBoardRoute.post("/:slug/workflow-board/units/:id/bayut-import/take-off",
   const unitId = c.req.param("id");
   if (!(await bayutImportCard(w.organization.id, w.viewer, unitId))) return c.json({ error: "Card not found" }, 404);
   const done = await takeOffBayut(w.organization.id, unitId, { client: bayutClient });
+  if ("refused" in done) return c.json({ error: done.refused }, 409);
+  return answerCard(c, await bayutImportCard(w.organization.id, w.viewer, unitId));
+});
+
+// Put back on Bayut (10 Dec 2026): the listing published again on the same Bayut listing,
+// asked by a person, with the same right as Take off. It uses Bayut credits.
+workflowBoardRoute.post("/:slug/workflow-board/units/:id/bayut-import/put-back", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const unitId = c.req.param("id");
+  if (!(await bayutImportCard(w.organization.id, w.viewer, unitId))) return c.json({ error: "Card not found" }, 404);
+  const done = await putBackOnBayut(w.organization.id, unitId, { client: bayutClient });
   if ("refused" in done) return c.json({ error: done.refused }, 409);
   return answerCard(c, await bayutImportCard(w.organization.id, w.viewer, unitId));
 });

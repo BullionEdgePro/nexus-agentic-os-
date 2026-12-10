@@ -111,6 +111,8 @@ mock.module("@nexus/db", {
     setBayutImport: stub("setBayutImport"),
     bayutImportOf: stub("bayutImportOf"),
     recordBayutTakeOff: stub("recordBayutTakeOff"),
+    recordBayutPutBack: stub("recordBayutPutBack"),
+    permitOnBayutElsewhere: stub("permitOnBayutElsewhere"),
   },
 });
 
@@ -144,6 +146,10 @@ mock.module(new URL("../src/lib/bayut.ts", import.meta.url).href, {
       remove: async (...args) => {
         calls.push(["remove", args]);
         return answers.remove ?? { ok: true, data: null };
+      },
+      publish: async (...args) => {
+        calls.push(["publish", args]);
+        return answers.publish ?? { ok: true, data: null };
       },
     },
   },
@@ -779,6 +785,24 @@ test("Take off Bayut: Bayut's soft delete on the portals it is on; the card come
   assert.deepEqual(await res.json(), card);
   assert.deepEqual(called("remove"), [[TOKEN, "9001", ["bayut"]]]);
   assert.equal(called("recordBayutTakeOff")[0].slice(0, 4).join(" "), `${SFS.id} u-1 9001 bayut`);
+});
+
+// 10 Dec 2026: closing no longer takes a listing off Bayut; one that is off can be put back.
+test("Put back on Bayut: published again on the same Bayut listing; an unseen card is not found", async () => {
+  answers.bayutImportCard = null;
+  assert.equal((await json(STAFF, "POST", "/units/u-9/bayut-import/put-back", {})).status, 404);
+  assert.equal(called("publish").length, 0);
+  const card = { id: "u-1", reference: "Malta 1 · SFS-2" };
+  answers.bayutImportCard = card;
+  answers.bayutImportOf = { bayutId: "9001", portals: { bayut: "inactive", dubizzle: "inactive" }, gone: false };
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  const res = await json(STAFF, "POST", "/units/u-1/bayut-import/put-back", {});
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), card);
+  assert.deepEqual(called("publish"), [[TOKEN, "9001", ["bayut", "dubizzle"]]]);
+  assert.equal(called("recordBayutPutBack")[0].slice(0, 3).join(" "), `${SFS.id} u-1 9001`);
+  answers.bayutImportOf = { bayutId: "9001", portals: { bayut: "active", dubizzle: null }, gone: false };
+  assert.deepEqual(await words(await json(STAFF, "POST", "/units/u-1/bayut-import/put-back", {})), [409, "It is already on Bayut."]);
 });
 
 test("Take off Bayut: Bayut's refusal comes back in its words, and nothing is recorded", async () => {

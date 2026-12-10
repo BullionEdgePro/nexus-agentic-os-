@@ -232,28 +232,6 @@ export async function saveBayutImports(
   });
 }
 
-/**
- * Cards brought in from Bayut that a person closed while the listing is still
- * on Bayut (live or on its way) and not taken off yet: the sync takes
- * them off Bayut (10 Dec 2026). Oldest close first.
- */
-export async function closedStillOnBayut(organizationId: string, limit: number): Promise<string[]> {
-  return withTenant(organizationId, async () => {
-    const { rows } = await getPool().query<{ id: string }>(
-      `select id from property_units
-        where organization_id = $1 and bayut_import_id is not null and closed_at is not null
-          and coalesce((bayut_import->>'gone')::boolean, false) = false
-          and (bayut_import->'portals'->>'bayut' in ('active', 'draft', 'pending')
-               or bayut_import->'portals'->>'dubizzle' in ('active', 'draft', 'pending'))
-          and bayut_import->>'takenOffAt' is null
-        order by closed_at
-        limit $2`,
-      [organizationId, limit]
-    );
-    return rows.map((r) => String(r.id));
-  });
-}
-
 /** A brought-in card's Bayut id and where Bayut last said it is; null for any other card. */
 export async function bayutImportOf(
   organizationId: string,
@@ -297,6 +275,42 @@ export async function recordBayutTakeOff(
     await pool.query(
       `update property_units set bayut_import = $3, live_on = $4, updated_at = now() where organization_id = $1 and id = $2`,
       [organizationId, unitId, JSON.stringify(box), chips]
+    );
+  });
+}
+
+/**
+ * Put back on Bayut (10 Dec 2026): Bayut took the publish, so the portals asked
+ * are pending until Bayut's list shows them live, the take-off is forgotten, and
+ * a closed card is open again, with a note of who put it back and when.
+ */
+export async function recordBayutPutBack(
+  organizationId: string,
+  unitId: string,
+  bayutId: string,
+  portals: BayutPortalName[],
+  at: Date
+): Promise<void> {
+  return withTenant(organizationId, async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ bayut_import: Stored }>(
+      `select bayut_import from property_units where organization_id = $1 and id = $2 and bayut_import_id = $3 for update`,
+      [organizationId, unitId, bayutId]
+    );
+    const row = rows[0];
+    if (!row) return;
+    const states = { ...row.bayut_import.portals };
+    for (const p of portals) states[p] = "pending";
+    const { takenOffAt: _off, ...rest } = row.bayut_import;
+    const box: Stored = { ...rest, portals: states, gone: false };
+    await pool.query(
+      `update property_units
+          set bayut_import = $3, updated_at = now(),
+              in_step_since = case when closed_at is null then in_step_since else now() end,
+              closed_at = null, closed_reason = null,
+              notes = concat_ws(E'\n', notes, $4::text)
+        where organization_id = $1 and id = $2`,
+      [organizationId, unitId, JSON.stringify(box), `Put back on Bayut ${day(at)} from Nexus.`]
     );
   });
 }

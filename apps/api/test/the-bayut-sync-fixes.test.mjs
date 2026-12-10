@@ -197,10 +197,11 @@ before(async () => {
                                    size_sqft, bathrooms, furnishing, sub_community, building, amenities,
                                    bayut_location_id, bayut_location_name)
        values ($1, $2, 'S9', $3, 'Business Bay', 'apartment', 1, 'rent', 95000,
-               '2026-10-28', '71450', '2099-10-27', $4, 'Bright 1-bed with canal view',
+               '2026-10-28', $5, '2099-10-27', $4, 'Bright 1-bed with canal view',
                'A bright one-bedroom apartment on a high floor, with a balcony over the canal.',
                812, 2, 'unfurnished', 'Bay Square', 'Building 4', array['balcony'], 5002, 'UAE › Dubai › Business Bay › Bay Square')`,
-      [u, org, `Fix · ${u.slice(-3)}`, agent]
+      // One permit per unit: Bayut keeps one listing per DLD permit (10 Dec 2026).
+      [u, org, `Fix · ${u.slice(-3)}`, agent, String(71460000000 + Number(u.slice(-4)))]
     );
     await owner.query(
       `insert into unit_photos (organization_id, unit_id, position, bytes, width, height, size)

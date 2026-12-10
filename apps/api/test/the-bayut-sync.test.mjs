@@ -282,10 +282,11 @@ before(async () => {
                                    size_sqft, bathrooms, furnishing, sub_community, building, amenities,
                                    bayut_location_id, bayut_location_name)
        values ($1, $2, 'S9', $3, 'Business Bay', 'apartment', 1, 'rent', 95000,
-               '2026-10-28', '71450', '2099-10-27', $4, 'Bright 1-bed with canal view',
+               '2026-10-28', $7, '2099-10-27', $4, 'Bright 1-bed with canal view',
                'A bright one-bedroom apartment on a high floor, with a balcony over the canal.',
                812, 2, 'unfurnished', 'Bay Square', 'Building 4', array['balcony'], $5, $6)`,
-      [unit, org, reference, agent, location, location ? "UAE › Dubai › Business Bay › Bay Square" : null]
+      // One permit per unit: Bayut keeps one listing per DLD permit (10 Dec 2026).
+      [unit, org, reference, agent, location, location ? "UAE › Dubai › Business Bay › Bay Square" : null, String(71450000000 + Number(unit.slice(-4)))]
     );
     await owner.query(
       `insert into unit_photos (organization_id, unit_id, position, bytes, width, height, size)
@@ -819,3 +820,20 @@ test("16. on an Exposure-based plan both portals are refused, so Bayut alone is 
 });
 
 const runUnit = (unit) => sync.runBayutUnit(SFS, unit, { client, redis, now: () => clock });
+
+// 10 Dec 2026, live: the same villa was added twice with one permit; Bayut deactivated one.
+test("17. a unit whose permit is already on Bayut for another open unit is not sent: it says which one", db, async () => {
+  reset();
+  const Y = id(28);
+  await ready(Y, SFS, AISHA, 5002, "Bay Square 4 · 1198");
+  const X = id(27);
+  const permit = (await owner.query(`select permit_number from property_units where id = $1`, [X])).rows[0].permit_number;
+  await owner.query(`update property_units set permit_number = $2, title = 'Second copy' where id = $1`, [Y, permit]);
+  await tick(SFS, Y, "bayut");
+  await runUnit(Y);
+  assert.deepEqual(writes(), [], "nothing sent to Bayut");
+  const r = await row(Y, "bayut");
+  assert.equal(r.remote_state, "refused");
+  assert.match(r.remote_message, /already on Bayut/);
+  assert.match(r.remote_message, /Bright 1-bed with canal view/, "names the unit holding the permit");
+});

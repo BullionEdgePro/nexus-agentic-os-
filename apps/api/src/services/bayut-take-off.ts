@@ -1,5 +1,5 @@
 import { BAYUT_PORTALS } from "@nexus/shared";
-import { bayutImportOf, bayutToken, recordBayutTakeOff } from "@nexus/db";
+import { bayutImportOf, bayutToken, recordBayutPutBack, recordBayutTakeOff } from "@nexus/db";
 import type { BayutClient } from "../lib/bayut.js";
 import { bayutBudget, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
 import { logger } from "../lib/logger.js";
@@ -42,4 +42,47 @@ export async function takeOffBayut(
   if (answer.kind === "token-refused") return { refused: "Bayut refused the token. An admin checks it in Portal settings." };
   if (answer.kind === "unreachable") return { refused: "Bayut could not be reached. Try again in a minute." };
   return { refused: `Bayut did not take it off: ${answer.message}` };
+}
+
+/** On Bayut now, or on its way there: nothing to put back. */
+const ON_BAYUT = ["active", "draft", "pending"];
+
+/**
+ * "Put back on Bayut" (10 Dec 2026): a listing brought in from Bayut that is off
+ * Bayut (taken off from Nexus, or deactivated) is published again on the same
+ * Bayut listing (`POST /properties/{id}/products/attach`), asked because a
+ * person asked. It uses Bayut credits, as any publish does. On the
+ * Exposure-based plan Bayut refuses both portals at once and carries dubizzle
+ * with Bayut alone, so Bayut alone is asked then. Bayut checks it again, permit
+ * included, before it shows.
+ */
+export async function putBackOnBayut(
+  organizationId: string,
+  unitId: string,
+  opts: Options
+): Promise<{ ok: true } | { refused: string }> {
+  const card = await bayutImportOf(organizationId, unitId);
+  if (!card) return { refused: "That card was not brought in from Bayut." };
+  if (BAYUT_PORTALS.some((p) => ON_BAYUT.includes(card.portals[p] ?? ""))) return { refused: "It is already on Bayut." };
+  const held = await bayutToken(organizationId);
+  if (!held || held.agencyId === null) return { refused: "Bayut is not connected. An admin connects it in Portal settings." };
+  const budget = opts.budget ?? bayutBudget({ redis: opts.redis, now: opts.now });
+  const wait = { refused: "Nexus has used this minute's Bayut calls. Try again in a minute." };
+  if ((await budget.paused(organizationId)) || !(await budget.take(organizationId, 2))) return wait;
+  let answer = await opts.client.publish(held.token, card.bayutId, [...BAYUT_PORTALS]);
+  if (!answer.ok && answer.kind === "refused" && /exposure/i.test(answer.message)) {
+    answer = await opts.client.publish(held.token, card.bayutId, ["bayut"]);
+  }
+  if (answer.ok) {
+    await recordBayutPutBack(organizationId, unitId, card.bayutId, [...BAYUT_PORTALS], opts.now?.() ?? new Date());
+    logger.info({ organizationId, unitId }, "A brought-in listing was put back on Bayut from Nexus");
+    return { ok: true };
+  }
+  if (answer.kind === "rate-limited") {
+    await budget.pause(organizationId, answer.retryAfter ?? DEFAULT_RETRY_AFTER);
+    return wait;
+  }
+  if (answer.kind === "token-refused") return { refused: "Bayut refused the token. An admin checks it in Portal settings." };
+  if (answer.kind === "unreachable") return { refused: "Bayut could not be reached. Try again in a minute." };
+  return { refused: `Bayut did not put it back: ${answer.message}` };
 }
