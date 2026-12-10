@@ -115,6 +115,10 @@ test("the worker runs the Bayut sync one job at a time, schedules it, closes it,
   assert.match(source("queue", "bayut-sync-queue.ts"), /repeat: \{ every: EVERY_TWO_MINUTES_MS \}/);
   assert.match(source("queue", "bayut-sync-queue.ts"), /const EVERY_TWO_MINUTES_MS = 2 \* 60 \* 1000;/);
   assert.match(source("queue", "bayut-sync-queue.ts"), /removeRepeatableByKey/);
+  // 10 Dec 2026, live: BullMQ 5 keeps no job id on a repeat (only name and every), so the
+  // old ten-minute repeat is found by its name, else both repeats keep running.
+  assert.match(source("queue", "bayut-sync-queue.ts"), /r\.name === "cycle"/);
+  assert.match(source("worker.ts"), /Bayut sync scheduled \(every 2m\)/);
 });
 
 const OWNER_URL = process.env.AUDIT_TEST_OWNER_URL;

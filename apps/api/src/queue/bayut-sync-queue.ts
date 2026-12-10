@@ -46,7 +46,7 @@ export async function scheduleBayutSync(): Promise<void> {
   // A schedule kept from before (another interval) would run beside the new one: removed first.
   try {
     for (const r of await q.getRepeatableJobs()) {
-      if (r.id === CYCLE_JOB_ID && Number(r.every) !== EVERY_TWO_MINUTES_MS) await q.removeRepeatableByKey(r.key);
+      if ((r.id === CYCLE_JOB_ID || r.name === "cycle") && Number(r.every) !== EVERY_TWO_MINUTES_MS) await q.removeRepeatableByKey(r.key);
     }
   } catch (err) {
     console.error("[bayut] could not read the kept Bayut schedules:", err instanceof Error ? err.message : err);

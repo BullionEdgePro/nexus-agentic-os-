@@ -217,7 +217,7 @@ const bayutSyncWorker = new Worker(BAYUT_SYNC_QUEUE, processBayutSyncJob, {
 });
 bayutSyncWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Bayut sync job failed"));
 scheduleBayutSync()
-  .then(() => logger.info("Bayut sync scheduled (every 10m)"))
+  .then(() => logger.info("Bayut sync scheduled (every 2m)"))
   .catch((err) => logger.warn({ err }, "Could not schedule the Bayut sync"));
 scheduleHqChecks()
   .then(() => logger.info("Business HQ checks scheduled (daily 06:00 Asia/Dubai)"))
