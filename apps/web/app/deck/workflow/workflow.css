@@ -246,7 +246,7 @@
 .wf-board-bar { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* The board's search bar (10 Dec 2026). */
 .wf-board-search { flex: 1 1 260px; min-width: 0; max-width: 520px; margin-right: auto; padding: 9px 14px; border: 1px solid var(--hairline); border-radius: 999px; font: inherit; font-size: 15px; background: var(--paper); color: var(--ink); }
-.wf-board-search:focus-visible { outline: 2px solid var(--focus, #2f6fed); outline-offset: 1px; }
+.wf-board-search:focus-visible { outline: 3px solid var(--signal-text); outline-offset: 2px; }
 .wf-board-found { margin: 0; font-size: 14px; font-weight: 600; color: var(--slate); }
 .wf-board-status { min-height: 1.2em; margin: 0; font-size: 14px; font-weight: 600; color: var(--warn); }
 .wf-board-status:empty { min-height: 0; }
@@ -402,7 +402,7 @@
 .wf-bayut-top .kit-pills { margin-top: 8px; }
 .wf-bayut-switch { font-size: 15px; }
 .wf-bayut-counts { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.wf-bayut-counts li { background: var(--paper, #fff); border: 1px solid var(--line, #e6e1d6); border-radius: var(--r); padding: 8px 12px; }
+.wf-bayut-counts li { background: var(--paper, #fff); border: 1px solid var(--hairline); border-radius: var(--r); padding: 8px 12px; }
 .wf-bayut-counts strong { font-size: 18px; margin-right: 2px; }
 .wf-bayut-search-label { display: block; font-weight: 600; margin-bottom: 4px; }
 /* Bayut / dubizzle (8 Dec 2026): everyone's live listings, then the viewer's own. */
@@ -410,9 +410,9 @@
 .wf-live-count { font-weight: 500; color: var(--slate); }
 .wf-live .kit-pills { margin: 8px 0 10px; }
 .wf-bayut-why { display: block; margin-top: 2px; font-size: 0.85rem; line-height: 1.35; }
-.wf-bayut-search { width: 100%; max-width: 420px; padding: 8px 10px; border: 1px solid var(--line, #d9d4c8); border-radius: var(--r); margin-bottom: 12px; }
+.wf-bayut-search { width: 100%; max-width: 420px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r); margin-bottom: 12px; }
 .wf-bayut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.wf-bayut-row { display: grid; grid-template-columns: 96px 1fr auto; grid-template-areas: "cover main where" "cover main actions"; gap: 4px 12px; align-items: start; border: 1px solid var(--line, #e6e1d6); border-radius: var(--r); padding: 8px; background: var(--paper, #fff); }
+.wf-bayut-row { display: grid; grid-template-columns: 96px 1fr auto; grid-template-areas: "cover main where" "cover main actions"; gap: 4px 12px; align-items: start; border: 1px solid var(--hairline); border-radius: var(--r); padding: 8px; background: var(--paper, #fff); }
 .wf-bayut-cover { grid-area: cover; width: 96px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); background: var(--pebble); display: block; }
 .wf-bayut-main { grid-area: main; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wf-bayut-ref { font-weight: 600; }
