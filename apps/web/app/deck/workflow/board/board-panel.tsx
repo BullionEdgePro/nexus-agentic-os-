@@ -89,6 +89,8 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   const [sharedLink, setSharedLink] = useState<SharedLink | null>(null);
   /** Staff's "Only mine" switch (compact board, 25 Nov 2026 §3.8). */
   const [onlyMine, setOnlyMine] = useState(false);
+  /** The search bar (10 Dec 2026): find any property on the board by any word on its card. */
+  const [boardSearch, setBoardSearch] = useState("");
   /** A card named by ?card= (from My board on My Day) is opened once, on the first board. */
   const linkedCard = useRef(false);
   /**
@@ -323,6 +325,15 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   return (
     <div className="wf-board-panel">
       <div className="wf-board-bar">
+        <input
+          type="search"
+          className="wf-board-search"
+          value={boardSearch}
+          onChange={(e) => setBoardSearch(e.target.value)}
+          placeholder="Search building, area, reference, permit, owner, agent…"
+          aria-label="Search the board's properties"
+          enterKeyHint="search"
+        />
         <div className="wf-fresh">
           {board && fetchedAt !== null ? <span className="wf-updated">{updatedLabel(fetchedAt, now)}</span> : null}
           <button type="button" className="kit-pill quiet" disabled={loading} aria-busy={loading} onClick={() => void load()}>
@@ -374,6 +385,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
           audit={audit}
           now={now}
           onlyMine={onlyMine}
+          search={boardSearch}
           onMove={move}
           onOpen={(card, el) => {
             setOpened({ id: card.id, el });

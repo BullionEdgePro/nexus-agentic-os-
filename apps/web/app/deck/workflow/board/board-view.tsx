@@ -14,6 +14,7 @@ import {
 } from "@nexus/shared";
 import { stepFigures } from "@/lib/workflow/step-figures";
 import { HOT_SHOWN, draggedLane, isMine, splitColumns } from "@/lib/workflow/board-layout";
+import { cardMatches, searchWords } from "@/lib/workflow/board-search";
 import { BoardColumn, useBoardDrag } from "../../../kit/board";
 import { aed, cardTitle, WorkflowCard } from "./board-card";
 import { isPublished } from "./portals-section";
@@ -61,6 +62,7 @@ export function WorkflowBoardView({
   onOpen,
   onAdd,
   onlyMine = false,
+  search = "",
 }: {
   workflow: Workflow;
   board: Board;
@@ -71,6 +73,8 @@ export function WorkflowBoardView({
   onAdd: (request: AddRequest) => void;
   /** Staff's "Only mine" switch (compact board, 25 Nov 2026 §3.8): the viewer's own cards only. */
   onlyMine?: boolean;
+  /** The search bar's words (10 Dec 2026): only the cards that match show. */
+  search?: string;
 }) {
   const closedId = useId();
   const waitingId = useId();
@@ -81,7 +85,9 @@ export function WorkflowBoardView({
   });
   const timezone = audit?.business.timezone ?? "Asia/Dubai";
   const mine = (card: BoardCard) => isMine(card, board.viewer);
-  const cards: BoardCard[] = [...board.units, ...board.deals].filter((c) => !onlyMine || mine(c));
+  const words = searchWords(search);
+  const searching = words.length > 0;
+  const cards: BoardCard[] = [...board.units, ...board.deals].filter((c) => (!onlyMine || mine(c)) && cardMatches(c, words));
   // Only the dragged card's own lane opens its empty steps (final review, 25 Nov 2026).
   const dragLane = draggedLane(cards, drag.dragging);
   const waiting = [...cards].sort((a, b) => Date.parse(a.inStepSince) - Date.parse(b.inStepSince)).slice(0, 3);
@@ -95,6 +101,13 @@ export function WorkflowBoardView({
 
   return (
     <div className="wf-board">
+      {searching ? (
+        <p className="wf-board-found" role="status">
+          {cards.length === 0
+            ? `No card matches "${search.trim()}". Check the spelling, or try the building, area or reference.`
+            : `${cards.length} ${cards.length === 1 ? "card matches" : "cards match"} "${search.trim()}".`}
+        </p>
+      ) : null}
       <div className="wf-board-head">
         <section className="wf-board-closed" aria-labelledby={closedId}>
           <h3 id={closedId} className="wf-h3">
@@ -131,11 +144,11 @@ export function WorkflowBoardView({
       </div>
 
       {LANES.map(({ lane, title, add, tone }) => {
-        const { filled, empty } = splitColumns(boardColumns(workflow, lane), cards, onlyMine ? {} : board.hidden);
+        const { filled, empty } = splitColumns(boardColumns(workflow, lane), cards, onlyMine || searching ? {} : board.hidden);
         const column = (step: (typeof filled)[number]) => {
           // The viewer's own cards first, each part oldest first (§3.8).
           const here = cards.filter((c) => c.step === step.id).sort((a, b) => Number(mine(b)) - Number(mine(a)));
-          const hidden = !onlyMine && lane === "demand" ? board.hidden[step.id as keyof Board["hidden"]] ?? 0 : 0;
+          const hidden = !onlyMine && !searching && lane === "demand" ? board.hidden[step.id as keyof Board["hidden"]] ?? 0 : 0;
           return (
             <BoardColumn key={step.id} id={step.id} tone={tone} title={step.name} count={here.length} active={drag.over === step.id}>
               {here.map((card) => (

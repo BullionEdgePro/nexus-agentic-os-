@@ -243,7 +243,11 @@
 /* Two lanes of steps that take cards. Each lane scrolls sideways inside itself;
    the page never does. Spec: docs/superpowers/specs/2026-11-03-sfs-workflow-board-design.md §2 */
 .wf-board-panel { display: flex; flex-direction: column; gap: 14px; }
-.wf-board-bar { display: flex; justify-content: flex-end; }
+.wf-board-bar { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The board's search bar (10 Dec 2026). */
+.wf-board-search { flex: 1 1 260px; min-width: 0; max-width: 520px; margin-right: auto; padding: 9px 14px; border: 1px solid var(--hairline); border-radius: 999px; font: inherit; font-size: 15px; background: var(--paper); color: var(--ink); }
+.wf-board-search:focus-visible { outline: 2px solid var(--focus, #2f6fed); outline-offset: 1px; }
+.wf-board-found { margin: 0; font-size: 14px; font-weight: 600; color: var(--slate); }
 .wf-board-status { min-height: 1.2em; margin: 0; font-size: 14px; font-weight: 600; color: var(--warn); }
 .wf-board-status:empty { min-height: 0; }
 .wf-board { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
