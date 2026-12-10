@@ -28,12 +28,14 @@ import {
   recordBayutCheck,
   recordBayutStep,
   saveBayutImports,
+  closedStillOnBayut,
 } from "@nexus/db";
 import type { BayutAnswer, BayutClient } from "../lib/bayut.js";
 import { bayutBudget, bayutRedis, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
 import { bayutCheckOf, bayutUsersKey } from "../lib/bayut-check.js";
 import { apiBaseUrl } from "../lib/public-urls.js";
 import { logger } from "../lib/logger.js";
+import { takeOffBayut } from "./bayut-take-off.js";
 
 /**
  * The Bayut sync (23 Nov 2026): for every business with a checked token, the
@@ -677,6 +679,37 @@ async function bringIn(run: Run, listed: Listed): Promise<void> {
     if (done) logger.info({ organizationId: run.organizationId, ...done, listed: listed.size }, "Bayut listings brought onto the board");
   } catch (err) {
     logger.warn({ organizationId: run.organizationId, err: why(err) }, "Could not bring Bayut's listings onto the board — tried again next cycle");
+  }
+  await takeOffClosed(run);
+}
+
+/** At most this many closed cards are taken off Bayut in one cycle; the rest wait for the next. */
+const TAKE_OFF_PER_CYCLE = 10;
+
+/**
+ * (3c) A card brought in from Bayut that a person closed in Nexus (let, sold or
+ * withdrawn) while the listing is still on Bayut comes off Bayut: Bayut's soft
+ * delete, inside the call budget, once (10 Dec 2026). A refusal is logged and
+ * asked again next cycle. The owner: "deleting property in bayut profolio and
+ * nexus its not working".
+ */
+async function takeOffClosed(run: Run): Promise<void> {
+  let ids: string[];
+  try {
+    ids = await closedStillOnBayut(run.organizationId, TAKE_OFF_PER_CYCLE);
+  } catch (err) {
+    logger.warn({ organizationId: run.organizationId, err: why(err) }, "Could not read the closed cards still on Bayut — tried again next cycle");
+    return;
+  }
+  for (const unitId of ids) {
+    try {
+      const done = await takeOffBayut(run.organizationId, unitId, { client: run.client, budget: run.budget, now: run.clock });
+      if ("refused" in done) {
+        logger.warn({ organizationId: run.organizationId, unitId, why: done.refused }, "A card closed in Nexus is still on Bayut — asked again next cycle");
+      }
+    } catch (err) {
+      logger.warn({ organizationId: run.organizationId, unitId, err: why(err) }, "A card closed in Nexus could not be taken off Bayut — asked again next cycle");
+    }
   }
 }
 

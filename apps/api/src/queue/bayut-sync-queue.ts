@@ -18,7 +18,8 @@ export const BAYUT_SYNC_QUEUE = "bayut-sync";
 /** Stable id so re-scheduling on every boot replaces rather than duplicates. */
 const CYCLE_JOB_ID = "bayut-sync-cycle";
 
-const EVERY_TEN_MINUTES_MS = 10 * 60 * 1000;
+/** How often Bayut's list is read (10 Dec 2026, the owner: "i want you to sycn it faster"; was every ten minutes). */
+const EVERY_TWO_MINUTES_MS = 2 * 60 * 1000;
 
 /** Several quick edits (a title, then a photo, then the switch) make one run. */
 const UNIT_DELAY_MS = 30_000;
@@ -41,7 +42,16 @@ export function getBayutSyncQueue(): Queue {
 }
 
 export async function scheduleBayutSync(): Promise<void> {
-  await getBayutSyncQueue().add("cycle", {}, { jobId: CYCLE_JOB_ID, repeat: { every: EVERY_TEN_MINUTES_MS } });
+  const q = getBayutSyncQueue();
+  // A schedule kept from before (another interval) would run beside the new one: removed first.
+  try {
+    for (const r of await q.getRepeatableJobs()) {
+      if (r.id === CYCLE_JOB_ID && Number(r.every) !== EVERY_TWO_MINUTES_MS) await q.removeRepeatableByKey(r.key);
+    }
+  } catch (err) {
+    console.error("[bayut] could not read the kept Bayut schedules:", err instanceof Error ? err.message : err);
+  }
+  await q.add("cycle", {}, { jobId: CYCLE_JOB_ID, repeat: { every: EVERY_TWO_MINUTES_MS } });
 }
 
 type Deps = { queue?: { add: (...args: never[]) => Promise<unknown> } | Pick<Queue, "add"> };

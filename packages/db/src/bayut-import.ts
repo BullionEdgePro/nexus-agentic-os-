@@ -15,12 +15,15 @@ import type { BoardUnit } from "@nexus/shared";
  */
 
 export type BayutImportSummary = { on: boolean; ranAt: string | null; cards: number };
-export type BayutImportResult = { added: number; updated: number; gone: number };
+export type BayutImportResult = { added: number; updated: number; gone: number; closed: number; reopened: number };
 
 /** The stored box: what the card shows, with the Bayut user it was last given. */
 type Stored = BayutImportView & { bayutUserId: number | null };
 
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+
+/** "10 Dec 2026", for the lines Nexus adds to a card's notes. */
+const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dubai" }).format(d);
 
 export async function bayutImportOn(organizationId: string): Promise<boolean> {
   return withTenant(organizationId, async () => {
@@ -90,8 +93,9 @@ export async function saveBayutImports(
 
     const existing = await pool.query<{
       id: string; bayut_import_id: string; bayut_import: Stored; live_on: string[]; agent_employee_id: string | null;
+      step: string; closed_at: Date | null;
     }>(
-      `select id, bayut_import_id, bayut_import, live_on, agent_employee_id from property_units
+      `select id, bayut_import_id, bayut_import, live_on, agent_employee_id, step, closed_at from property_units
         where organization_id = $1 and bayut_import_id is not null`,
       [organizationId]
     );
@@ -104,7 +108,7 @@ export async function saveBayutImports(
     const agentOf = new Map(links.rows.map((l) => [Number(l.bayut_user_id), String(l.employee_id)]));
     const agent = (userId: number | null) => (userId === null ? null : (agentOf.get(userId) ?? null));
 
-    const result: BayutImportResult = { added: 0, updated: 0, gone: 0 };
+    const result: BayutImportResult = { added: 0, updated: 0, gone: 0, closed: 0, reopened: 0 };
     const seen = new Set<string>();
     for (const card of mine) {
       if (seen.has(card.bayutId)) continue;
@@ -134,7 +138,20 @@ export async function saveBayutImports(
       }
 
       const old = before.bayut_import;
+      // A card a person closed keeps when it was taken off Bayut, so the take-off is asked once (10 Dec 2026).
+      if (before.closed_at && old.takenOffAt) box.takenOffAt = old.takenOffAt;
       const listingChanged = old.updatedAt !== card.box.updatedAt || old.gone;
+      if (before.closed_at && old.gone) {
+        // Back on Bayut after it had left: back on the board (10 Dec 2026).
+        await pool.query(
+          `update property_units
+              set closed_at = null, closed_reason = null, in_step_since = now(), updated_at = now(),
+                  notes = concat_ws(E'\n', notes, $3::text)
+            where organization_id = $1 and id = $2`,
+          [organizationId, before.id, `Back on Bayut ${day(seenAt)}: opened again by Nexus.`]
+        );
+        result.reopened += 1;
+      }
       const userChanged = (old.bayutUserId ?? null) !== card.bayutUserId;
       // Read by an older version (before 6 Dec 2026 descriptions were Profolio's raw HTML): copy the
       // description again once, unless a person has already rewritten it as plain text.
@@ -180,19 +197,60 @@ export async function saveBayutImports(
     if (wholeList) {
       for (const row of existing.rows) {
         const id = String(row.bayut_import_id);
-        if (seen.has(id) || row.bayut_import.gone) continue;
-        // Gone from Bayut: inactive on every portal, or no longer listed at all.
-        const box: Stored = { ...row.bayut_import, gone: true, portals: { bayut: null, dubizzle: null } };
+        const open = row.closed_at === null;
+        if (seen.has(id) || (row.bayut_import.gone && !open)) continue;
+        // Gone from Bayut: off every portal (deleted or unpublished in Profolio), or no longer listed at all.
+        // An open card leaves the board, closed as withdrawn, and says why (10 Dec 2026).
+        const box: Stored = { ...row.bayut_import, gone: true, portals: { bayut: null, dubizzle: null }, ...(open ? { closedByNexus: true } : {}) };
         await pool.query(
           `update property_units set bayut_import = $3, live_on = $4, updated_at = now() where organization_id = $1 and id = $2`,
           [organizationId, row.id, JSON.stringify(box), liveOn(row.live_on ?? [], [])]
         );
-        result.gone += 1;
+        if (!row.bayut_import.gone) result.gone += 1;
+        if (!open) continue;
+        await pool.query(
+          `update property_units
+              set closed_at = now(), closed_reason = 'withdrawn', updated_at = now(),
+                  notes = concat_ws(E'\n', notes, $3::text)
+            where organization_id = $1 and id = $2 and closed_at is null`,
+          [
+            organizationId,
+            row.id,
+            `Off Bayut and dubizzle since ${day(seenAt)} (deleted or unpublished on Bayut): closed by Nexus. It comes back by itself if it goes live on Bayut again.`,
+          ]
+        );
+        await pool.query(
+          `insert into workflow_moves (organization_id, unit_id, kind, from_step, to_step, closed_reason) values ($1, $2, 'closed', $3, null, 'withdrawn')`,
+          [organizationId, row.id, row.step]
+        );
+        result.closed += 1;
       }
     }
 
     await pool.query(`update portal_settings set bayut_import_ran_at = $2 where organization_id = $1`, [organizationId, seenAt]);
     return result;
+  });
+}
+
+/**
+ * Cards brought in from Bayut that a person closed while the listing is still
+ * on Bayut (live or on its way) and not taken off yet: the sync takes
+ * them off Bayut (10 Dec 2026). Oldest close first.
+ */
+export async function closedStillOnBayut(organizationId: string, limit: number): Promise<string[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ id: string }>(
+      `select id from property_units
+        where organization_id = $1 and bayut_import_id is not null and closed_at is not null
+          and coalesce((bayut_import->>'gone')::boolean, false) = false
+          and (bayut_import->'portals'->>'bayut' in ('active', 'draft', 'pending')
+               or bayut_import->'portals'->>'dubizzle' in ('active', 'draft', 'pending'))
+          and bayut_import->>'takenOffAt' is null
+        order by closed_at
+        limit $2`,
+      [organizationId, limit]
+    );
+    return rows.map((r) => String(r.id));
   });
 }
 

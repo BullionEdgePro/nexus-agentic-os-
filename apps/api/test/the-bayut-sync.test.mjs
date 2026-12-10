@@ -111,7 +111,10 @@ test("the worker runs the Bayut sync one job at a time, schedules it, closes it,
   assert.match(worker, /bayutSyncWorker\.close\(\)/);
   assert.match(source("queue", "queue-health.ts"), /^\s+BAYUT_SYNC_QUEUE,$/m);
   assert.match(source("queue", "bayut-sync-processor.ts"), /withJobHeartbeat\("bayut-sync",/);
-  assert.match(source("queue", "bayut-sync-queue.ts"), /repeat: \{ every: EVERY_TEN_MINUTES_MS \}/);
+  // Every two minutes (10 Dec 2026, the owner: "i want you to sycn it faster"); the old ten-minute schedule is removed.
+  assert.match(source("queue", "bayut-sync-queue.ts"), /repeat: \{ every: EVERY_TWO_MINUTES_MS \}/);
+  assert.match(source("queue", "bayut-sync-queue.ts"), /const EVERY_TWO_MINUTES_MS = 2 \* 60 \* 1000;/);
+  assert.match(source("queue", "bayut-sync-queue.ts"), /removeRepeatableByKey/);
 });
 
 const OWNER_URL = process.env.AUDIT_TEST_OWNER_URL;

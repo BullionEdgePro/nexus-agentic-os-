@@ -143,6 +143,12 @@ test("left out: no id, no purpose, or inactive on every portal", () => {
     "a listing taken down everywhere is not brought in"
   );
   assert.equal(fromBayutListing(listing({ portals: [] })), null, "nowhere at all");
+  assert.equal(
+    fromBayutListing(listing({ portals: [{ name: "bayut", state: "unpublished" }, { name: "dubizzle", state: "deleted" }] })),
+    null,
+    "deleted or unpublished in Profolio is off Bayut too (10 Dec 2026)"
+  );
+  assert.notEqual(fromBayutListing(listing({ portals: [{ name: "bayut", state: "pending" }] })), null, "waiting on the permit is on its way");
   assert.equal(fromBayutListing("nonsense"), null);
 });
 

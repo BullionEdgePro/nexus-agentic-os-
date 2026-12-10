@@ -670,6 +670,10 @@ export function CardDetail({
 
         <section className="wf-window-part">
           <h3>Close</h3>
+          {card.kind === "unit" && card.bayutImport && !card.bayutImport.gone ? (
+            // 10 Dec 2026: closing a card brought in from Bayut takes it off Bayut too.
+            <p className="wf-board-hint">Closing it also takes it off Bayut and dubizzle, within a few minutes.</p>
+          ) : null}
           <input aria-label="A note for closing (optional)" placeholder="A note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="wf-board-move-row">
             {CLOSES[card.kind].map(([reason, label]) => {

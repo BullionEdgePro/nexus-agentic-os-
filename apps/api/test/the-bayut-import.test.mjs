@@ -273,7 +273,7 @@ test("4. Bayut's own change copies the listing again; stage, notes and documents
   assert.equal(after.agent_employee_id, KIRTHI, "Bayut moved it to another user: the card follows");
 });
 
-test("5. a part-read list marks nothing gone; the whole list without it marks it gone, and keeps the card", db, async () => {
+test("5. a part-read list marks nothing gone; the whole list without it marks it gone and closes the card; back on Bayut, it opens again", db, async () => {
   reset();
   pages = [[listing(9001)], [listing(9002, { purpose: "sale", rental_details: null })]];
   failPage = 2;
@@ -285,11 +285,20 @@ test("5. a part-read list marks nothing gone; the whole list without it marks it
   const gone = await card(9002);
   assert.equal(gone.bayut_import.gone, true);
   assert.deepEqual(gone.live_on, []);
-  assert.equal(await cards(), 2, "the card stays");
+  assert.equal(await cards(), 2, "the card is kept, closed");
+  assert.ok(gone.closed_at, "deleted on Bayut: the card leaves the board (10 Dec 2026)");
+  assert.equal(gone.closed_reason, "withdrawn");
+  assert.match(gone.notes, /Off Bayut and dubizzle/);
+  assert.equal(gone.bayut_import.closedByNexus, true);
   reset();
   pages = [[listing(9001), listing(9002, { purpose: "sale", rental_details: null, updated_at: "2026-12-05T07:30:00Z" })]];
   await run();
-  assert.equal((await card(9002)).bayut_import.gone, false, "back on Bayut: no longer gone");
+  const back = await card(9002);
+  assert.equal(back.bayut_import.gone, false, "back on Bayut: no longer gone");
+  assert.equal(back.closed_at, null, "and back on the board");
+  assert.equal(back.closed_reason, null);
+  assert.match(back.notes, /Back on Bayut/);
+  assert.equal(back.bayut_import.closedByNexus, undefined);
 });
 
 test("6. a brought-in card's Bayut and dubizzle switches cannot go on; off is allowed; Property Finder is unaffected by the rule", db, async () => {
@@ -385,4 +394,74 @@ test("11. a card brought in before plain text is copied again once, so Profolio'
   reset();
   await run();
   assert.equal((await card(9201)).description, "Staff wrote this", "only once: Bayut's listing did not change after that");
+});
+
+// 10 Dec 2026, the owner: "when they deleted on bayut its not been deleted on
+// nexus" and "deleting propery in bayut profolio and nexus its not working".
+// A listing Bayut shows off every portal (deleted or unpublished in Profolio)
+// leaves the board; a card a person closes in Nexus comes off Bayut.
+
+test("12. unpublished on every portal is off Bayut: the card closes; a new one that is off everywhere is not brought in", db, async () => {
+  reset();
+  pages = [[listing(9001), listing(9301)]];
+  await run();
+  assert.equal((await card(9301)).closed_at, null);
+  reset();
+  const off = [{ name: "bayut", state: "unpublished" }, { name: "dubizzle", state: "unpublished" }];
+  pages = [[listing(9001), listing(9301, { portals: off, updated_at: "2026-12-10T06:00:00Z" }), listing(9302, { portals: off })]];
+  await run();
+  const closed = await card(9301);
+  assert.ok(closed.closed_at, "deleted in Profolio: closed in Nexus");
+  assert.equal(closed.closed_reason, "withdrawn");
+  assert.deepEqual(closed.live_on, []);
+  assert.equal(await card(9302), undefined, "never live: not brought in");
+  assert.deepEqual(writes(), [], "nothing written to Bayut for it");
+  const move = (await owner.query(`select kind, closed_reason, by_employee_id, by_admin_id from workflow_moves where unit_id = $1 and kind = 'closed'`, [closed.id])).rows;
+  assert.deepEqual(move, [{ kind: "closed", closed_reason: "withdrawn", by_employee_id: null, by_admin_id: null }], "history: closed, by nobody (Nexus)");
+});
+
+test("13. a person closes a card that is still live on Bayut: the next cycle takes it off Bayut, once", db, async () => {
+  reset();
+  pages = [[listing(9001), listing(9401, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] })]];
+  await run();
+  const open = await card(9401);
+  const everyone = { employeeId: null, seesAll: true };
+  assert.deepEqual(await lib.closeUnit(SFS, { employeeId: RIDA }, everyone, open.id, "withdrawn", null), { ok: true });
+  reset();
+  clock = new Date(clock.getTime() + 2 * 60_000);
+  await run();
+  assert.ok(calls.includes("remove 9401 bayut,dubizzle"), "taken off both portals");
+  assert.ok(!calls.some((c) => c.startsWith("remove 9001")), "an open card is left alone");
+  const after = await card(9401);
+  assert.deepEqual(after.bayut_import.portals, { bayut: "inactive", dubizzle: "inactive" });
+  assert.ok(after.bayut_import.takenOffAt);
+  assert.ok(after.closed_at, "still closed");
+  reset();
+  clock = new Date(clock.getTime() + 2 * 60_000);
+  await run();
+  assert.ok(!calls.some((c) => c.startsWith("remove 9401")), "Bayut's list still showing it live moments later does not ask again");
+});
+
+test("14. a card a person closed while Bayut refuses the take-off is asked again next cycle; a closed card off Bayut is never asked", db, async () => {
+  reset();
+  pages = [[listing(9001), listing(9501, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "inactive" }] })]];
+  await run();
+  const open = await card(9501);
+  await lib.closeUnit(SFS, { employeeId: RIDA }, { employeeId: null, seesAll: true }, open.id, "let", null);
+  const saved = client.remove;
+  client.remove = async (token, bayutId, portals) => {
+    calls.push(`remove ${bayutId} ${portals.join(",")}`);
+    return { ok: false, kind: "unreachable", message: "HTTP 502" };
+  };
+  reset();
+  clock = new Date(clock.getTime() + 2 * 60_000);
+  await run();
+  assert.ok(calls.includes("remove 9501 bayut"), "only the portal it is live on");
+  assert.equal((await card(9501)).bayut_import.portals.bayut, "active", "not recorded");
+  client.remove = saved;
+  reset();
+  clock = new Date(clock.getTime() + 2 * 60_000);
+  await run();
+  assert.ok(calls.includes("remove 9501 bayut"), "asked again");
+  assert.equal((await card(9501)).bayut_import.portals.bayut, "inactive");
 });

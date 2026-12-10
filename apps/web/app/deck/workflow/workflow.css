@@ -311,6 +311,7 @@
 .wf-board-move { display: flex; flex-direction: column; gap: 6px; }
 .wf-board-move-label { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--slate); }
 .wf-board-move-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-board-hint { margin: 0 0 6px; font-size: 13px; color: var(--slate); }
 /* A step or closing the rules shut is shown, dimmed, with the reason on hover (preview, 3 Nov 2026). */
 .wf-board-move .kit-pill:disabled,
 .wf-board-detail .kit-pill:disabled { opacity: .45; cursor: not-allowed; }

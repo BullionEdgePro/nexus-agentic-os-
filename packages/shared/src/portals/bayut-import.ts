@@ -42,6 +42,8 @@ export type BayutImportView = BayutImportBox & {
   gone: boolean;
   /** When a person took it off Bayut from Nexus (ISO), until Bayut lists it again. */
   takenOffAt?: string | null;
+  /** Nexus closed the card because the listing left Bayut (10 Dec 2026); it opens again when it is back. */
+  closedByNexus?: boolean;
 };
 
 export type BayutImportFields = {
@@ -184,6 +186,15 @@ function photosOf(v: unknown): string[] {
   return [...images.filter((i) => i.main), ...images.filter((i) => !i.main)].slice(0, BAYUT_IMPORT_PHOTOS).map((i) => i.url);
 }
 
+/**
+ * Whether Bayut's word for a portal means the listing is there: live, or on its
+ * way (a draft or a publish waiting on the permit). Anything else — inactive,
+ * unpublished, deleted — is off (10 Dec 2026).
+ */
+export function onBayut(state: BayutImportState): boolean {
+  return state === "active" || state === "draft" || state === "pending";
+}
+
 /** Where a brought-in listing is live: the portals Bayut shows active. */
 export function bayutImportPortals(portals: Record<BayutPortal, BayutImportState>): BayutPortal[] {
   return (["bayut", "dubizzle"] as const).filter((p) => portals[p] === "active");
@@ -198,8 +209,8 @@ export function fromBayutListing(item: unknown): BayutImportCard | null {
   const purpose = purposeOf(item.purpose);
   if (!purpose) return null;
   const portals = portalsOf(item.portals);
-  const states = Object.values(portals).filter((s): s is string => s !== null);
-  if (states.length === 0 || states.every((s) => s === "inactive")) return null;
+  // Off every portal (inactive, unpublished, deleted in Profolio…): not on Bayut, so not a card (10 Dec 2026).
+  if (!Object.values(portals).some(onBayut)) return null;
 
   const location = isObj(item.location) ? item.location : {};
   const crumbsRaw = isObj(location.breadcrumb) ? location.breadcrumb.en : location.breadcrumb;
