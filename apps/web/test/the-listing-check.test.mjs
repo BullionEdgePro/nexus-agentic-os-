@@ -74,3 +74,13 @@ test("the helper shows what Bayut would refuse first, and an all-clear when noth
   const clear = renderToStaticMarkup(createElement(ListingCheckList, { findings: listingCheck(good) }));
   assert.match(clear, /Nothing Bayut would refuse/);
 });
+
+// Review, 10 Dec 2026: an 11-digit permit or a big price in the text was called a phone number.
+test("a phone number is a stop; a permit, a price or a size in the text is not", () => {
+  for (const phone of ["Call 050 123 4567", "WhatsApp +971 50 123 4567", "00971501234567", "Office 04 123 4567", "971 55 765 4321"]) {
+    assert.match(stops({ description: `${good.description} ${phone}` })[0]?.text ?? "", /phone/i, phone);
+  }
+  for (const fine of ["Permit 71963209337.", "Price AED 12 000 000 or 25000000 a year.", "Plot of 10 500 sq ft, DLD 7127294160."]) {
+    assert.deepEqual(fields({ description: `${good.description} ${fine}` }), [], fine);
+  }
+});

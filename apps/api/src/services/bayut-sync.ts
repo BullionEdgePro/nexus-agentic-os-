@@ -152,6 +152,8 @@ const DEFAULT_RETRY_AFTER = 60;
 /** 10,000 listings: a bound on the state list even when the budget cannot count (Redis down). */
 const MAX_PAGES = 100;
 const PERMIT_CHECKS_PER_CYCLE = 10;
+/** The fingerprint of a unit held back because its permit is on Bayut for another unit. */
+const PERMIT_HELD = "permit-held";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A stable fingerprint of the body as it would be sent, keys sorted (as `pfFingerprint`). */
@@ -492,8 +494,10 @@ async function send(
     // Bayut keeps one listing per DLD permit (10 Dec 2026): a second unit on the same permit is not sent.
     const holder = body.permit_number ? await permitOnBayutElsewhere(run.organizationId, unit.unitId, body.permit_number) : null;
     if (holder) {
-      const words = `Permit ${body.permit_number} is already on Bayut for "${holder}". Bayut keeps one listing per DLD permit: close or take off the other one, or fix this permit, then save this unit again.`;
-      for (const p of wantedPortals) await record(run, unit, p, { state: "refused", message: words, fingerprint });
+      const words = `Permit ${body.permit_number} is already on Bayut for "${holder}". Bayut keeps one listing per DLD permit: take the other one off Bayut, or fix this permit. Nexus sends this unit by itself once the permit is free.`;
+      // Its own mark, not the listing's fingerprint: a refusal that waits for a change would never be
+      // asked again once the other listing is off (review, 10 Dec 2026). This check costs no Bayut call.
+      for (const p of wantedPortals) await record(run, unit, p, { state: "refused", message: words, fingerprint: PERMIT_HELD });
       return false;
     }
     const a = await ask(run, (c, t) => c.create(t, body));

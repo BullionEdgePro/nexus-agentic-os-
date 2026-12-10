@@ -60,7 +60,10 @@ const TYPE_WORD: Record<PropertyType, string> = {
   other: "",
 };
 
-const PHONE = /(?:\+|00)?\d[\d\s-]{6,}\d/;
+// A phone number: international (+ or 00), UAE without the + (971 5x…), or local (05x…, 04…).
+// A bare run of digits is not one: SFS's permits are 10-11 digits, and prices and sizes are digits too
+// (review, 10 Dec 2026: an 11-digit permit in the text was called a phone number).
+const PHONE = /(?:\+|\b00)\s?\d(?:[\s-]?\d){7,13}|(?<!\d)971[\s-]?5\d(?:[\s-]?\d){7}(?!\d)|(?<!\d)0[2-9](?:[\s-]?\d){7,8}(?!\d)/;
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w.-]+\.(?:com|ae|net|org|io)\b/i;
 const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/;
 

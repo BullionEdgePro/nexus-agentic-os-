@@ -44,6 +44,8 @@ export type BayutImportView = BayutImportBox & {
   takenOffAt?: string | null;
   /** Nexus closed the card because the listing left Bayut (10 Dec 2026); it opens again when it is back. */
   closedByNexus?: boolean;
+  /** When a person put it back on Bayut from Nexus (10 Dec 2026). */
+  putBackAt?: string;
 };
 
 export type BayutImportFields = {

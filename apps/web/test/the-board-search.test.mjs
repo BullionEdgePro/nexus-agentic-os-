@@ -91,3 +91,14 @@ test("the board shows only the matching cards, and says when none match", () => 
   const none = view("jumeirah");
   assert.match(none, /No card matches/);
 });
+
+// Review, 10 Dec 2026: "1 br" found 11-bedroom cards, and prices typed with commas found nothing.
+test("bedrooms match whole numbers only, and a price may be typed with commas", () => {
+  const one = unit({ id: "u5", reference: "Studio Tower", bedrooms: 1, priceAed: 1500000 });
+  const eleven = unit({ id: "u6", reference: "Palace", bedrooms: 11 });
+  assert.equal(cardMatches(one, searchWords("1 br")), true);
+  assert.equal(cardMatches(eleven, searchWords("1 br")), false);
+  assert.equal(cardMatches(eleven, searchWords("11 bed")), true);
+  assert.equal(cardMatches(one, searchWords("1,500,000")), true);
+  assert.equal(cardMatches(one, searchWords("AED 1,500,000")), false, "every word still counts");
+});

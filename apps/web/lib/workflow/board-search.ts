@@ -18,7 +18,8 @@ const bedrooms = (s: string) => s.replace(/(\d+)\s*(bedrooms?|beds?|bhk|br|bd)\b
 
 /** The words of a search, plain; none for an empty one. */
 export function searchWords(query: string): string[] {
-  return bedrooms(plain(query))
+  // "1,500,000" is the price 1500000 (review, 10 Dec 2026).
+  return bedrooms(plain(query).replace(/(\d),(?=\d)/g, "$1"))
     .split(/\s+/)
     .map((w) => w.trim())
     .filter(Boolean);
@@ -56,5 +57,6 @@ function haystack(card: BoardCard): string {
 export function cardMatches(card: BoardCard, words: string[]): boolean {
   if (words.length === 0) return true;
   const hay = haystack(card);
-  return words.every((w) => hay.includes(w));
+  // "1br" is not found inside "11br" (review, 10 Dec 2026).
+  return words.every((w) => (/^\d+br$/.test(w) ? new RegExp(`(?:^|\\D)${w}`).test(hay) : hay.includes(w)));
 }

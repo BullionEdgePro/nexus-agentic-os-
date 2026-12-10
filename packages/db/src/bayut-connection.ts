@@ -509,8 +509,9 @@ export async function bayutTakenOff(organizationId: string, agencyId: number, un
 
 /**
  * Bayut keeps one listing per DLD permit (10 Dec 2026, live: the same villa added
- * twice, and Bayut deactivated one). The title (or reference) of another open
- * unit of this business whose listing with this permit is on Bayut or on its
+ * twice, and Bayut deactivated one). The title (or reference) of another
+ * unit of this business, open or closed (a closed card brought in from Bayut
+ * stays on Bayut), whose listing with this permit is on Bayut or on its
  * way there, or null.
  */
 export async function permitOnBayutElsewhere(organizationId: string, unitId: string, permit: string): Promise<string | null> {
@@ -520,7 +521,7 @@ export async function permitOnBayutElsewhere(organizationId: string, unitId: str
     const { rows } = await getPool().query<{ name: string }>(
       `select coalesce(nullif(trim(u.title), ''), u.reference, 'another unit') as name
          from property_units u
-        where u.organization_id = $1 and u.id <> $2 and u.closed_at is null
+        where u.organization_id = $1 and u.id <> $2
           and regexp_replace(coalesce(u.permit_number, ''), '\\D', '', 'g') = $3
           and (exists (select 1 from unit_portals p
                         where p.unit_id = u.id and p.portal in ('bayut', 'dubizzle')

@@ -837,3 +837,29 @@ test("17. a unit whose permit is already on Bayut for another open unit is not s
   assert.match(r.remote_message, /already on Bayut/);
   assert.match(r.remote_message, /Bright 1-bed with canal view/, "names the unit holding the permit");
 });
+
+// Review, 10 Dec 2026: a closed card now stays on Bayut, so it still holds its permit; and a unit
+// refused for the permit is sent once the other listing has left Bayut, with nothing changed on it.
+test("18. a closed card still on Bayut holds its permit; the refused unit goes once that listing is off", db, async () => {
+  reset();
+  const H = id(29);
+  const Z = id(30);
+  await ready(H, SFS, AISHA, 5002, "Bay Square 4 · 1197");
+  await ready(Z, SFS, AISHA, 5002, "Bay Square 4 · 1196");
+  const permit = (await owner.query(`select permit_number from property_units where id = $1`, [H])).rows[0].permit_number;
+  await owner.query(
+    `update property_units set closed_at = now(), closed_reason = 'withdrawn', bayut_import_id = 99990029,
+            bayut_import = '{"portals":{"bayut":"active","dubizzle":"active"}}' where id = $1`,
+    [H]
+  );
+  await owner.query(`update property_units set permit_number = $2 where id = $1`, [Z, permit]);
+  await tick(SFS, Z, "bayut");
+  await runUnit(Z);
+  assert.deepEqual(writes(), [], "not sent while the closed card's listing is on Bayut");
+  assert.match((await row(Z, "bayut")).remote_message, /already on Bayut/);
+  assert.doesNotMatch((await row(Z, "bayut")).remote_message, /close or/, "closing no longer takes it off");
+  await owner.query(`update property_units set bayut_import = '{"portals":{"bayut":"inactive","dubizzle":"inactive"}}' where id = $1`, [H]);
+  reset();
+  await runUnit(Z);
+  assert.deepEqual(writes().slice(0, 1), [`create ${Z}`], "sent once the other listing is off, nothing changed on it");
+});

@@ -487,3 +487,45 @@ test("15. Put back is refused while another open unit's listing on the same perm
   assert.match(answer.refused, /^Permit 71459601 is already on Bayut for /);
   assert.deepEqual(writes(), [], "Bayut is not asked");
 });
+
+// Review, 10 Dec 2026: a card a person closed (let, sold) stays closed when its listing is live again.
+test("16. only a card Nexus closed opens again by itself; one a person closed stays closed", db, async () => {
+  reset();
+  const ACTIVE = [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }];
+  const OFF = [{ name: "bayut", state: "inactive" }, { name: "dubizzle", state: "inactive" }];
+  pages = [[listing(9001), listing(9701, { portals: ACTIVE }), listing(9702, { portals: ACTIVE })]];
+  await run();
+  await lib.closeUnit(SFS, { employeeId: RIDA }, { employeeId: null, seesAll: true }, (await card(9701)).id, "let", null);
+  pages = [[listing(9001), listing(9701, { portals: OFF }), listing(9702, { portals: OFF })]];
+  await run();
+  assert.equal((await card(9702)).closed_reason, "withdrawn", "Nexus closed the one that left Bayut");
+  pages = [[listing(9001), listing(9701, { portals: ACTIVE }), listing(9702, { portals: ACTIVE })]];
+  await run();
+  assert.equal((await card(9702)).closed_at, null, "Nexus opens what Nexus closed");
+  const let_ = await card(9701);
+  assert.ok(let_.closed_at, "the let card stays closed");
+  assert.equal(let_.closed_reason, "let");
+});
+
+// Review, 10 Dec 2026: Bayut may take a while to show a listing put back; the next cycle must not close it again.
+test("17. a card just put back is not closed again while Bayut has not shown it yet", db, async () => {
+  reset();
+  const ACTIVE = [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }];
+  const OFF = [{ name: "bayut", state: "inactive" }, { name: "dubizzle", state: "inactive" }];
+  pages = [[listing(9001), listing(9801, { portals: ACTIVE })]];
+  await run();
+  const unit = (await card(9801)).id;
+  await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock });
+  pages = [[listing(9001), listing(9801, { portals: OFF })]];
+  await run();
+  const saved = client.publish;
+  client.publish = async () => ({ ok: true, data: null });
+  reset();
+  assert.deepEqual(await takeOff.putBackOnBayut(SFS, unit, { client, redis, now: () => clock }), { ok: true });
+  client.publish = saved;
+  await run();
+  assert.equal((await card(9801)).closed_at, null, "still open: Bayut is checking it");
+  clock = new Date(clock.getTime() + 31 * 60_000);
+  await run();
+  assert.ok((await card(9801)).closed_at, "after 30 minutes off Bayut, it is closed as before");
+});

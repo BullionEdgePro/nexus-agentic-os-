@@ -20,6 +20,9 @@ export type BayutImportResult = { added: number; updated: number; gone: number; 
 /** The stored box: what the card shows, with the Bayut user it was last given. */
 type Stored = BayutImportView & { bayutUserId: number | null };
 
+/** How long a card put back on Bayut stays open while Bayut has not shown it yet. */
+const PUT_BACK_GRACE_MS = 30 * 60 * 1000;
+
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
 /** "10 Dec 2026", for the lines Nexus adds to a card's notes. */
@@ -141,8 +144,9 @@ export async function saveBayutImports(
       // A card a person closed keeps when it was taken off Bayut, so the take-off is asked once (10 Dec 2026).
       if (before.closed_at && old.takenOffAt) box.takenOffAt = old.takenOffAt;
       const listingChanged = old.updatedAt !== card.box.updatedAt || old.gone;
-      if (before.closed_at && old.gone) {
-        // Back on Bayut after it had left: back on the board (10 Dec 2026).
+      if (before.closed_at && old.gone && old.closedByNexus) {
+        // Back on Bayut after it had left: back on the board (10 Dec 2026), when Nexus had closed it.
+        // A card a person closed (let, sold, withdrawn) stays closed (review, 10 Dec 2026).
         await pool.query(
           `update property_units
               set closed_at = null, closed_reason = null, in_step_since = now(), updated_at = now(),
@@ -199,6 +203,9 @@ export async function saveBayutImports(
         const id = String(row.bayut_import_id);
         const open = row.closed_at === null;
         if (seen.has(id) || (row.bayut_import.gone && !open)) continue;
+        // Just put back on Bayut: Bayut checks it before it shows, so it is given time (review, 10 Dec 2026).
+        const putBack = row.bayut_import.putBackAt ? Date.parse(row.bayut_import.putBackAt) : NaN;
+        if (open && seenAt.getTime() - putBack < PUT_BACK_GRACE_MS) continue;
         // Gone from Bayut: off every portal (deleted or unpublished in Profolio), or no longer listed at all.
         // An open card leaves the board, closed as withdrawn, and says why (10 Dec 2026).
         const box: Stored = { ...row.bayut_import, gone: true, portals: { bayut: null, dubizzle: null }, ...(open ? { closedByNexus: true } : {}) };
@@ -208,17 +215,20 @@ export async function saveBayutImports(
         );
         if (!row.bayut_import.gone) result.gone += 1;
         if (!open) continue;
-        await pool.query(
+        const closed = await pool.query(
           `update property_units
               set closed_at = now(), closed_reason = 'withdrawn', updated_at = now(),
                   notes = concat_ws(E'\n', notes, $3::text)
-            where organization_id = $1 and id = $2 and closed_at is null`,
+            where organization_id = $1 and id = $2 and closed_at is null
+            returning id`,
           [
             organizationId,
             row.id,
             `Off Bayut and dubizzle since ${day(seenAt)} (deleted or unpublished on Bayut): closed by Nexus. It comes back by itself if it goes live on Bayut again.`,
           ]
         );
+        // Closed by a person while this cycle ran: no second move (review, 10 Dec 2026).
+        if (closed.rowCount === 0) continue;
         await pool.query(
           `insert into workflow_moves (organization_id, unit_id, kind, from_step, to_step, closed_reason) values ($1, $2, 'closed', $3, null, 'withdrawn')`,
           [organizationId, row.id, row.step]
@@ -302,7 +312,7 @@ export async function recordBayutPutBack(
     const states = { ...row.bayut_import.portals };
     for (const p of portals) states[p] = "pending";
     const { takenOffAt: _off, ...rest } = row.bayut_import;
-    const box: Stored = { ...rest, portals: states, gone: false };
+    const box: Stored = { ...rest, portals: states, gone: false, putBackAt: at.toISOString() };
     await pool.query(
       `update property_units
           set bayut_import = $3, updated_at = now(),
