@@ -28,7 +28,8 @@ import { isPublished, LISTING_STEP, PortalsSection } from "./portals-section";
 import { PocketSection } from "./pocket-section";
 import { BayutLocationPicker } from "./bayut-location";
 import { FromBayutSection } from "./from-bayut-section";
-import { ListingHelper } from "./listing-helper";
+import { ListingCheckList, ListingHelper } from "./listing-helper";
+import { listingCheck } from "@/lib/workflow/listing-check";
 
 /**
  * A card's window on the workflow board (3 Nov 2026): what its step needs, its
@@ -547,6 +548,18 @@ export function CardDetail({
             {fields.filter((f) => f.group === group).map(input)}
             {/* "Write it for me" in the window too (7 Dec 2026): fills Title and Description for
                 the person to read and change; nothing is saved until Save. */}
+            {group === "Listing" && card.kind === "unit" && !card.bayutImport ? (
+              // The listing helper's check (10 Dec 2026): what Bayut would refuse, as the fields stand.
+              <ListingCheckList
+                findings={listingCheck({
+                  ...listingFactsFromDraft(card, draft),
+                  city: card.city,
+                  permitNumber: String(draft.permitNumber ?? card.permitNumber ?? ""),
+                  title: String(draft.title ?? ""),
+                  description: String(draft.description ?? ""),
+                })}
+              />
+            ) : null}
             {group === "Listing" && card.kind === "unit" && canEdit && slug ? (
               <ListingHelper
                 slug={slug}

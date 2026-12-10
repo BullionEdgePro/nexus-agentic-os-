@@ -15,7 +15,8 @@ import {
   type OwnerMatch,
 } from "@/lib/api";
 import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
-import { ListingHelper, PriceCheck } from "./listing-helper";
+import { ListingCheckList, ListingHelper, PriceCheck } from "./listing-helper";
+import { listingCheck } from "@/lib/workflow/listing-check";
 
 /**
  * Add a unit in one sitting (SFS staff CRM piece 3, 7 Dec 2026): step 1 the
@@ -558,6 +559,18 @@ export function AddUnitForm({
           Description <span className="au-dim">(at least 50 characters)</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={6} />
         </label>
+        {/* The listing helper's check (10 Dec 2026): what Bayut would refuse, before it is sent. */}
+        <ListingCheckList
+          findings={listingCheck({
+            purpose: helperFacts.purpose as "rent" | "sale" | null,
+            propertyType: helperFacts.propertyType as Parameters<typeof listingCheck>[0]["propertyType"],
+            bedrooms: helperFacts.bedrooms,
+            city: "Dubai",
+            permitNumber,
+            title,
+            description,
+          })}
+        />
       </fieldset>
 
       {isAdmin ? (

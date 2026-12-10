@@ -41,6 +41,9 @@ test("the writer is given only the facts entered, and the rules", () => {
   assert.match(studio, /studio/i);
   const system = listingSystemPrompt();
   for (const rule of [/only the facts/i, /phone/i, /link/i, /emoji/i, /capital/i, /100 characters/i, /JSON/]) assert.match(system, rule);
+  // 10 Dec 2026: Bayut refused SFS listings for "a mismatch in property type between the tag and the title / description".
+  assert.match(system, /never name another property type/i);
+  assert.match(system, /bedrooms exactly as given/i);
 });
 
 test("a good answer is kept as title and description", () => {

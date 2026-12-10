@@ -39,6 +39,8 @@ export function listingSystemPrompt(): string {
     "You write property listings for a Dubai real estate agency's Bayut and dubizzle adverts, in English.",
     "Use only the facts given. Never add a view, amenity, distance, nearby place, floor, condition, date, price or claim that is not in the facts.",
     "No phone numbers, links, email addresses or names of people: the portals refuse contact details in listing text.",
+    "Name the property type exactly as given, and never name another property type anywhere, not even about the community (an apartment's text never says villa or townhouse): Bayut refuses a listing whose title or description says another type.",
+    "Say the bedrooms exactly as given (a studio is a studio), and for rent or for sale exactly as given.",
     "No emoji, no words in all capital letters, no exclamation marks.",
     "The title is 30 to 90 characters and never more than 100 characters, e.g. \"Unfurnished 2 Bed Apartment in Dubai Marina\".",
     "The description is plain text of 2 to 4 short paragraphs, at least 300 characters, saying the facts clearly.",

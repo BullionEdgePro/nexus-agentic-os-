@@ -3,6 +3,7 @@
 import type { BusinessSlug } from "@nexus/shared";
 import { useEffect, useRef, useState } from "react";
 import { getPriceCheck, readableError, writeListingText, type ListingFacts } from "@/lib/api";
+import type { Finding } from "@/lib/workflow/listing-check";
 
 /**
  * The add form's helper (SFS staff CRM piece 4, 7 Dec 2026): "Write it for me"
@@ -82,4 +83,31 @@ export function PriceCheck({ slug, facts }: { slug: BusinessSlug; facts: Listing
   }, [priceKey, slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return priceLine ? <p className="au-price au-wide">{priceLine}</p> : null;
+}
+
+/**
+ * The listing helper's check (10 Dec 2026): what Bayut would refuse, first, then
+ * what to check, then how Bayut's permit check works. From listingCheck.
+ */
+export function ListingCheckList({ findings }: { findings: Finding[] }) {
+  const stops = findings.filter((f) => f.level === "stop");
+  const rest = findings.filter((f) => f.level !== "stop");
+  return (
+    <div className="au-check" aria-live="polite">
+      <p className={stops.length > 0 ? "au-check-head au-check-stop" : "au-check-head au-check-ok"}>
+        {stops.length > 0
+          ? `Bayut would refuse this — ${stops.length === 1 ? "1 thing" : `${stops.length} things`} to fix first:`
+          : "Nothing Bayut would refuse in what you entered."}
+      </p>
+      {findings.length > 0 ? (
+        <ul className="au-check-list">
+          {[...stops, ...rest].map((f, i) => (
+            <li key={`${f.field}-${i}`} className={`au-check-${f.level}`}>
+              {f.text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
 }
