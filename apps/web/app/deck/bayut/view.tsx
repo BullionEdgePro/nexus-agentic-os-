@@ -102,10 +102,10 @@ export function BayutListingsView({
             <p className="wf-board-empty">
               {!canSwitch
                 ? imp.on
-                  ? `${counts.fromBayut} of ${seesAll ? "the listings on the board" : "your listings"} ${counts.fromBayut === 1 ? "is" : "are"} from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : ""}. Checked every 10 minutes. An admin turns this on or off.`
+                  ? `${counts.fromBayut} of ${seesAll ? "the listings on the board" : "your listings"} ${counts.fromBayut === 1 ? "is" : "are"} from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : ""}. Checked every 2 minutes. An admin turns this on or off.`
                   : `Off: ${seesAll ? "the business's" : "your"} Bayut listings are not brought onto the board yet. An admin turns this on or off.`
                 : imp.on
-                  ? `${imp.cards} ${imp.cards === 1 ? "card" : "cards"} brought in from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : " · reading Bayut now"}. Checked every 10 minutes.`
+                  ? `${imp.cards} ${imp.cards === 1 ? "card" : "cards"} brought in from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : " · reading Bayut now"}. Checked every 2 minutes.`
                   : "Off: only units made in Nexus show here. On: every listing on your Bayut account becomes a card on Rent units or Sale units, kept up to date from Bayut."}
             </p>
             <div className="kit-pills">

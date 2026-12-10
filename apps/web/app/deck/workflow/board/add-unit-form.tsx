@@ -278,7 +278,7 @@ export function AddUnitForm({
         setProgress("Listing on Bayut…");
         try {
           await listUnitOnBayut(slug, done.unitId);
-          onDone("Saved and sent to Bayut — the card is on Listing & ads.", done.unitId);
+          onDone("Saved and sent to Bayut — the card is on Listing & ads. To change it later, open the card and Save: the change goes to Bayut by itself.", done.unitId);
         } catch (err) {
           onDone(`Saved as a draft on Classify unit. Not listed: ${readableError(err)}`, done.unitId);
         }

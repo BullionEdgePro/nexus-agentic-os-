@@ -81,7 +81,7 @@ export function FromBayutSection({
         </ul>
       ) : null}
       <p className="wf-board-empty">
-        Brought in from Bayut. Bayut&apos;s details here are refreshed every 10 minutes; your stage, notes and documents stay as you set them.
+        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. The listing itself (title, price, photos) is Bayut&apos;s: a change saved here stays in Nexus and is replaced when the listing changes on Bayut. Closing this card takes it off Bayut.
       </p>
       {canEdit && on.length > 0 ? (
         asking ? (

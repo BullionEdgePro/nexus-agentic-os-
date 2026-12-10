@@ -540,6 +540,10 @@ export function CardDetail({
         {groups.map((group) => (
           <section key={group} className="wf-window-part wf-board-fields">
             <h3>{group}</h3>
+            {group === "Listing" && card.kind === "unit" && !card.bayutImport && (card.portals.bayut?.wanted || card.portals.dubizzle?.wanted) ? (
+              // 10 Dec 2026: a listed unit is edited here; the change goes to Bayut by itself.
+              <p className="wf-board-hint">On Bayut: change anything here and Save — it goes to Bayut and dubizzle by itself within a minute.</p>
+            ) : null}
             {fields.filter((f) => f.group === group).map(input)}
             {/* "Write it for me" in the window too (7 Dec 2026): fills Title and Description for
                 the person to read and change; nothing is saved until Save. */}
