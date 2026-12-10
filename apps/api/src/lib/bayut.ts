@@ -79,7 +79,13 @@ function said(text: string, token: string): string {
 
 const endSentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
-/** "<message> <field>: <first error>." — errors is field → string[] (object) or string[][] (permit validate). */
+/**
+ * "<message> <field>: <error>. <field>: <error>." — every error Bayut gives, so
+ * staff see every reason a listing was refused, not the first (10 Dec 2026).
+ * errors is field → string[] (object) or string[][] (permit validate). Bayut's
+ * "(and 2 more errors)" is dropped: the errors themselves follow, and the one
+ * the message already says is not said twice.
+ */
 function bodyMessage(text: string, status: number): string {
   let body: unknown;
   try {
@@ -88,16 +94,20 @@ function bodyMessage(text: string, status: number): string {
     return `HTTP ${status}`;
   }
   if (!isObj(body)) return `HTTP ${status}`;
-  const message = str(body.message) ?? str(body.error);
+  const said = str(body.message) ?? str(body.error);
+  const message = said ? said.replace(/\s*\(and \d+ more errors?\)\s*$/i, "").trim() || null : null;
   const parts: string[] = [];
+  const add = (e: unknown, field: string | null) => {
+    if (typeof e !== "string" || !e.trim() || e.trim() === message) return;
+    const part = endSentence(field ? `${field}: ${e.trim()}` : e.trim());
+    if (!parts.includes(part)) parts.push(part);
+  };
   const errors = body.errors;
   if (Array.isArray(errors)) {
-    const first = errors.flat().find((e) => typeof e === "string" && e);
-    if (typeof first === "string") parts.push(first);
+    for (const e of errors.flat()) add(e, null);
   } else if (isObj(errors)) {
     for (const [field, list] of Object.entries(errors)) {
-      const first = Array.isArray(list) ? list.find((e) => typeof e === "string" && e) : str(list);
-      if (typeof first === "string") parts.push(`${field}: ${first}`);
+      for (const e of Array.isArray(list) ? list : [list]) add(e, field);
     }
   }
   if (!message && parts.length === 0) return `HTTP ${status}`;

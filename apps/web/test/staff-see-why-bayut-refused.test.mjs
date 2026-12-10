@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { REAL_ESTATE_WORKFLOW } from "@nexus/shared";
-import { bayutRefusal, bayutRefusalLine } from "@/lib/workflow/bayut-refusal";
+import { bayutPermitAdvice, bayutRefusal, bayutRefusalLine } from "@/lib/workflow/bayut-refusal";
 import { BayutListingsView } from "@/app/deck/bayut/view";
 import { myBoardSummary } from "@/lib/workflow/my-board";
 import { portalState } from "@/app/deck/workflow/board/portals-section";
@@ -33,7 +33,7 @@ test("Bayut's reason names the field in plain words and is said once", () => {
 test("a message with a different field error keeps both, the field in plain words", () => {
   const r = bayutRefusal("The given data was invalid. permit_number: The permit number is not valid.");
   assert.equal(r.said, "The given data was invalid. Permit number: The permit number is not valid.");
-  assert.match(r.fix, /^Check the permit number/);
+  assert.match(r.fix, /^Bayut could not find this permit number: check it digit by digit/, "10 Dec 2026: Bayut's reason gets its own fix");
 });
 
 test("each field Bayut names points staff at the thing to fix", () => {
@@ -50,7 +50,7 @@ test("each field Bayut names points staff at the thing to fix", () => {
 test("Bayut's words alone point at the thing to fix when it names no field", () => {
   assert.match(bayutRefusal("Price must be a whole number").fix, /^Check the price/);
   assert.match(bayutRefusal("Too many photos").fix, /photos/);
-  assert.match(bayutRefusal("Permit number does not match").fix, /^Check the permit number/);
+  assert.match(bayutRefusal("Permit number does not match").fix, /^The permit is not for this listing/);
   assert.equal(bayutRefusal("Permit number does not match").said, "Permit number does not match");
   assert.match(bayutRefusal("The listing is ineligible for rent listing.").fix, /^Fix it on the unit/, "rent is not the price");
 });
@@ -58,7 +58,7 @@ test("Bayut's words alone point at the thing to fix when it names no field", () 
 test("Bayut's own sentences (its rejected list) are kept as they are", () => {
   const r = bayutRefusal("Duplicate listing: this property is already listed by your agency");
   assert.equal(r.said, "Duplicate listing: this property is already listed by your agency");
-  assert.match(r.fix, /Fix it on the unit and save/);
+  assert.match(r.fix, /duplicate of one already on Bayut/, "10 Dec 2026: a duplicate says what to do");
 });
 
 test("no reason from Bayut says so and sends staff to an admin", () => {
@@ -109,6 +109,33 @@ const bayutPage = (units) =>
     })
   );
 const decode = (html) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
+// 10 Dec 2026: the refusals SFS met — what each one means, in plain words.
+test("Bayut's own rejection reasons each get their own fix: type mismatch, expired permit, permit for another unit, misleading photos", () => {
+  const live = "Property 17453644 is in rejected state on bayut. Reason: There is a mismatch in property type between the tag and the title / description.";
+  const mismatch = bayutRefusal(`${live} property_id: Reason: The images are misleading.`);
+  assert.match(mismatch.fix, /property type .*must match.*title and description/i);
+  assert.match(mismatch.fix, /photos/i, "every reason gets its fix, not only the first");
+  assert.match(bayutRefusal("The provided DLD/Trakheesi permit number has expired or is no longer valid.").fix, /expired.*new permit/i);
+  assert.match(bayutRefusal("Reason: The permit number does not match the listing.").fix, /permit .*this unit.*type, size, bedrooms/i);
+  assert.match(bayutRefusal("Reason: Images are misleading").fix, /real photos of this unit/i);
+});
+
+// 10 Dec 2026: Bayut checks each listing against its DLD (Trakheesi) permit. SFS's
+// permits were right; the unit's size, bedrooms, price or location were not as the
+// permit has them. Bayut's permit comments, in plain words, with what to change.
+test("Bayut's permit check says which figures differ from the permit, and what to change", () => {
+  const live = bayutPermitAdvice(
+    "Size mismatch detected hence listing will display details as per the Trakheesi permit,Number of Bedrooms mismatch"
+  );
+  assert.match(live, /permit .*size and bedrooms/i);
+  assert.match(live, /exactly as the permit/i);
+  assert.match(bayutPermitAdvice("There is a Location mismatch"), /Bayut location .*building/i);
+  assert.match(bayutPermitAdvice("Price mismatch detected hence listing will display details as per the Trakheesi permit"), /price/);
+  assert.equal(bayutPermitAdvice("Compliance status is Valid and Permit Number is accurate"), null, "nothing to change");
+  assert.equal(bayutPermitAdvice(null), null);
+  assert.match(bayutRefusal("Property 1 is in rejected state on bayut. Reason: There is a property Size mismatch").fix, /size .*exactly as the permit/i);
+});
 
 test("the Bayut page gives staff the reason and what to fix under a refused listing", () => {
   const html = decode(bayutPage([unit()]));

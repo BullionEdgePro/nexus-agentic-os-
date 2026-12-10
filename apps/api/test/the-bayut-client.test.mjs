@@ -233,14 +233,27 @@ test("429 is rate-limited with Bayut's retry_after, else 60", async () => {
   assert.equal(b.retryAfter, 60);
 });
 
-test("422 with an object of errors gives message, field and the first error", async () => {
+test("422 with an object of errors gives message, and every error of every field (10 Dec 2026)", async () => {
   const f = fakeFetch(422, {
     message: "The given data was invalid.",
     errors: { category: ["The selected category is invalid.", "second"], price: ["Too low."] },
   });
   const a = await client(f).create(TOKEN, {});
   assert.equal(a.kind, "refused");
-  assert.equal(a.message, "The given data was invalid. category: The selected category is invalid. price: Too low.");
+  assert.equal(a.message, "The given data was invalid. category: The selected category is invalid. category: second. price: Too low.");
+});
+
+test("Bayut's '(and 2 more errors)' is replaced by the errors themselves; the one the message repeats is said once", async () => {
+  const first = "Property 17453644 is in rejected state on bayut. Reason: There is a mismatch in property type between the tag and the title / description.";
+  const f = fakeFetch(422, {
+    message: `${first} (and 2 more errors)`,
+    errors: { property_id: [first, "Reason: The images are misleading.", "Reason: The permit number does not match the listing."] },
+  });
+  const a = await client(f).publish(TOKEN, "17453644", ["bayut"]);
+  assert.equal(
+    a.message,
+    `${first} property_id: Reason: The images are misleading. property_id: Reason: The permit number does not match the listing.`
+  );
 });
 
 test("422 with an array of string arrays (permit validate) appends the first string", async () => {

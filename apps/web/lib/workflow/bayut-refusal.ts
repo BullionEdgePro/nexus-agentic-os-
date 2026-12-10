@@ -2,7 +2,7 @@
  * Why Bayut refused a listing, for staff (8 Dec 2026). The owner: "show to my
  * staff also the reason why bayut if failed to list the property".
  *
- * Bayut's answer reaches Nexus as "<message> <field>: <first error>." (the API
+ * Bayut's answer reaches Nexus as "<message> <field>: <error>. <field>: <error>." (the API
  * client's bodyMessage), or as a sentence from Bayut's rejected list. Its field
  * names are Bayut's (locationId, permit_number, images.0.path) and the error
  * often repeats the message. `said` is Bayut's reason once, with the field in
@@ -67,6 +67,31 @@ const WORDS: [RegExp, Field][] = [
   [/\b(agent|user)\b/, "agent"],
 ];
 
+/**
+ * Bayut's own rejection reasons (its moderators' and the permit check's), each
+ * with what to do (10 Dec 2026). Every one Bayut gives is answered, not only the
+ * first. Matched on Bayut's words, made plain.
+ */
+const REASONS: [RegExp, string][] = [
+  [/\bsize mismatch/, "The DLD permit has a different size: put the size on the unit exactly as the permit has it, in square feet."],
+  [/bedrooms? mismatch/, "The DLD permit has a different number of bedrooms: put the bedrooms exactly as the permit has them."],
+  [/\blocation mismatch/, "The DLD permit is for another location: pick the Bayut location of the permit's building in the unit's Listing section."],
+  [/\bprice mismatch/, "The DLD permit has a different price: put the price exactly as the permit has it."],
+  [
+    /mismatch in property type/,
+    "The property type on the unit must match the title and description: an Apartment's title and description must not say townhouse or villa, and the other way round. Change the type, or rewrite the title and description — Write it for me can help.",
+  ],
+  [/permit .*(expired|no longer valid)|permit expired/, "The permit has expired: get a new permit for this unit from the landlord or the DLD and put it on the unit."],
+  [
+    /permit .*(does not match|doesn t match|mismatch|different)|(does not match|mismatch) .*permit/,
+    "The permit is not for this listing: check the permit belongs to this unit and that the unit's type, size, bedrooms and price match what the permit says.",
+  ],
+  [/(permit|trakheesi|adrec) .*(invalid|not found|not valid)|invalid .*permit/, "Bayut could not find this permit number: check it digit by digit against the permit."],
+  [/images? (are|is) misleading|misleading (images?|photos?)|(photos?|images?) .*(watermark|duplicate|stock)/, "Use real photos of this unit only — no watermarks, logos, stock or other units' photos."],
+  [/\bduplicate\b/, "Bayut says this listing is a duplicate of one already on Bayut: take one of them off, or check the reference."],
+  [/\bprice\b.*(unrealistic|too (low|high)|incorrect)|(unrealistic|incorrect) price/, "Check the price: it must be the real asking price, yearly for rent."],
+];
+
 const fieldOf =(token: string) => FIELDS[(token.split(".")[0] ?? "").replace(/_/g, "").toLowerCase()];
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
@@ -94,6 +119,8 @@ export function bayutRefusal(raw: string | null | undefined): { said: string; fi
   }
 
   const words = plain(text);
+  const reasons = [...new Set(REASONS.filter(([re]) => re.test(words)).map(([, fix]) => fix))];
+  if (reasons.length > 0) return { said, fix: `${reasons.join(" ")} ${AGAIN}` };
   // A field Bayut named; else the first thing its words name ("Too many photos", "Price must be …").
   const field = fields.find((f) => f !== "other") ?? WORDS.find(([re]) => re.test(words))?.[1] ?? null;
   let fix: string;
@@ -116,3 +143,31 @@ export const bayutRefusalLine = (raw: string | null | undefined) => {
   const r = bayutRefusal(raw);
   return `${r.said} ${r.fix}`;
 };
+
+/** What each of Bayut's permit-check findings asks to change on the unit. */
+const PERMIT_FIGURES: [RegExp, string][] = [
+  [/size mismatch/, "size"],
+  [/bedrooms? mismatch/, "bedrooms"],
+  [/price mismatch/, "price"],
+  [/location mismatch/, "location"],
+];
+
+/**
+ * Bayut's permit check, in plain words (10 Dec 2026): Bayut compares each listing
+ * with its DLD (Trakheesi) permit, and SFS's listings were held up because the
+ * unit's size, bedrooms, price or location were not as the permit has them.
+ * Null when the check found nothing to change.
+ */
+export function bayutPermitAdvice(comment: string | null | undefined): string | null {
+  const words = plain(comment ?? "");
+  if (!words) return null;
+  const figures = PERMIT_FIGURES.filter(([re]) => re.test(words)).map(([, f]) => f);
+  if (figures.length === 0) return null;
+  const others = figures.filter((f) => f !== "location");
+  const list = others.length > 1 ? `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}` : others[0];
+  const parts: string[] = [];
+  if (list) parts.push(`The DLD permit has a different ${list}: put the ${list} on the unit exactly as the permit has ${others.length > 1 || list === "bedrooms" ? "them" : "it"} and save.`);
+  if (figures.includes("location")) parts.push("The permit is for another location: pick the Bayut location of the permit's building (not just the area) and save.");
+  if (/display details as per the trakheesi permit/.test(words)) parts.push("Until then Bayut shows the permit's figures, not yours.");
+  return `${parts.join(" ")} ${AGAIN}`;
+}
