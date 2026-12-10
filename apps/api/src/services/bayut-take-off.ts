@@ -1,5 +1,5 @@
 import { BAYUT_PORTALS } from "@nexus/shared";
-import { bayutImportOf, bayutToken, recordBayutPutBack, recordBayutTakeOff } from "@nexus/db";
+import { bayutImportOf, bayutToken, permitOnBayutElsewhere, recordBayutPutBack, recordBayutTakeOff } from "@nexus/db";
 import type { BayutClient } from "../lib/bayut.js";
 import { bayutBudget, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
 import { logger } from "../lib/logger.js";
@@ -64,6 +64,11 @@ export async function putBackOnBayut(
   const card = await bayutImportOf(organizationId, unitId);
   if (!card) return { refused: "That card was not brought in from Bayut." };
   if (BAYUT_PORTALS.some((p) => ON_BAYUT.includes(card.portals[p] ?? ""))) return { refused: "It is already on Bayut." };
+  // 10 Dec 2026, live: staff had re-listed these as new units on the same permits.
+  const holder = card.permit ? await permitOnBayutElsewhere(organizationId, unitId, card.permit) : null;
+  if (holder) {
+    return { refused: `Permit ${card.permit} is already on Bayut for "${holder}". Bayut keeps one listing per DLD permit: take that one off first if this one should show instead.` };
+  }
   const held = await bayutToken(organizationId);
   if (!held || held.agencyId === null) return { refused: "Bayut is not connected. An admin connects it in Portal settings." };
   const budget = opts.budget ?? bayutBudget({ redis: opts.redis, now: opts.now });

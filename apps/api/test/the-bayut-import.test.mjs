@@ -473,3 +473,17 @@ test("14. Put back on Bayut: a listing taken off from Nexus is published again a
   });
   client.publish = saved;
 });
+
+// 10 Dec 2026, live: staff re-listed taken-off listings as new units on the same permits.
+test("15. Put back is refused while another open unit's listing on the same permit is on Bayut", db, async () => {
+  reset();
+  const ACTIVE = [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }];
+  pages = [[listing(9001), listing(9601, { portals: ACTIVE }), listing(9602, { portals: ACTIVE, permit: { number: "71459601", status: "approved" } })]];
+  await run();
+  const unit = (await card(9601)).id;
+  assert.deepEqual(await takeOff.takeOffBayut(SFS, unit, { client, redis, now: () => clock }), { ok: true });
+  reset();
+  const answer = await takeOff.putBackOnBayut(SFS, unit, { client, redis, now: () => clock });
+  assert.match(answer.refused, /^Permit 71459601 is already on Bayut for /);
+  assert.deepEqual(writes(), [], "Bayut is not asked");
+});

@@ -236,15 +236,15 @@ export async function saveBayutImports(
 export async function bayutImportOf(
   organizationId: string,
   unitId: string
-): Promise<{ bayutId: string; portals: BayutImportView["portals"]; gone: boolean } | null> {
+): Promise<{ bayutId: string; portals: BayutImportView["portals"]; gone: boolean; permit: string | null } | null> {
   return withTenant(organizationId, async () => {
-    const { rows } = await getPool().query<{ bayut_import_id: string | null; bayut_import: Stored | null }>(
-      `select bayut_import_id, bayut_import from property_units where organization_id = $1 and id = $2`,
+    const { rows } = await getPool().query<{ bayut_import_id: string | null; bayut_import: Stored | null; permit_number: string | null }>(
+      `select bayut_import_id, bayut_import, permit_number from property_units where organization_id = $1 and id = $2`,
       [organizationId, unitId]
     );
     const r = rows[0];
     if (!r?.bayut_import_id || !r.bayut_import) return null;
-    return { bayutId: String(r.bayut_import_id), portals: r.bayut_import.portals, gone: r.bayut_import.gone === true };
+    return { bayutId: String(r.bayut_import_id), portals: r.bayut_import.portals, gone: r.bayut_import.gone === true, permit: r.permit_number };
   });
 }
 
