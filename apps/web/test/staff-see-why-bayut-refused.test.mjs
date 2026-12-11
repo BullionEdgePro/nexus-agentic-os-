@@ -169,3 +169,29 @@ test("the unit's Listing window and Needs attention give the reason and what to 
   const item = { kind: "unit", id: "n1", unitId: "n1", reference: "NOU2222", problem: "refused", reason: NOU2222, at: "2026-12-07T08:00:00Z", conversationId: null, contactId: null };
   assert.equal(attentionLine(item, new Date(NOW)).text, `Bayut refused it: ${bayutRefusalLine(NOU2222)}`);
 });
+
+// 11 Dec 2026: the second PROTOFINO waited on Bayut while Bayut refused its change of type;
+// the unit said only "waiting for Bayut to publish it".
+const CATEGORY = "The category id field is not allowed to change.";
+test("a listing waiting for Bayut whose last change Bayut refused says so, and how to fix it", () => {
+  const waiting = { ...ROW, wanted: true, state: "pending", message: CATEGORY, publishedAt: "2026-12-10T10:00:00Z" };
+  const line = portalState(unit({ portals: { bayut: waiting, dubizzle: waiting, property_finder: ROW } }), "bayut", board([unit()]), TZ, NOW);
+  assert.match(line, /^Waiting for Bayut, but Bayut refused the last change: /);
+  assert.match(line, /does not let a listing change its property type or rent\/sale/i);
+  assert.match(bayutRefusalLine(CATEGORY), /put the property type and rent or sale back as they were.*take this listing off Bayut and list the unit again/i);
+  assert.doesNotMatch(bayutRefusalLine(CATEGORY), /once you save a change/, "saving again does not help: Bayut refuses the same change");
+});
+
+test("Needs attention names the other listing on Bayut with the same permit", () => {
+  const item = { kind: "unit", id: "n1", reference: "PROTOFINO", problem: "duplicate", reason: "Portofino · 103493-uusbic", at: "2026-12-10T08:00:00Z", conversationId: null, contactId: null };
+  assert.deepEqual(attentionLine(item, new Date(NOW)), {
+    text: 'Same DLD permit as "Portofino · 103493-uusbic" on Bayut. Bayut keeps one listing per permit and switches the other off: take one of them off Bayut.',
+    late: true,
+  });
+});
+
+test("the Bayut page says so too when a listing waiting for Bayut had its last change refused", () => {
+  const waiting = { ...ROW, wanted: true, state: "pending", message: CATEGORY, publishedAt: "2026-12-10T10:00:00Z" };
+  const html = decode(bayutPage([unit({ portals: { bayut: waiting, dubizzle: waiting, property_finder: ROW } })]));
+  assert.match(html, /Waiting for Bayut, but Bayut refused the last change: .*does not let a listing change its property type/);
+});

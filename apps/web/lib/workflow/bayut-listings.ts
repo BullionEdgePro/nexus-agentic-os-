@@ -101,6 +101,8 @@ export function bayutWhy(row: BayutRow): string | null {
   if (refused) return `Bayut refused it: ${bayutRefusalLine(refused.message)}`;
   const changed = [bayut, dubizzle].find((p) => p.state === "live" && p.message?.trim());
   if (changed) return `Live, but Bayut refused the last change: ${bayutRefusalLine(changed.message)}`;
+  const waiting = [bayut, dubizzle].find((p) => p.state === "pending" && p.message?.trim());
+  if (waiting) return `Waiting for Bayut, but Bayut refused the last change: ${bayutRefusalLine(waiting.message)}`;
   if (bayut.state === "failed" || dubizzle.state === "failed") return "Could not reach Bayut — Nexus tries again by itself.";
   return null;
 }

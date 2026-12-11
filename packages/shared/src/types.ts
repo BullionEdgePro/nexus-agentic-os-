@@ -262,7 +262,7 @@ export interface AttentionItem {
   /** Where the person came from (new_customer, waiting, a tagged customer); else null. */
   chip: CustomerChip | null;
   /** unit only: what is wrong with it. */
-  problem: "refused" | "permit" | null;
+  problem: "refused" | "permit" | "duplicate" | null;
   /** Bayut's reason (refused), the tags (tagged), the booking's subject (viewing); else null. */
   reason: string | null;
   /** Waiting since, due, starts, permit end, refused at, or last message (ISO). */

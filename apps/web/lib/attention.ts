@@ -90,6 +90,12 @@ export function attentionLine(item: AttentionItem, now: Date = new Date()): { te
         const ended = dubaiDaysAhead(at, now) < 0;
         return { text: `Permit ${ended ? "ended" : "ends"} ${DAY.format(at)}`, late: ended };
       }
+      if (item.problem === "duplicate") {
+        return {
+          text: `Same DLD permit as "${item.reason ?? "another listing"}" on Bayut. Bayut keeps one listing per permit and switches the other off: take one of them off Bayut.`,
+          late: true,
+        };
+      }
       return { text: `Bayut refused it: ${bayutRefusalLine(item.reason)}`, late: true };
     case "tagged":
       return { text: `Tagged ${item.reason ?? ""}`.trim(), late: false };

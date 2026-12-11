@@ -339,14 +339,14 @@ test("follow-ups, viewings and Urgent/To do tags are not on the list: only custo
 /* ------------------------------------------------------------------ */
 
 let units = 0;
-async function newUnit({ agent = ME, ownerContact = null, permitEnds = null, closed = false } = {}) {
+async function newUnit({ agent = ME, ownerContact = null, permitEnds = null, closed = false, permit = null } = {}) {
   units += 1;
   return (
     await owner.query(
       `insert into property_units (organization_id, step, reference, agent_employee_id, owner_contact_id, permit_expires_on,
-                                   closed_at, closed_reason)
-       values ($1, 'S5', $2, $3, $4, $5, $6, $7) returning id`,
-      [ORG, `ATT-${units}`, agent, ownerContact, permitEnds, closed ? new Date() : null, closed ? "withdrawn" : null]
+                                   closed_at, closed_reason, permit_number)
+       values ($1, 'S5', $2, $3, $4, $5, $6, $7, $8) returning id`,
+      [ORG, `ATT-${units}`, agent, ownerContact, permitEnds, closed ? new Date() : null, closed ? "withdrawn" : null, permit]
     )
   ).rows[0].id;
 }
@@ -386,6 +386,51 @@ test("a live unit whose last change Bayut refused is listed", db, async () => {
   const quiet = await newUnit();
   await portal(quiet, { state: "live", message: null });
   assert.equal((await list()).items.length, 1);
+});
+
+// 11 Dec 2026: a change Bayut refused while the listing waits for Bayut was not shown anywhere.
+test("a pending unit whose last change Bayut refused is listed", db, async () => {
+  const unit = await newUnit();
+  await portal(unit, { state: "pending", message: "The category id field is not allowed to change." });
+  await portal(await newUnit(), { state: "pending", message: null });
+  assert.deepEqual(
+    (await list()).items.map((item) => [item.id, item.problem, item.reason]),
+    [[unit, "refused", "The category id field is not allowed to change."]]
+  );
+});
+
+// 11 Dec 2026: five SFS permits were each on Bayut twice, listed before Nexus stopped new duplicates.
+test("two listings on Bayut with one permit are each listed as a duplicate, naming the other", db, async () => {
+  const mine = await newUnit({ permit: "71458 203394" });
+  await portal(mine, { state: "live" });
+  const theirs = await newUnit({ agent: COLLEAGUE, permit: "71458203394" });
+  await portal(theirs, { state: "pending" });
+  const theirsName = `ATT-${units}`;
+  // Not on Bayut, closed and off Bayut, or another permit: no duplicate.
+  await portal(await newUnit({ permit: "71458203394" }), { state: "unpublished" });
+  await portal(await newUnit({ permit: "71458203394", closed: true }), { state: "unpublished" });
+  await portal(await newUnit({ permit: "71458203395" }), { state: "live" });
+  assert.deepEqual(
+    (await list()).items.map((item) => [item.id, item.problem, item.reason]),
+    [[mine, "duplicate", theirsName]]
+  );
+  const admin = (await list(ORG, null)).items.filter((item) => item.problem === "duplicate");
+  assert.deepEqual(admin.map((item) => item.id).sort(), [mine, theirs].sort());
+});
+
+test("a closed card brought in from Bayut that is still live there counts as a duplicate", db, async () => {
+  const mine = await newUnit({ permit: "71237895454" });
+  await portal(mine, { state: "live" });
+  const old = await newUnit({ permit: "71237895454", closed: true });
+  await owner.query(
+    `update property_units set bayut_import_id = 99112233, bayut_import = '{"portals":{"bayut":"active","dubizzle":"active"}}' where id = $1`,
+    [old]
+  );
+  assert.deepEqual(
+    (await list()).items.map((item) => [item.id, item.problem]),
+    [[mine, "duplicate"]],
+    "the closed card itself is not listed: only open units are"
+  );
 });
 
 test("a failed send, an unwanted portal, a colleague's unit and a closed unit are not listed", db, async () => {

@@ -119,6 +119,14 @@ export function bayutRefusal(raw: string | null | undefined): { said: string; fi
   }
 
   const words = plain(text);
+  // A change Bayut never takes on a listing it has (11 Dec 2026, the second PROTOFINO): saving again
+  // sends the same change, so the fix is to undo it or list the unit anew.
+  if (/\b(category|purpose)( id)? field is not allowed to change/.test(words)) {
+    return {
+      said,
+      fix: "Bayut does not let a listing change its property type or rent/sale once it is on Bayut. Put the property type and rent or sale back as they were, or take this listing off Bayut and list the unit again as a new listing.",
+    };
+  }
   const reasons = [...new Set(REASONS.filter(([re]) => re.test(words)).map(([, fix]) => fix))];
   if (reasons.length > 0) return { said, fix: `${reasons.join(" ")} ${AGAIN}` };
   // A field Bayut named; else the first thing its words name ("Too many photos", "Price must be …").

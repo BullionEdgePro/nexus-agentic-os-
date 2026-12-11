@@ -137,15 +137,18 @@ async function chatsWaiting(
 
 /**
  * 3. Problems on units they are the agent on (an admin: every unit): Bayut refused it (or refused its
- * last change while it stays live), or its permit ends within 14 days of Dubai's
- * today or has ended. A failed send is a connection fault the sync retries, so
+ * last change while it stays live or waits for Bayut), its permit ends within 14 days of Dubai's
+ * today or has ended, or another listing on Bayut has the same DLD permit (11 Dec 2026: five
+ * SFS permits were each on Bayut twice; Bayut keeps one listing per permit and deactivates the
+ * other). The other listing counts open or closed (a closed card brought in from Bayut stays on
+ * Bayut); the reason names it. A failed send is a connection fault the sync retries, so
  * it is not the agent's to act on. dubizzle goes out through Bayut's connection.
  */
 async function unitProblems(organizationId: string, viewer: string | null): Promise<AttentionItem[]> {
   const { rows } = await getPool().query<{
     id: string;
     reference: string;
-    problem: "refused" | "permit";
+    problem: "refused" | "permit" | "duplicate";
     reason: string | null;
     at: Date;
   }>(
@@ -157,7 +160,7 @@ async function unitProblems(organizationId: string, viewer: string | null): Prom
           where up.unit_id = u.id
             and up.portal in ('bayut', 'dubizzle')
             and up.wanted
-            and (up.remote_state = 'refused' or (up.remote_state = 'live' and up.remote_message is not null))
+            and (up.remote_state = 'refused' or (up.remote_state in ('live', 'pending') and up.remote_message is not null))
           order by (up.portal = 'bayut') desc
           limit 1
        ) p on true
@@ -167,7 +170,28 @@ async function unitProblems(organizationId: string, viewer: string | null): Prom
        from property_units u
       where u.organization_id = $1 and ($2::uuid is null or u.agent_employee_id = $2::uuid) and u.closed_at is null
         and u.permit_expires_on is not null
-        and u.permit_expires_on <= (now() at time zone 'Asia/Dubai')::date + ${PERMIT_WARN_DAYS}`,
+        and u.permit_expires_on <= (now() at time zone 'Asia/Dubai')::date + ${PERMIT_WARN_DAYS}
+     union all
+     select u.id, u.reference, 'duplicate', other.name, u.updated_at
+       from property_units u
+       join lateral (
+         select coalesce(nullif(o.reference, ''), o.title) as name
+           from property_units o
+          where o.organization_id = u.organization_id and o.id <> u.id
+            and regexp_replace(coalesce(o.permit_number, ''), '\\D', '', 'g') = regexp_replace(u.permit_number, '\\D', '', 'g')
+            and (exists (select 1 from unit_portals op where op.unit_id = o.id and op.portal in ('bayut', 'dubizzle')
+                                and op.remote_state in ('live', 'pending', 'draft'))
+              or o.bayut_import->'portals'->>'bayut' in ('active', 'pending', 'draft')
+              or o.bayut_import->'portals'->>'dubizzle' in ('active', 'pending', 'draft'))
+          order by o.created_at
+          limit 1
+       ) other on true
+      where u.organization_id = $1 and ($2::uuid is null or u.agent_employee_id = $2::uuid) and u.closed_at is null
+        and regexp_replace(coalesce(u.permit_number, ''), '\\D', '', 'g') <> ''
+        and (exists (select 1 from unit_portals op where op.unit_id = u.id and op.portal in ('bayut', 'dubizzle')
+                                and op.remote_state in ('live', 'pending', 'draft'))
+              or u.bayut_import->'portals'->>'bayut' in ('active', 'pending', 'draft')
+              or u.bayut_import->'portals'->>'dubizzle' in ('active', 'pending', 'draft'))`,
     [organizationId, viewer]
   );
   return rows.map((row) => ({

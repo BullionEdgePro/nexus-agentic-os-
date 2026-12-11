@@ -175,6 +175,8 @@ function bayutState(unit: BoardUnit, portal: BayutPortal, board: Board, timezone
   const permit = bayutPermitAdvice(row.permitComment);
   if (row.state === "refused") return `Bayut refused it: ${bayutRefusalLine(row.message)}${permit ? ` Permit check: ${permit}` : ""}`;
   if (awaited) {
+    // A change Bayut refused while the listing waits (11 Dec 2026): said, not hidden behind "waiting".
+    if (row.message) return `Waiting for Bayut, but Bayut refused the last change: ${bayutRefusalLine(row.message)}`;
     if (row.permitComment) return `Waiting for Bayut's permit check — ${row.permitComment}${permit ? `. ${permit}` : ""}`;
     return `Sent to ${where}${row.publishedAt ? ` ${dayOf(row.publishedAt, timezone)}` : ""} — waiting for Bayut to publish it`;
   }
