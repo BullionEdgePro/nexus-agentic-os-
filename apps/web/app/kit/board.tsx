@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { play } from "@/lib/sound";
 import { columnAt, dropTarget, edgeScroll, pageScroll, seenColumn, visibleBoxes, type Box } from "@/lib/kit/drag";
 import type { Tone } from "@/lib/kit/wait-band";
@@ -44,7 +44,13 @@ export function BoardColumn({
   children: ReactNode;
 }) {
   return (
-    <section className={`kit-col tone-head-${tone}${active ? " active" : ""}`} data-column={id} aria-label={`${title}, ${count}`}>
+    <section
+      className={`kit-col tone-head-${tone}${active ? " active" : ""}`}
+      data-column={id}
+      aria-label={`${title}, ${count}`}
+      // Its name for a glide (premium motion, 11 Dec 2026): it slides and resizes with its cards.
+      style={{ "--vt-col": `col-${id}` } as CSSProperties}
+    >
       <header className="kit-col-head">
         <span className="kit-col-dot" aria-hidden="true" />
         <h3>{title}</h3>

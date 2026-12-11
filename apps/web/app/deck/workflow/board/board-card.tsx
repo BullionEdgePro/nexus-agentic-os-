@@ -1,4 +1,5 @@
 import { daysInStepLabel, permitState, stepNeeds, type BoardCard, type BoardUnit } from "@nexus/shared";
+import type { CSSProperties } from "react";
 import type { CardHandlers } from "../../../kit/board";
 
 /**
@@ -112,6 +113,8 @@ export function WorkflowCard({
       className={`kit-card tone-paper kit-board-card wf-board-card${handlers ? " can-drag" : ""}${dragging ? " kit-placeholder" : ""}`}
       aria-label={label}
       data-card={card.id}
+      // Its name for a glide to another column (premium motion, 11 Dec 2026), used only while one runs.
+      style={{ "--vt": `c-${card.id}` } as CSSProperties}
       onClick={(event) => onOpen(event.currentTarget)}
       {...handlers}
     >

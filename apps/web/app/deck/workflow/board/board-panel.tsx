@@ -39,6 +39,7 @@ import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
 import { updatedLabel } from "@/lib/workflow/pulse";
 import { offersOnlyMine } from "@/lib/workflow/board-layout";
 import { withParams } from "@/lib/workflow/board-link";
+import { glide } from "@/lib/motion";
 import { PORTAL_LABEL } from "./portals-section";
 import { PortalSettings, PortalSettingsButton } from "./portal-settings";
 import { ShareWindow, type SharedLink } from "./pocket-section";
@@ -134,14 +135,16 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
     };
   }, []);
 
-  const load = useCallback(async () => {
+  /** `glide`: the cards slide to where the board now has them (a move, 11 Dec 2026). */
+  const load = useCallback(async (options?: { glide?: boolean }) => {
     const asked = ++requestId.current;
     setLoading(true);
     setLoadError("");
     try {
       const data = await getWorkflowBoard(slug);
       if (asked !== requestId.current) return;
-      setBoard(data);
+      if (options?.glide) glide(() => setBoard(data));
+      else setBoard(data);
       setFetchedAt(Date.now());
       setNow(Date.now());
     } catch (err) {
@@ -205,7 +208,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
       setStatus("");
       try {
         await moveBoardCard(slug, kindOf(card), cardId, from, to);
-        await load();
+        await load({ glide: true });
       } catch (err) {
         setStatus(readableError(err));
         // Someone moved it first: show where it really is.

@@ -138,3 +138,142 @@ html {
   }
   :where(.deck-root) :where(button:not(:disabled)):active { scale: .97; }
 }
+
+/* ============================================================
+   PREMIUM (11 Dec 2026, spec 2026-12-11-premium-motion-design.md)
+   ============================================================
+   The owner: "motion graphics for entire workflow and website like it
+   premium crm". Cream stays as it is; these explain what happened and
+   show live things as live. All under the no-preference query, like
+   the rest of this file. */
+
+/* The live dot is part of the look, so it shows still under reduced motion too. */
+.wf-board-tile-bayut:not(.off)::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
+@keyframes nx-breathe {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .35; }
+}
+@keyframes nx-ring {
+  from { opacity: .55; scale: 1; }
+  to   { opacity: 0; scale: 1.6; }
+}
+@keyframes nx-title-in {
+  from { opacity: 0; translate: 0 14px; filter: blur(6px); }
+  to   { opacity: 1; translate: 0 0; filter: blur(0); }
+}
+@keyframes nx-fill-x {
+  from { scale: 0 1; }
+  to   { scale: 1 1; }
+}
+@keyframes nx-card-arrive {
+  from { opacity: 0; scale: .94; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ---------- a moved card glides (lib/motion.ts glide) ----------
+     Cards are named only while html.nx-glide is set. The page column is
+     unnamed then, so the page itself does not fade and lift as it does
+     between pages: only the cards move. */
+  html.nx-glide .deck-root.shell :is(.shell-rail, .shell-main) { view-transition-name: none; }
+  html.nx-glide .shell-main [data-card] {
+    view-transition-name: var(--vt);
+    view-transition-class: nx-card;
+  }
+  html.nx-glide .shell-main .kit-col[data-column] {
+    view-transition-name: var(--vt-col);
+    view-transition-class: nx-col;
+  }
+  ::view-transition-group(*.nx-card),
+  ::view-transition-group(*.nx-col) {
+    animation-duration: .45s;
+    animation-timing-function: cubic-bezier(.22, 1, .36, 1);
+  }
+  /* A moving card travels over the columns, never under the next one. */
+  ::view-transition-group(*.nx-col) { z-index: 1; }
+  ::view-transition-group(*.nx-card) { z-index: 2; }
+  ::view-transition-new(*.nx-card):only-child { animation: nx-card-arrive .3s var(--ease-out, ease-out) both; }
+  ::view-transition-old(*.nx-card):only-child { animation: nx-fade-in .2s ease-in reverse both; }
+
+  /* ---------- the board arrives left to right ----------
+     Columns, not cards: a column stays put when a card moves, so this
+     runs once, as the board opens. */
+  .shell-main .kit-board > .kit-col {
+    animation: nx-in .5s var(--ease-out, ease-out) backwards;
+    animation-delay: calc(var(--col, 0) * 70ms);
+  }
+  .shell-main .kit-board > .kit-col:nth-child(2) { --col: 1; }
+  .shell-main .kit-board > .kit-col:nth-child(3) { --col: 2; }
+  .shell-main .kit-board > .kit-col:nth-child(4) { --col: 3; }
+  .shell-main .kit-board > .kit-col:nth-child(5) { --col: 4; }
+  .shell-main .kit-board > .kit-col:nth-child(n + 6) { --col: 5; }
+
+  /* ---------- cards lift under the pointer ---------- */
+  :where(.shell-main) :where(button.kit-card, a.kit-card) {
+    transition: translate .2s var(--ease-out, ease-out), box-shadow .2s var(--ease-out, ease-out);
+  }
+  :where(.shell-main) :where(button.kit-card, a.kit-card):hover {
+    translate: 0 -2px;
+    box-shadow: var(--lift);
+  }
+
+  /* ---------- a page's title rises into focus ---------- */
+  .shell-main .act-head > h1 { animation: nx-title-in .6s var(--ease-out, ease-out) backwards; }
+
+  /* ---------- live on Bayut breathes; an expired permit calls once ---------- */
+  .wf-board-tile-bayut:not(.off)::before { animation: nx-breathe 2.4s ease-in-out infinite; }
+  .wf-board-expired { position: relative; }
+  .wf-board-expired::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 0 2px var(--warn);
+    pointer-events: none;
+    animation: nx-ring 1.1s var(--ease-out, ease-out) .6s 2 both;
+  }
+
+  /* ---------- the Live picture's bars fill segment by segment ---------- */
+  .wf-progress-bar .wf-seg {
+    transform-origin: 0 50%;
+    animation: nx-fill-x .45s var(--ease-out, ease-out) backwards;
+    animation-delay: calc(var(--seg, 0) * 40ms + 150ms);
+  }
+  .wf-progress-bar .wf-seg:nth-child(2) { --seg: 1; }
+  .wf-progress-bar .wf-seg:nth-child(3) { --seg: 2; }
+  .wf-progress-bar .wf-seg:nth-child(4) { --seg: 3; }
+  .wf-progress-bar .wf-seg:nth-child(5) { --seg: 4; }
+  .wf-progress-bar .wf-seg:nth-child(6) { --seg: 5; }
+  .wf-progress-bar .wf-seg:nth-child(7) { --seg: 6; }
+  .wf-progress-bar .wf-seg:nth-child(8) { --seg: 7; }
+  .wf-progress-bar .wf-seg:nth-child(9) { --seg: 8; }
+  .wf-progress-bar .wf-seg:nth-child(n + 10) { --seg: 9; }
+}
+
+/* ---------- a light follows a mouse across a card (motion-boot.tsx sets --mx, --my) ----------
+   A look that follows the pointer, so it belongs with motion: never on touch, never under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @media (hover: hover) and (pointer: fine) {
+    .shell-main .wf-vitals-card { position: relative; }
+    .shell-main :is(.kit-card, .wf-vitals-card)::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(232, 194, 74, .16), transparent 65%);
+      transition: opacity .25s ease-out;
+    }
+    .shell-main :is(.kit-card, .wf-vitals-card):hover::before { opacity: 1; }
+  }
+}

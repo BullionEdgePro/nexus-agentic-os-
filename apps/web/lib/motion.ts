@@ -6,6 +6,8 @@
  * happened so a window can grow out of that spot.
  */
 
+import { flushSync } from "react-dom";
+
 export interface CountParts {
   prefix: string;
   value: number;
@@ -72,4 +74,34 @@ export function setPopOrigin(x: number, y: number): void {
   const root = document.documentElement.style;
   root.setProperty("--nx-ox", `${Math.round(x)}px`);
   root.setProperty("--nx-oy", `${Math.round(y)}px`);
+}
+
+type Transitioning = Document & { startViewTransition?: (update: () => void) => { finished: Promise<unknown> } };
+
+/**
+ * Runs a change to the board so its cards glide to where they now are (premium
+ * motion, 11 Dec 2026): the View Transitions API, with React's update flushed
+ * inside it. The page is marked `nx-glide` only while it runs, so cards are
+ * named for the transition then and cost nothing otherwise. With no API, or
+ * under reduced motion, the change simply happens.
+ */
+export function glide(update: () => void, doc: Transitioning = document): void {
+  const reduce = doc.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches ?? true;
+  if (!doc.startViewTransition || reduce) {
+    update();
+    return;
+  }
+  const root = doc.documentElement.classList;
+  root.add("nx-glide");
+  let failed: unknown = null;
+  const transition = doc.startViewTransition(() => {
+    try {
+      flushSync(update);
+    } catch (err) {
+      failed = err;
+    }
+  });
+  const clear = () => root.remove("nx-glide");
+  transition.finished.then(clear, clear);
+  if (failed) throw failed;
 }

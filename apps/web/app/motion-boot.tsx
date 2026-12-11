@@ -63,6 +63,32 @@ export function MotionBoot() {
     document.addEventListener("pointerdown", press, true);
     cleanups.push(() => document.removeEventListener("pointerdown", press, true));
 
+    // ---- the light under the pointer (premium motion, 11 Dec 2026) ----
+    // A mouse or trackpad only: the card under it learns where the pointer is (--mx, --my),
+    // and motion.css lights that spot. One listener, one frame at a time.
+    if (!reduce && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      let frame = 0;
+      let last: PointerEvent | null = null;
+      const light = () => {
+        frame = 0;
+        const e = last;
+        const card = e?.target instanceof Element ? e.target.closest<HTMLElement>(".kit-card, .wf-vitals-card") : null;
+        if (!e || !card) return;
+        const box = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${e.clientX - box.left}px`);
+        card.style.setProperty("--my", `${e.clientY - box.top}px`);
+      };
+      const move = (e: PointerEvent) => {
+        last = e;
+        if (!frame) frame = requestAnimationFrame(light);
+      };
+      document.addEventListener("pointermove", move, { passive: true });
+      cleanups.push(() => {
+        document.removeEventListener("pointermove", move);
+        if (frame) cancelAnimationFrame(frame);
+      });
+    }
+
     // ---- the sidebar: whoosh, and remember the page being left ----
     const railClick = (e: MouseEvent) => {
       const link = (e.target as Element | null)?.closest?.(".shell-rail a[href]");
