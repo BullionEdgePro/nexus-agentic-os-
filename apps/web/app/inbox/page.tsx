@@ -8,7 +8,7 @@ import { suggestReply, polishText, syncGmailInbox, readableError, attachmentUrl,
 import { useInboxStore } from "@/lib/store";
 import { activeFilterCount, filtersStartOpen, showsAssignee } from "@/lib/inbox-layout";
 import { hiddenFolder, showsOwnerFilter } from "@/lib/business-admin";
-import { useVisibleBusinesses } from "@/lib/business-tabs";
+import { mayLoadBusiness, useVisibleBusinesses } from "@/lib/business-tabs";
 import { AskColleague } from "./ask-colleague";
 import { SnoozeMenu } from "./snooze-menu";
 import { Copilot } from "./copilot";
@@ -459,11 +459,15 @@ export default function InboxPage() {
     setSearch("");
   }, [selectedOrg]);
 
+  // Loads only once the chosen business is one of this person's own (14 Dec
+  // 2026): before, staff asked for the remembered "zipicka" first and were refused.
+  const businessReady = mayLoadBusiness(known, businesses, selectedOrg);
   useEffect(() => {
+    if (!businessReady) return;
     loadConversations();
     loadInboxSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrg]);
+  }, [selectedOrg, businessReady]);
 
   // BEST-EFFORT: pull this staff member's client email into the inbox as email
   // conversations when it opens. Idempotent server-side; a newly-stored message

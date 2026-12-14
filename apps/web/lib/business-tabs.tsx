@@ -138,6 +138,19 @@ export function useVisibleBusinesses() {
 }
 
 /**
+ * May a page load this business yet? Only once who is asking is known, and only
+ * a business that is theirs (14 Dec 2026: the inbox remembered "zipicka" and
+ * asked for it before it knew an SFS member of staff was signed in).
+ */
+export function mayLoadBusiness(
+  known: boolean,
+  businesses: ReadonlyArray<{ slug: string }>,
+  slug: string,
+): boolean {
+  return known && businesses.some((business) => business.slug === slug);
+}
+
+/**
  * Which business a one-business page opens on (26 Nov 2026, staff-first piece 5).
  *
  * Customers, Knowledge, Answer rules and Forecast each started on a fixed
