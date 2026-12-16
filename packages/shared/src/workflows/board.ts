@@ -119,6 +119,12 @@ export type BoardDeal = {
   notes: string | null;
   unitIds: string[];
   nextViewingAt: string | null;
+  /** What they want (matchmaking, 16 Dec 2026); `budgetAed` is the most they pay. */
+  budgetMinAed: number | null;
+  wantCommunities: string[];
+  wantPropertyTypes: PropertyType[];
+  wantBedroomsMin: number | null;
+  wantBedroomsMax: number | null;
 };
 
 export type BoardCard = BoardUnit | BoardDeal;

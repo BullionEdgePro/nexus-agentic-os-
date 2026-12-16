@@ -3,6 +3,7 @@ import {
   moveProblem,
   PF_LISTING_CALLS_READY,
   purposeAfterMove,
+  rangeRefusal,
   type BayutState,
   type Board,
   type BoardDeal,
@@ -17,6 +18,7 @@ import {
 } from "@nexus/shared";
 import { getPool, withSavepoint, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
+import { LIVE_ON_A_PORTAL } from "./live-listings.js";
 
 /**
  * The workflow board's records (3 Nov 2026): SFS staff move units through the
@@ -96,6 +98,12 @@ export type DealFields = Partial<{
   commissionAed: number | null;
   agentEmployeeId: string | null;
   notes: string | null;
+  // What they want (matchmaking, 16 Dec 2026): budgetAed above is the most they pay.
+  budgetMinAed: number | null;
+  wantCommunities: string[];
+  wantPropertyTypes: string[];
+  wantBedroomsMin: number | null;
+  wantBedroomsMax: number | null;
 }>;
 
 export type NewDeal = DealFields & { contactId: string; purpose: Purpose; step?: "D3" | "D4" };
@@ -150,6 +158,11 @@ const DEAL_COLUMNS: Record<keyof DealFields, string> = {
   commissionAed: "commission_aed",
   agentEmployeeId: "agent_employee_id",
   notes: "notes",
+  budgetMinAed: "budget_min_aed",
+  wantCommunities: "want_communities",
+  wantPropertyTypes: "want_property_types",
+  wantBedroomsMin: "want_bedrooms_min",
+  wantBedroomsMax: "want_bedrooms_max",
 };
 
 const NOT_STAFF = "That person is not on this business's staff.";
@@ -216,6 +229,8 @@ const DEAL_SELECT = `
          d.ejari_number, d.kyc_done, d.form_f_signed_on::text as form_f_signed_on, d.dld_transfer_on::text as dld_transfer_on,
          d.deal_value_aed::text as deal_value_aed, d.commission_aed::text as commission_aed,
          d.notes, d.closed_at,
+         d.budget_min_aed::text as budget_min_aed, d.want_communities, d.want_property_types,
+         d.want_bedrooms_min, d.want_bedrooms_max,
          ag.id as agent_id, ag.full_name as agent_name,
          coalesce((select array_agg(du.unit_id::text order by du.added_at) from property_deal_units du where du.deal_id = d.id), '{}') as unit_ids,
          (select min(b.starts_at) from bookings b
@@ -368,6 +383,11 @@ function toDeal(row: Row): BoardDeal {
     notes: str(row.notes),
     unitIds: (row.unit_ids as string[] | null) ?? [],
     nextViewingAt: row.next_viewing_at ? iso(row.next_viewing_at) : null,
+    budgetMinAed: num(row.budget_min_aed),
+    wantCommunities: (row.want_communities as string[] | null) ?? [],
+    wantPropertyTypes: (row.want_property_types as PropertyType[] | null) ?? [],
+    wantBedroomsMin: row.want_bedrooms_min === null || row.want_bedrooms_min === undefined ? null : Number(row.want_bedrooms_min),
+    wantBedroomsMax: row.want_bedrooms_max === null || row.want_bedrooms_max === undefined ? null : Number(row.want_bedrooms_max),
   };
 }
 
@@ -887,6 +907,14 @@ export async function updateDeal(
     if (!current) return null;
     if (current.closed) return "closed";
     if (fields.agentEmployeeId && !(await isStaff(organizationId, fields.agentEmployeeId))) return { refused: NOT_STAFF };
+    // A range is checked with what the deal already has: from in one save, to in an earlier one.
+    const range = rangeRefusal({
+      budgetMinAed: "budgetMinAed" in fields ? fields.budgetMinAed : current.budgetMinAed,
+      budgetAed: "budgetAed" in fields ? fields.budgetAed : current.budgetAed,
+      wantBedroomsMin: "wantBedroomsMin" in fields ? fields.wantBedroomsMin : current.wantBedroomsMin,
+      wantBedroomsMax: "wantBedroomsMax" in fields ? fields.wantBedroomsMax : current.wantBedroomsMax,
+    });
+    if (range) return { refused: range };
     const { sql, args } = setClause(fields, DEAL_COLUMNS, 5);
     const [employeeId, adminId] = actorIds(actor);
     await getPool().query(
@@ -964,8 +992,16 @@ export async function linkUnit(
     const deal = await readDeal(organizationId, viewer, dealId, true);
     if (!deal) return null;
     if (deal.closed) return "closed";
-    const unit = await readUnit(organizationId, viewer, unitId);
-    if (!unit) return null;
+    // A unit the viewer lists, or any open listing live on Bayut or dubizzle:
+    // everyone at the business sees those (8 Dec 2026), so anyone may offer one (matchmaking, 16 Dec 2026).
+    const unit = /^[0-9a-f-]{36}$/i.test(unitId) ? await readUnit(organizationId, viewer, unitId) : null;
+    if (!unit) {
+      const { rows } = await getPool().query(
+        `select 1 from property_units u where u.organization_id = $1 and u.id = $2 and u.closed_at is null and ${LIVE_ON_A_PORTAL}`,
+        [organizationId, unitId]
+      );
+      if (!rows[0]) return null;
+    }
     const [employeeId, adminId] = actorIds(actor);
     await getPool().query(
       `insert into property_deal_units (organization_id, deal_id, unit_id, added_by_employee_id, added_by_admin_id)

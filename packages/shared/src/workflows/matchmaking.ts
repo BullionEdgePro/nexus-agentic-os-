@@ -48,6 +48,21 @@ export type UnitMatch = {
   reasons: string[];
 };
 
+/**
+ * A range the wrong way round, in words, or null. Given what one save sends
+ * (the API) or that merged with what the deal already has (the database).
+ */
+export function rangeRefusal(f: {
+  budgetMinAed?: number | null;
+  budgetAed?: number | null;
+  wantBedroomsMin?: number | null;
+  wantBedroomsMax?: number | null;
+}): string | null {
+  if (f.wantBedroomsMin != null && f.wantBedroomsMax != null && f.wantBedroomsMin > f.wantBedroomsMax) return "Bedrooms from is more than bedrooms to.";
+  if (f.budgetMinAed != null && f.budgetAed != null && f.budgetMinAed > f.budgetAed) return "Budget from is more than budget to.";
+  return null;
+}
+
 /** Up to this share over the budget is shown as a stretch. */
 export const STRETCH = 0.1;
 

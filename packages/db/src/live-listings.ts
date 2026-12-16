@@ -39,6 +39,19 @@ type Row = {
 
 const num = (v: string | null) => (v === null ? null : Number(v));
 
+/**
+ * The unit `u` is live on Bayut or dubizzle: brought in from Bayut, which says
+ * it is active and not gone, or made in Nexus with Bayut's last answer live.
+ * Also the rule for offering a colleague's listing to a deal (matchmaking, 16 Dec 2026).
+ */
+export const LIVE_ON_A_PORTAL = `(
+          (u.bayut_import is not null and coalesce((u.bayut_import ->> 'gone')::boolean, false) = false
+           and 'active' in (u.bayut_import -> 'portals' ->> 'bayut', u.bayut_import -> 'portals' ->> 'dubizzle'))
+          or (u.bayut_import is null
+              and exists (select 1 from unit_portals up
+                           where up.unit_id = u.id and up.portal in ('bayut', 'dubizzle') and up.remote_state = 'live'))
+        )`;
+
 export async function liveListings(
   organizationId: string,
   viewer: Viewer,
@@ -58,13 +71,7 @@ export async function liveListings(
        from property_units u
        left join employees ag on ag.id = u.agent_employee_id
       where u.organization_id = $1 and u.closed_at is null
-        and (
-          (u.bayut_import is not null and coalesce((u.bayut_import ->> 'gone')::boolean, false) = false
-           and 'active' in (u.bayut_import -> 'portals' ->> 'bayut', u.bayut_import -> 'portals' ->> 'dubizzle'))
-          or (u.bayut_import is null
-              and exists (select 1 from unit_portals up
-                           where up.unit_id = u.id and up.portal in ('bayut', 'dubizzle') and up.remote_state = 'live'))
-        )
+        and ${LIVE_ON_A_PORTAL}
       order by u.updated_at desc, u.id`,
     [organizationId, viewer.seesAll, viewer.employeeId]
   );

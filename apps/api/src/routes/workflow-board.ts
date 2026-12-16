@@ -72,6 +72,7 @@ import {
   PORTAL_TARGETS,
   PORTALS,
   PROPERTY_TYPES,
+  rangeRefusal,
   REAL_ESTATE_WORKFLOW,
   whatsappLink,
   workflowFor,
@@ -193,6 +194,33 @@ const city: Check = (v) =>
 const amenities: Check = (v) =>
   Array.isArray(v) && v.every((a) => (AMENITIES as readonly unknown[]).includes(a)) && new Set(v).size === v.length ? ok(v) : bad;
 
+/**
+ * The communities a buyer wants (matchmaking, 16 Dec 2026): a list of up to 10
+ * names, each trimmed, blanks dropped, each once whatever its capitals. Null is
+ * none.
+ */
+const communities: Check = (v) => {
+  if (v === null) return ok([]);
+  if (!Array.isArray(v) || v.length > 10 || !v.every((s) => typeof s === "string" && s.length <= 100)) return bad;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of v as string[]) {
+    const t = s.trim().replace(/\s+/g, " ");
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      out.push(t);
+    }
+  }
+  return ok(out);
+};
+/** The property types a buyer wants: known types, each once. Null is none. */
+const propertyTypes: Check = (v) =>
+  v === null
+    ? ok([])
+    : Array.isArray(v) && v.every((t) => (PROPERTY_TYPES as readonly unknown[]).includes(t)) && new Set(v).size === v.length
+      ? ok(v)
+      : bad;
+
 const UNIT_CHECKS: Record<keyof UnitFields, Check> = {
   reference,
   community: text(200),
@@ -234,6 +262,11 @@ const DEAL_CHECKS: Record<keyof DealFields, Check> = {
   commissionAed: money,
   agentEmployeeId: id,
   notes: text(4000),
+  budgetMinAed: money,
+  wantCommunities: communities,
+  wantPropertyTypes: propertyTypes,
+  wantBedroomsMin: whole(0, 50),
+  wantBedroomsMax: whole(0, 50),
 };
 
 function parseWith<T>(raw: Record<string, unknown>, checks: Record<string, Check>): Parse<T> {
@@ -248,7 +281,13 @@ function parseWith<T>(raw: Record<string, unknown>, checks: Record<string, Check
 }
 
 export const parseUnitFields = (raw: Record<string, unknown>) => parseWith<UnitFields>(raw, UNIT_CHECKS);
-export const parseDealFields = (raw: Record<string, unknown>) => parseWith<DealFields>(raw, DEAL_CHECKS);
+/** Both ends of a range given in one save: from may not be more than to (rangeRefusal, shared). */
+export const parseDealFields = (raw: Record<string, unknown>): Parse<DealFields> => {
+  const parsed = parseWith<DealFields>(raw, DEAL_CHECKS);
+  if ("error" in parsed) return parsed;
+  const refusal = rangeRefusal(parsed.fields);
+  return refusal ? { error: refusal } : parsed;
+};
 
 /** Postgres's integer: the column Bayut's location id is kept in. */
 const INTEGER_MAX = 2_147_483_647;

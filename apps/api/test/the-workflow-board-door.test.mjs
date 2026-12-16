@@ -276,6 +276,26 @@ test("fields are checked; unknown ones, and the step and purpose, are dropped", 
   assert.deepEqual(parseDealFields({ kycDone: true, ejariNumber: " ", step: "D9" }), { fields: { kycDone: true, ejariNumber: null } });
 });
 
+// Matchmaking (16 Dec 2026): what a buyer or tenant wants.
+// Spec: docs/superpowers/specs/2026-12-16-matchmaking-design.md "Data", "API"
+test("what a buyer wants is checked: communities tidied, known types, whole bedrooms, ranges the right way round", () => {
+  assert.deepEqual(parseDealFields({ wantCommunities: [" Dubai Hills ", "", "JVC", "jvc"] }), { fields: { wantCommunities: ["Dubai Hills", "JVC"] } });
+  assert.deepEqual(parseDealFields({ wantCommunities: [] }), { fields: { wantCommunities: [] } });
+  assert.deepEqual(parseDealFields({ wantCommunities: null }), { fields: { wantCommunities: [] } });
+  assert.ok("error" in parseDealFields({ wantCommunities: "Dubai Hills" }));
+  assert.ok("error" in parseDealFields({ wantCommunities: Array.from({ length: 11 }, (_, i) => `C${i}`) }));
+  assert.ok("error" in parseDealFields({ wantCommunities: ["x".repeat(101)] }));
+  assert.deepEqual(parseDealFields({ wantPropertyTypes: ["villa", "townhouse"] }), { fields: { wantPropertyTypes: ["villa", "townhouse"] } });
+  assert.ok("error" in parseDealFields({ wantPropertyTypes: ["castle"] }));
+  assert.ok("error" in parseDealFields({ wantPropertyTypes: ["villa", "villa"] }));
+  assert.deepEqual(parseDealFields({ wantBedroomsMin: 2, wantBedroomsMax: 3, budgetMinAed: "90000" }), {
+    fields: { budgetMinAed: 90000, wantBedroomsMin: 2, wantBedroomsMax: 3 },
+  });
+  assert.ok("error" in parseDealFields({ wantBedroomsMin: 1.5 }));
+  assert.equal(parseDealFields({ wantBedroomsMin: 4, wantBedroomsMax: 2 }).error, "Bedrooms from is more than bedrooms to.");
+  assert.equal(parseDealFields({ budgetMinAed: 200000, budgetAed: 100000 }).error, "Budget from is more than budget to.");
+});
+
 // Staff see only the properties they list (5 Dec 2026): a unit they do not list is
 // not found on every unit route, and nothing behind the guard runs. An admin is not asked.
 test("staff reach only the units they list: every unit route answers Card not found", async () => {
