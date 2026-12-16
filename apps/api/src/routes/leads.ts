@@ -43,13 +43,15 @@ const formLinks = (token: string) => ({
   webhookUrl: `${apiBaseUrl()}/lead-forms/${token}`,
 });
 
-leadsRoute.get("/:slug/leads", async (c) => {
+// Its own address: /:slug/leads is the personal-phone leads in employees.ts,
+// mounted first (QA, 16 Dec 2026; no-two-routes-share-an-address).
+leadsRoute.get("/:slug/captured-leads", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   return c.json({ leads: await capturedLeads(org.id, viewerOf(scopeOf(c))), admin: isAdmin(scopeOf(c)) });
 });
 
-leadsRoute.post("/:slug/leads/:id/take", async (c) => {
+leadsRoute.post("/:slug/captured-leads/:id/take", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   return (await takeLead(org.id, viewerOf(scopeOf(c)), c.req.param("id")))
@@ -57,13 +59,13 @@ leadsRoute.post("/:slug/leads/:id/take", async (c) => {
     : c.json({ error: "Someone already took this lead." }, 409);
 });
 
-leadsRoute.post("/:slug/leads/:id/contacted", async (c) => {
+leadsRoute.post("/:slug/captured-leads/:id/contacted", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   return (await markLeadContacted(org.id, viewerOf(scopeOf(c)), c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Lead not found" }, 404);
 });
 
-leadsRoute.post("/:slug/leads/:id/assign", async (c) => {
+leadsRoute.post("/:slug/captured-leads/:id/assign", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);

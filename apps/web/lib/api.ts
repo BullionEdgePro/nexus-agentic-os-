@@ -3162,16 +3162,16 @@ export function setAppointmentLabel(slug: BusinessSlug, bookingId: string, label
 
 /** Leads (16 Dec 2026): the leads lead forms brought in. */
 export function getLeads(slug: BusinessSlug): Promise<{ leads: CapturedLead[]; admin: boolean }> {
-  return request(`/api/organizations/${slug}/leads`);
+  return request(`/api/organizations/${slug}/captured-leads`);
 }
 export function takeLead(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
-  return request(`/api/organizations/${slug}/leads/${encodeURIComponent(leadId)}/take`, { method: "POST" });
+  return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/take`, { method: "POST" });
 }
 export function markLeadContacted(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
-  return request(`/api/organizations/${slug}/leads/${encodeURIComponent(leadId)}/contacted`, { method: "POST" });
+  return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/contacted`, { method: "POST" });
 }
 export function assignLead(slug: BusinessSlug, leadId: string, employeeId: string): Promise<{ ok: true }> {
-  return request(`/api/organizations/${slug}/leads/${encodeURIComponent(leadId)}/assign`, { method: "POST", body: JSON.stringify({ employeeId }) });
+  return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/assign`, { method: "POST", body: JSON.stringify({ employeeId }) });
 }
 export type LeadFormWithLinks = LeadFormView & { url: string; webhookUrl: string };
 export function getLeadForms(slug: BusinessSlug): Promise<{ forms: LeadFormWithLinks[] }> {

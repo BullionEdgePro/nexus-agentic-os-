@@ -178,6 +178,9 @@ test("the portal-neutral listing carries what a portal publishes, and nothing pr
     furnishing: "unfurnished",
     title: "Bright 1-bed with canal view",
     description: "A bright one-bedroom apartment on a high floor, with a balcony over the canal.",
+    // Listing plus (16 Dec 2026): the Arabic, when written; none here.
+    titleAr: null,
+    descriptionAr: null,
     city: "Dubai",
     community: "Business Bay",
     subCommunity: "Bay Square",
