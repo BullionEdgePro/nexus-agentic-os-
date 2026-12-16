@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { BusinessSlug, DealProposal, ProposalCurrency, ProposalLanguage } from "@nexus/shared";
-import { getDealProposals, sendProposal, stopProposal } from "@/lib/api";
+import { getDealProposals, sendProposal, stopProposal, readableError } from "@/lib/api";
 
 /**
  * Send proposal (16 Dec 2026): in a deal's window, the units offered to it go
@@ -56,7 +56,7 @@ export function SendProposal(props: {
         setSent({ url: r.url, whatsappUrl: r.whatsappUrl, leftOut: r.leftOut });
         setList((l) => [r.proposal, ...(l ?? [])]);
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "That did not go through. Try again."))
+      .catch((e: unknown) => setError(readableError(e)))
       .finally(() => setBusy(false));
   };
 

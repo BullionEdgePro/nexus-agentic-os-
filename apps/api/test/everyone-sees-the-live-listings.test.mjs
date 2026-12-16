@@ -163,7 +163,7 @@ test("it gives what the portals show, never the owner, the notes or the card's o
   await portal(unit, { portal: "dubizzle", state: "live" });
   const [row] = await live();
   assert.deepEqual(Object.keys(row).sort(), [
-    "agentName", "bathrooms", "bedrooms", "canOpen", "cover", "onBayut", "onDubizzle", "permitNumber", "place", "priceAed",
+    "agentName", "bathrooms", "bedrooms", "canOpen", "community", "cover", "onBayut", "onDubizzle", "permitNumber", "place", "priceAed",
     "propertyType", "purpose", "reference", "sizeSqft", "source", "title", "unitId", "updatedAt",
   ]);
   assert.equal(row.title, "Bright 2-bed");

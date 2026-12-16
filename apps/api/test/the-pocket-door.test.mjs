@@ -31,6 +31,10 @@ mock.module("@nexus/db", {
   exports: {
     // The Add unit form, Clients and tags (7 Dec 2026): not reached by this file's routes.
     addClient: async () => { throw new Error("addClient is not part of this test"); },
+    // Proposals (16 Dec 2026): checked in a-proposal-goes-to-the-client.
+    createProposal: async () => null,
+    dealProposals: async () => null,
+    revokeProposal: async () => false,
     addFormContext: async () => { throw new Error("addFormContext is not part of this test"); },
     addUnitFromForm: async () => { throw new Error("addUnitFromForm is not part of this test"); },
     assignContactOwnerIfUnowned: async () => { throw new Error("assignContactOwnerIfUnowned is not part of this test"); },

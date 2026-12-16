@@ -1,5 +1,6 @@
 "use client";
 
+import { readableError } from "@/lib/api";
 import { useState } from "react";
 import QRCode from "qrcode";
 import { LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode } from "@nexus/shared";
@@ -242,7 +243,7 @@ export function LeadFormsEditor({ forms, team, onSave }: { forms: FormWithLinks[
             setError(null);
             onSave(null, draft).then(
               () => setDraft(EMPTY),
-              (e: unknown) => setError(e instanceof Error ? e.message : "Could not save the form.")
+              (e: unknown) => setError(readableError(e))
             );
           }}
         >

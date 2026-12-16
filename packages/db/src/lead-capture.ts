@@ -10,6 +10,7 @@ import {
   type RotationSeat,
 } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
+import { contactServedBy } from "./contacts.js";
 import type { Actor, Viewer } from "./workflow-board.js";
 
 /**
@@ -167,7 +168,9 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
       : await getPool().query<{ id: string; owner_employee_id: string | null; owner_active: boolean | null }>(
           `select ct.id, ct.owner_employee_id, e.is_active as owner_active
              from contacts ct left join employees e on e.id = ct.owner_employee_id
-            where ct.organization_id = $1 and ct.channel = 'email' and lower(ct.external_id) = $2`,
+            where ${contactServedBy("$1")} and ct.channel = 'email' and lower(ct.external_id) = $2
+            order by (ct.organization_id = $1) desc, ct.created_at
+            limit 1`,
           [organizationId, input.email]
         );
     const existing = found[0] ?? null;
@@ -184,9 +187,9 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
     if (existing) {
       contactId = String(existing.id);
       await getPool().query(
-        `update contacts set display_name = coalesce(display_name, $3), lead_source = coalesce(nullif(trim(lead_source), ''), $4),
+        `update contacts ct set display_name = coalesce(display_name, $3), lead_source = coalesce(nullif(trim(lead_source), ''), $4),
                 owner_employee_id = coalesce(owner_employee_id, $5), updated_at = now()
-          where organization_id = $1 and id = $2`,
+          where ct.id = $2 and ${contactServedBy("$1")}`,
         [organizationId, contactId, input.name, f.source, assigned]
       );
     } else {
@@ -287,8 +290,8 @@ async function give(organizationId: string, leadId: string, employeeId: string, 
   if (r.contact_id) {
     // A customer this lead brought in follows the lead; one who was already someone's stays theirs.
     await getPool().query(
-      `update contacts set owner_employee_id = $3, updated_at = now()
-        where organization_id = $1 and id = $2 and ($4::boolean or owner_employee_id is null)`,
+      `update contacts ct set owner_employee_id = $3, updated_at = now()
+        where ct.id = $2 and ${contactServedBy("$1")} and ($4::boolean or ct.owner_employee_id is null)`,
       [organizationId, r.contact_id, employeeId, r.contact_is_new]
     );
   }
