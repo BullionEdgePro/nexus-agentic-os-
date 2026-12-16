@@ -10,6 +10,9 @@ import {
   clearPfConnection,
   closeDeal,
   createPocketShare,
+  createProposal,
+  dealProposals,
+  revokeProposal,
   closeUnit,
   createDeal,
   createUnit,
@@ -69,6 +72,8 @@ import {
   FURNISHING,
   PF_LISTING_CALLS_READY,
   pocketMessage,
+  parseProposalOptions,
+  proposalMessage,
   PORTAL_TARGETS,
   PORTALS,
   PROPERTY_TYPES,
@@ -666,6 +671,44 @@ workflowBoardRoute.delete("/:slug/workflow-board/units/:id/pocket/shares/:shareI
   const w = await writer(c);
   if (!w.organization) return w.answer;
   const revoked = await revokePocketShare(w.organization.id, c.req.param("id"), c.req.param("shareId"));
+  return revoked ? c.json({ ok: true }) : c.json({ error: "Link not found" }, 404);
+});
+
+// Proposals (16 Dec 2026): the units offered to a deal, sent in one private link.
+// Spec: docs/superpowers/specs/2026-12-16-proposals-design.md
+
+workflowBoardRoute.get("/:slug/workflow-board/deals/:id/proposals", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const list = await dealProposals(organization.id, viewerOf(scopeOf(c)), c.req.param("id"));
+  return list === null ? c.json({ error: "Card not found" }, 404) : c.json({ proposals: list });
+});
+
+workflowBoardRoute.post("/:slug/workflow-board/deals/:id/proposals", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const parsed = parseProposalOptions(await body(c));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const result = await createProposal(w.organization.id, w.actor, w.viewer, c.req.param("id"), parsed.options, todayIn(w.organization.timezone));
+  if (result === null) return c.json({ error: "Card not found" }, 404);
+  if (result === "closed") return c.json({ error: CLOSED }, 409);
+  if ("refused" in result) return c.json({ error: result.refused }, 422);
+  const url = `${appBaseUrl()}/proposal/${result.token}`;
+  const message = proposalMessage({
+    firstName: result.recipient.firstName,
+    count: result.proposal.unitIds.length,
+    url,
+    agentFirstName: result.senderFirstName,
+    businessName: w.organization.name,
+    language: result.proposal.language,
+  });
+  return c.json({ proposal: result.proposal, leftOut: result.leftOut, url, message, whatsappUrl: whatsappLink(result.recipient.number, message) }, 201);
+});
+
+workflowBoardRoute.delete("/:slug/workflow-board/deals/:id/proposals/:proposalId", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  const revoked = await revokeProposal(w.organization.id, w.viewer, c.req.param("id"), c.req.param("proposalId"));
   return revoked ? c.json({ ok: true }) : c.json({ error: "Link not found" }, 404);
 });
 

@@ -14,6 +14,8 @@ import type {
   DeskService,
   LaneId,
   PocketShare,
+  DealProposal,
+  ProposalOptions,
   Portal,
   PropertyType,
   Purpose,
@@ -3121,6 +3123,29 @@ export function sharePocket(
   return request(`/api/organizations/${slug}/workflow-board/units/${encodeURIComponent(unitId)}/pocket/shares`, {
     method: "POST",
     body: JSON.stringify({ dealId }),
+  });
+}
+
+/** Proposals (16 Dec 2026): a deal's sent links. */
+export function getDealProposals(slug: BusinessSlug, dealId: string): Promise<{ proposals: DealProposal[] }> {
+  return request(`/api/organizations/${slug}/workflow-board/deals/${encodeURIComponent(dealId)}/proposals`);
+}
+
+/** One private link of the units offered to a deal, with the message to send and the units left out. */
+export function sendProposal(
+  slug: BusinessSlug,
+  dealId: string,
+  options: ProposalOptions
+): Promise<{ proposal: DealProposal; leftOut: { unitId: string; title: string; reason: string }[]; url: string; message: string; whatsappUrl: string | null }> {
+  return request(`/api/organizations/${slug}/workflow-board/deals/${encodeURIComponent(dealId)}/proposals`, {
+    method: "POST",
+    body: JSON.stringify(options),
+  });
+}
+
+export function stopProposal(slug: BusinessSlug, dealId: string, proposalId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/workflow-board/deals/${encodeURIComponent(dealId)}/proposals/${encodeURIComponent(proposalId)}`, {
+    method: "DELETE",
   });
 }
 

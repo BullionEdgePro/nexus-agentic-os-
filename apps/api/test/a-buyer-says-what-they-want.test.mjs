@@ -139,7 +139,7 @@ test("staff may offer a colleague's listing live on Bayut or dubizzle, not one t
   const liveOne = await unit();
   await owner.query(`insert into unit_portals (organization_id, unit_id, portal, wanted, remote_state, synced_at) values ($1, $2, 'dubizzle', true, 'live', now())`, [ORG, liveOne]);
   const draftOne = await unit();
-  await owner.query(`insert into unit_portals (organization_id, unit_id, portal, wanted, remote_state, synced_at) values ($1, $2, 'bayut', true, 'draft', now())`, [ORG, draftOne]);
+  await owner.query(`insert into unit_portals (organization_id, unit_id, portal, wanted, remote_state, synced_at) values ($1, $2, 'bayut', true, 'unpublished', now())`, [ORG, draftOne]);
   const fromBayut = await unit();
   await owner.query(
     `update property_units set bayut_import_id = '9001', bayut_import = $2 where id = $1`,

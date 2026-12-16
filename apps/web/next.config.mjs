@@ -40,6 +40,15 @@ const nextConfig = {
       },
       // A pocket listing's private page (7 Nov 2026): never stored, never sent
       // on as a referrer, never indexed (spec 2026-11-07-pocket-listings-design.md §5).
+      // A proposal's private page (16 Dec 2026), the same way.
+      {
+        source: "/proposal/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       {
         source: "/pocket/:path*",
         headers: [

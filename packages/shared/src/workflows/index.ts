@@ -23,3 +23,4 @@ export const BUSINESSES_WITH_WORKFLOW: readonly string[] = Object.keys(REGISTRY)
 export function workflowFor(slug: string): Workflow | null {
   return REGISTRY[slug] ?? null;
 }
+export * from "./proposals.js";

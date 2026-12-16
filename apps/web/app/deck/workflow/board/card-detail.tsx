@@ -32,6 +32,7 @@ import { FromBayutSection } from "./from-bayut-section";
 import { ListingCheckList, ListingHelper } from "./listing-helper";
 import { listingCheck } from "@/lib/workflow/listing-check";
 import { MatchesSection } from "./matches-section";
+import { SendProposal } from "./send-proposal";
 
 /**
  * A card's window on the workflow board (3 Nov 2026): what its step needs, its
@@ -590,7 +591,10 @@ export function CardDetail({
           </section>
         ) : null}
         {card.kind === "deal" ? (
-          <MatchesSection deal={card} units={board.units} live={liveListings ?? []} photoSrc={unitPhotoSrc} canOffer={canEdit} onOffer={onLink} />
+          <>
+            <MatchesSection deal={card} units={board.units} live={liveListings ?? []} photoSrc={unitPhotoSrc} canOffer={canEdit} onOffer={onLink} />
+            {slug ? <SendProposal slug={slug} dealId={card.id} offeredCount={card.unitIds.length} canSend={canEdit} /> : null}
+          </>
         ) : offeredTo.length > 0 ? (
           <section className="wf-window-part">
             <h3>Offered to</h3>
