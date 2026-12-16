@@ -24,3 +24,4 @@ export function workflowFor(slug: string): Workflow | null {
   return REGISTRY[slug] ?? null;
 }
 export * from "./proposals.js";
+export * from "./lead-routing.js";

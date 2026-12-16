@@ -30,6 +30,8 @@ import { unsubscribeRoute } from "./routes/unsubscribe.js";
 import { portalFeedRoute, portalPhotoRoute } from "./routes/portal-public.js";
 import { pocketPublicRoute } from "./routes/pocket-public.js";
 import { proposalsPublicRoute } from "./routes/proposals-public.js";
+import { leadFormsPublicRoute } from "./routes/lead-forms-public.js";
+import { leadsRoute } from "./routes/leads.js";
 import { automationsRoute } from "./routes/automations.js";
 import { tasksRoute, conversationTasksRoute } from "./routes/tasks.js";
 import { quickRepliesRoute } from "./routes/quick-replies.js";
@@ -84,6 +86,9 @@ app.use("/links/*", cors({ origin: "*" }));
 app.use("/pocket-shares/*", cors({ origin: env.webOrigins }));
 // A proposal's page (16 Dec 2026) the same way: no cookie, the token is the key.
 app.use("/proposals/*", cors({ origin: env.webOrigins }));
+// A lead form (16 Dec 2026) is posted to from the business's own website, Zapier
+// and Google Ads: any origin, and no cookie goes with it -- the form's token is the key.
+app.use("/lead-forms/*", cors({ origin: "*" }));
 
 // Every /api/* route serves tenant data — conversations, contacts, metrics —
 // so authentication is applied at the router, not per-route. A new endpoint is
@@ -330,6 +335,7 @@ app.route("/portal-photos", portalPhotoRoute);
 // A pocket listing's private page (7 Nov 2026): reached with a link's token, no session.
 app.route("/pocket-shares", pocketPublicRoute);
 app.route("/proposals", proposalsPublicRoute);
+app.route("/lead-forms", leadFormsPublicRoute);
 app.route("/api/organizations", organizationsRoute);
 // Same mount point: knowledge is addressed per organization
 // (/api/organizations/:slug/knowledge), and Hono composes the two routers.
@@ -360,6 +366,7 @@ app.route("/api/organizations", workflowAuditRoute);
 // The workflow board (3 Nov 2026): staff move units and deals through those
 // steps, in the same scope. See routes/workflow-board.ts.
 app.route("/api/organizations", workflowBoardRoute);
+app.route("/api/organizations", leadsRoute);
 app.route("/api/organizations", clientDeskRoute);
 // What this business says in its own words (045). Mounted here for the same
 // reason as knowledge and procedures — it is the business's own material, its

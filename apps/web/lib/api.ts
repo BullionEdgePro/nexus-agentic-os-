@@ -15,6 +15,9 @@ import type {
   LaneId,
   PocketShare,
   DealProposal,
+  CapturedLead,
+  LeadFormFields,
+  LeadFormView,
   ProposalOptions,
   Portal,
   PropertyType,
@@ -3124,6 +3127,29 @@ export function sharePocket(
     method: "POST",
     body: JSON.stringify({ dealId }),
   });
+}
+
+/** Leads (16 Dec 2026): the leads lead forms brought in. */
+export function getLeads(slug: BusinessSlug): Promise<{ leads: CapturedLead[]; admin: boolean }> {
+  return request(`/api/organizations/${slug}/leads`);
+}
+export function takeLead(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/leads/${encodeURIComponent(leadId)}/take`, { method: "POST" });
+}
+export function markLeadContacted(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/leads/${encodeURIComponent(leadId)}/contacted`, { method: "POST" });
+}
+export function assignLead(slug: BusinessSlug, leadId: string, employeeId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/leads/${encodeURIComponent(leadId)}/assign`, { method: "POST", body: JSON.stringify({ employeeId }) });
+}
+export type LeadFormWithLinks = LeadFormView & { url: string; webhookUrl: string };
+export function getLeadForms(slug: BusinessSlug): Promise<{ forms: LeadFormWithLinks[] }> {
+  return request(`/api/organizations/${slug}/lead-forms`);
+}
+export function saveLeadForm(slug: BusinessSlug, formId: string | null, fields: LeadFormFields): Promise<{ form: LeadFormWithLinks }> {
+  return formId
+    ? request(`/api/organizations/${slug}/lead-forms/${encodeURIComponent(formId)}`, { method: "PATCH", body: JSON.stringify(fields) })
+    : request(`/api/organizations/${slug}/lead-forms`, { method: "POST", body: JSON.stringify(fields) });
 }
 
 /** Proposals (16 Dec 2026): a deal's sent links. */

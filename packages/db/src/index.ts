@@ -54,6 +54,7 @@ export * from "./bayut-connection.js";
 export * from "./bayut-import.js";
 export * from "./pocket-listings.js";
 export * from "./proposals.js";
+export * from "./lead-capture.js";
 export * from "./referrals.js";
 export * from "./token-crypto.js";
 export * from "./social-connections.js";

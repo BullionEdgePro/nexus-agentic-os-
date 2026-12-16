@@ -1,0 +1,375 @@
+import { randomBytes } from "node:crypto";
+import {
+  LEADS_PER_HOUR,
+  nextAgent,
+  type CapturedLead,
+  type LeadFormFields,
+  type LeadFormView,
+  type LeadInput,
+  type LeadMode,
+  type RotationSeat,
+} from "@nexus/shared";
+import { getPool, withAllTenants, withTenant } from "./client.js";
+import type { Actor, Viewer } from "./workflow-board.js";
+
+/**
+ * Lead capture and routing (16 Dec 2026): lead forms (a private link, a QR
+ * code, a webhook), the leads they bring, and who gets each one. A lead
+ * becomes a customer (contacts) with the form's source; a customer who already
+ * has an agent stays with them.
+ * Spec: docs/superpowers/specs/2026-12-16-lead-routing-design.md
+ */
+
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const iso = (v: Date | string | null) => (v ? new Date(v).toISOString() : null);
+const actorIds = (actor: Actor): [string | null, string | null] =>
+  "employeeId" in actor ? [actor.employeeId, null] : [null, actor.adminId];
+
+type FormRow = {
+  id: string;
+  token: string;
+  name: string;
+  source: string;
+  mode: LeadMode;
+  agent_ids: string[];
+  pass_after_minutes: number | null;
+  active: boolean;
+  created_at: Date;
+  leads_this_week?: string;
+};
+
+const toForm = (r: FormRow): LeadFormView => ({
+  id: String(r.id),
+  token: r.token,
+  name: r.name,
+  source: r.source,
+  mode: r.mode,
+  agentIds: (r.agent_ids ?? []).map(String),
+  passAfterMinutes: r.pass_after_minutes,
+  active: r.active,
+  createdAt: iso(r.created_at)!,
+  leadsThisWeek: Number(r.leads_this_week ?? 0),
+});
+
+const FORM_SELECT = `
+  select f.id, f.token, f.name, f.source, f.mode, f.agent_ids, f.pass_after_minutes, f.active, f.created_at,
+         (select count(*) from captured_leads l where l.form_id = f.id and l.created_at > now() - interval '7 days')::text as leads_this_week
+    from lead_forms f`;
+
+export async function createLeadForm(organizationId: string, actor: Actor, fields: LeadFormFields): Promise<LeadFormView> {
+  return withTenant(organizationId, async () => {
+    const [employeeId, adminId] = actorIds(actor);
+    const token = randomBytes(32).toString("base64url");
+    const { rows } = await getPool().query<{ id: string }>(
+      `insert into lead_forms (organization_id, token, name, source, mode, agent_ids, pass_after_minutes, active, created_by_employee_id, created_by_admin_id)
+       values ($1, $2, $3, $4, $5, $6::uuid[], $7, $8, $9, $10) returning id`,
+      [organizationId, token, fields.name, fields.source, fields.mode, fields.agentIds, fields.passAfterMinutes, fields.active, employeeId, adminId]
+    );
+    const { rows: made } = await getPool().query<FormRow>(`${FORM_SELECT} where f.organization_id = $1 and f.id = $2`, [organizationId, rows[0].id]);
+    return toForm(made[0]);
+  });
+}
+
+export async function updateLeadForm(organizationId: string, formId: string, fields: LeadFormFields): Promise<LeadFormView | null> {
+  if (!UUID.test(formId)) return null;
+  return withTenant(organizationId, async () => {
+    const { rowCount } = await getPool().query(
+      `update lead_forms set name = $3, source = $4, mode = $5, agent_ids = $6::uuid[], pass_after_minutes = $7, active = $8, updated_at = now()
+        where organization_id = $1 and id = $2`,
+      [organizationId, formId, fields.name, fields.source, fields.mode, fields.agentIds, fields.passAfterMinutes, fields.active]
+    );
+    if (!rowCount) return null;
+    const { rows } = await getPool().query<FormRow>(`${FORM_SELECT} where f.organization_id = $1 and f.id = $2`, [organizationId, formId]);
+    return toForm(rows[0]);
+  });
+}
+
+export async function leadForms(organizationId: string): Promise<LeadFormView[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<FormRow>(`${FORM_SELECT} where f.organization_id = $1 order by f.created_at desc`, [organizationId]);
+    return rows.map(toForm);
+  });
+}
+
+type PublicForm = { organizationId: string; formId: string; businessName: string; formName: string };
+
+/** A working form behind a token (no sign-in), or null for every reason it does not work. */
+export async function leadFormPublic(token: string): Promise<PublicForm | null> {
+  if (!TOKEN.test(token)) return null;
+  return withAllTenants("lead form: the token names its business", async () => {
+    const { rows } = await getPool().query<{ id: string; organization_id: string; name: string; business: string }>(
+      `select f.id, f.organization_id, f.name, o.name as business
+         from lead_forms f join organizations o on o.id = f.organization_id
+        where f.token = $1 and f.active and o.is_active`,
+      [token]
+    );
+    const r = rows[0];
+    return r ? { organizationId: String(r.organization_id), formId: String(r.id), businessName: r.business, formName: r.name } : null;
+  });
+}
+
+/** The pool for a form: its ticked agents still on the staff, or every active staff member; with their load. */
+async function seats(organizationId: string, agentIds: string[]): Promise<RotationSeat[]> {
+  const { rows } = await getPool().query<{ id: string; full_name: string; waiting: string; last_given: Date | null }>(
+    `select e.id, e.full_name,
+            (select count(*) from captured_leads l where l.assigned_employee_id = e.id and l.contacted_at is null)::text as waiting,
+            (select max(l.assigned_at) from captured_leads l where l.assigned_employee_id = e.id) as last_given
+       from employees e
+      where e.organization_id = $1 and e.is_active and (cardinality($2::uuid[]) = 0 or e.id = any($2::uuid[]))`,
+    [organizationId, agentIds]
+  );
+  return rows.map((r) => ({ id: String(r.id), name: r.full_name, waiting: Number(r.waiting), lastGivenAt: iso(r.last_given) }));
+}
+
+async function employeeName(organizationId: string, employeeId: string): Promise<{ id: string; name: string; firstName: string } | null> {
+  const { rows } = await getPool().query<{ full_name: string }>(
+    `select full_name from employees where organization_id = $1 and id = $2 and is_active`,
+    [organizationId, employeeId]
+  );
+  return rows[0] ? { id: employeeId, name: rows[0].full_name, firstName: rows[0].full_name.split(/\s+/)[0] } : null;
+}
+
+export type Captured = {
+  leadId: string;
+  organizationId: string;
+  assignedTo: { id: string; name: string; firstName: string } | null;
+  returningCustomer: boolean;
+  formName: string;
+  source: string;
+};
+
+/**
+ * A lead through a form's link. Null when the link does not work; `limited`
+ * when the form has taken its hour's share.
+ */
+export async function captureLead(token: string, input: LeadInput): Promise<Captured | { limited: true } | null> {
+  const form = await leadFormPublic(token);
+  if (!form) return null;
+  const { organizationId } = form;
+  return withTenant(organizationId, async () => {
+    const { rows: fr } = await getPool().query<FormRow>(`${FORM_SELECT} where f.organization_id = $1 and f.id = $2`, [organizationId, form.formId]);
+    const f = toForm(fr[0]);
+    const { rows: recent } = await getPool().query<{ n: string }>(
+      `select count(*)::text as n from captured_leads where form_id = $1 and created_at > now() - interval '1 hour'`,
+      [f.id]
+    );
+    if (Number(recent[0].n) >= LEADS_PER_HOUR) return { limited: true as const };
+
+    // The customer: same phone (or, with no phone, same email) is the same person.
+    const { rows: found } = input.phone
+      ? await getPool().query<{ id: string; owner_employee_id: string | null; owner_active: boolean | null }>(
+          `select ct.id, ct.owner_employee_id, e.is_active as owner_active
+             from contacts ct left join employees e on e.id = ct.owner_employee_id
+            where ct.organization_id = $1 and ct.wa_id = $2`,
+          [organizationId, input.phone]
+        )
+      : await getPool().query<{ id: string; owner_employee_id: string | null; owner_active: boolean | null }>(
+          `select ct.id, ct.owner_employee_id, e.is_active as owner_active
+             from contacts ct left join employees e on e.id = ct.owner_employee_id
+            where ct.organization_id = $1 and ct.channel = 'email' and lower(ct.external_id) = $2`,
+          [organizationId, input.email]
+        );
+    const existing = found[0] ?? null;
+    const keptOwner = existing?.owner_employee_id && existing.owner_active ? String(existing.owner_employee_id) : null;
+
+    let assigned: string | null = keptOwner;
+    if (!assigned) {
+      if (f.mode === "one") assigned = (await seats(organizationId, f.agentIds))[0]?.id ?? null;
+      else if (f.mode === "rotation") assigned = nextAgent(await seats(organizationId, f.agentIds), []);
+    }
+
+    let contactId: string;
+    let contactIsNew = false;
+    if (existing) {
+      contactId = String(existing.id);
+      await getPool().query(
+        `update contacts set display_name = coalesce(display_name, $3), lead_source = coalesce(nullif(trim(lead_source), ''), $4),
+                owner_employee_id = coalesce(owner_employee_id, $5), updated_at = now()
+          where organization_id = $1 and id = $2`,
+        [organizationId, contactId, input.name, f.source, assigned]
+      );
+    } else {
+      const { rows: made } = await getPool().query<{ id: string }>(
+        `insert into contacts (organization_id, wa_id, channel, external_id, display_name, lead_source, owner_employee_id, notes)
+         values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+        [
+          organizationId,
+          input.phone,
+          input.phone ? "whatsapp" : "email",
+          input.phone ? null : input.email,
+          input.name,
+          f.source,
+          assigned,
+          input.message ? `From ${f.name}: ${input.message}` : null,
+        ]
+      );
+      contactId = String(made[0].id);
+      contactIsNew = true;
+    }
+
+    const { rows: ins } = await getPool().query<{ id: string }>(
+      `insert into captured_leads (organization_id, form_id, contact_id, name, phone, email, message, source, returning_customer, contact_is_new,
+                                   assigned_employee_id, assigned_at, tried_employee_ids)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $11::uuid is null then null else now() end,
+               case when $11::uuid is null then '{}'::uuid[] else array[$11::uuid] end)
+       returning id`,
+      [organizationId, f.id, contactId, input.name, input.phone, input.email, input.message, f.source, keptOwner !== null, contactIsNew, assigned]
+    );
+    return {
+      leadId: String(ins[0].id),
+      organizationId,
+      assignedTo: assigned ? await employeeName(organizationId, assigned) : null,
+      returningCustomer: keptOwner !== null,
+      formName: f.name,
+      source: f.source,
+    };
+  });
+}
+
+const LEAD_SELECT = `
+  select l.id, f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
+         l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at
+    from captured_leads l
+    join lead_forms f on f.id = l.form_id
+    left join employees e on e.id = l.assigned_employee_id`;
+
+/** Newest first. Staff see their own leads and the open ones they may take; an admin sees all. */
+export async function capturedLeads(organizationId: string, viewer: Viewer, limit = 200): Promise<CapturedLead[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(
+      `${LEAD_SELECT}
+        where l.organization_id = $1
+          and ($2::boolean
+               or l.assigned_employee_id = $3::uuid
+               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids))))
+        order by (l.contacted_at is null) desc, l.created_at desc
+        limit $4`,
+      [organizationId, viewer.seesAll, viewer.employeeId, limit]
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      formName: r.form_name,
+      source: r.source,
+      name: r.name,
+      phone: r.phone,
+      email: r.email,
+      message: r.message,
+      contactId: r.contact_id ? String(r.contact_id) : null,
+      returningCustomer: r.returning_customer,
+      mode: r.mode,
+      assignedTo: r.assigned_employee_id ? { id: String(r.assigned_employee_id), name: r.assigned_name } : null,
+      assignedAt: iso(r.assigned_at),
+      contactedAt: iso(r.contacted_at),
+      createdAt: iso(r.created_at)!,
+      canTake:
+        r.assigned_employee_id === null &&
+        r.mode === "open" &&
+        viewer.employeeId !== null &&
+        ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)),
+    }));
+  });
+}
+
+/** Gives the lead (and a customer it brought in) to an agent. The caller runs it inside withTenant. */
+async function give(organizationId: string, leadId: string, employeeId: string, onlyIfFree: boolean): Promise<boolean> {
+  const { rows } = await getPool().query<{ contact_id: string | null; contact_is_new: boolean }>(
+    `update captured_leads
+        set assigned_employee_id = $3, assigned_at = now(),
+            tried_employee_ids = case when $3::uuid = any(tried_employee_ids) then tried_employee_ids else array_append(tried_employee_ids, $3::uuid) end
+      where organization_id = $1 and id = $2 and ($4::boolean = false or assigned_employee_id is null)
+        and exists (select 1 from employees e where e.organization_id = $1 and e.id = $3 and e.is_active)
+      returning contact_id, contact_is_new`,
+    [organizationId, leadId, employeeId, onlyIfFree]
+  );
+  const r = rows[0];
+  if (!r) return false;
+  if (r.contact_id) {
+    // A customer this lead brought in follows the lead; one who was already someone's stays theirs.
+    await getPool().query(
+      `update contacts set owner_employee_id = $3, updated_at = now()
+        where organization_id = $1 and id = $2 and ($4::boolean or owner_employee_id is null)`,
+      [organizationId, r.contact_id, employeeId, r.contact_is_new]
+    );
+  }
+  return true;
+}
+
+/** Everyone can take it: the first in the form's pool to press wins. */
+export async function takeLead(organizationId: string, viewer: Viewer, leadId: string): Promise<boolean> {
+  if (!viewer.employeeId || !UUID.test(leadId)) return false;
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(
+      `select 1 from captured_leads l join lead_forms f on f.id = l.form_id
+        where l.organization_id = $1 and l.id = $2 and l.assigned_employee_id is null and f.mode = 'open'
+          and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids))`,
+      [organizationId, leadId, viewer.employeeId]
+    );
+    return rows.length > 0 && give(organizationId, leadId, viewer.employeeId!, true);
+  });
+}
+
+/** An admin gives a lead to someone on the staff. */
+export async function assignLead(organizationId: string, leadId: string, employeeId: string): Promise<boolean> {
+  if (!UUID.test(leadId) || !UUID.test(employeeId)) return false;
+  return withTenant(organizationId, () => give(organizationId, leadId, employeeId, false));
+}
+
+/** "Contacted": the one holding the lead, or an admin. */
+export async function markLeadContacted(organizationId: string, viewer: Viewer, leadId: string): Promise<boolean> {
+  if (!UUID.test(leadId)) return false;
+  return withTenant(organizationId, async () => {
+    const { rowCount } = await getPool().query(
+      `update captured_leads set contacted_at = coalesce(contacted_at, now())
+        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid)`,
+      [organizationId, leadId, viewer.seesAll, viewer.employeeId]
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
+export type PassedLead = { organizationId: string; leadId: string; from: string; to: string; name: string; source: string };
+
+/**
+ * The pass-on sweep (every few minutes): a rotation lead nobody marked
+ * contacted within its form's time goes to the next agent. Each business's
+ * leads are moved in that business's own scope.
+ */
+export async function passOnUntouchedLeads(): Promise<PassedLead[]> {
+  const due = await withAllTenants("lead pass-on: which leads are due", async () => {
+    const { rows } = await getPool().query<{
+      id: string;
+      organization_id: string;
+      assigned_employee_id: string;
+      tried_employee_ids: string[];
+      agent_ids: string[];
+      name: string;
+      source: string;
+    }>(
+      `select l.id, l.organization_id, l.assigned_employee_id, l.tried_employee_ids, f.agent_ids, l.name, l.source
+         from captured_leads l join lead_forms f on f.id = l.form_id
+        where f.mode = 'rotation' and f.pass_after_minutes is not null and f.active
+          and l.contacted_at is null and l.assigned_employee_id is not null and not l.returning_customer
+          and l.assigned_at < now() - make_interval(mins => f.pass_after_minutes)
+        order by l.assigned_at
+        limit 200`
+    );
+    return rows;
+  });
+  const passed: PassedLead[] = [];
+  for (const d of due) {
+    const organizationId = String(d.organization_id);
+    const moved = await withTenant(organizationId, async () => {
+      const holder = String(d.assigned_employee_id);
+      const to = nextAgent(await seats(organizationId, (d.agent_ids ?? []).map(String)), (d.tried_employee_ids ?? []).map(String), holder);
+      if (!to || to === holder) {
+        // Nobody else to give it to: start its clock again so it is not read every sweep.
+        await getPool().query(`update captured_leads set assigned_at = now() where organization_id = $1 and id = $2`, [organizationId, d.id]);
+        return null;
+      }
+      return (await give(organizationId, String(d.id), to, false)) ? to : null;
+    });
+    if (moved) passed.push({ organizationId, leadId: String(d.id), from: String(d.assigned_employee_id), to: moved, name: d.name, source: d.source });
+  }
+  return passed;
+}

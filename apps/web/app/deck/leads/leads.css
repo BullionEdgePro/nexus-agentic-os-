@@ -1,0 +1,19 @@
+/* Leads (16 Dec 2026). */
+.deck-root .ld-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.deck-root .ld-lead, .deck-root .ld-formcard { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--pebble); }
+.deck-root .ld-lead.done, .deck-root .ld-formcard.off { opacity: 0.65; }
+.deck-root .ld-main { flex: 1 1 280px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.deck-root .ld-meta { font-size: 12.5px; color: var(--slate); overflow-wrap: anywhere; }
+.deck-root .ld-message { font-size: 14px; white-space: pre-line; }
+.deck-root .ld-actions { align-items: center; }
+.deck-root .ld-give { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.deck-root .ld-give select { padding: 5px 8px; border-radius: 10px; border: 1px solid var(--pebble); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+.deck-root .ld-new { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.deck-root .ld-new h3 { margin: 0; }
+.deck-root .ld-form-fields { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; }
+.deck-root .ld-form-fields .wf-finder-field input { max-width: 240px; min-width: 200px; }
+.deck-root .ld-agents { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 8px 10px; border: 1px solid var(--pebble); border-radius: 12px; font-size: 13.5px; }
+.deck-root .ld-agents legend { font-size: 12.5px; color: var(--slate); padding: 0 4px; }
+.deck-root .ld-qr { width: 100%; }
+.deck-root .ld-qr svg { width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px; }
+.deck-root .ld-edit { width: 100%; display: flex; flex-direction: column; gap: 10px; }

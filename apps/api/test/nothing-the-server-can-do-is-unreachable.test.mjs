@@ -74,6 +74,12 @@ const REACHED_ELSEWHERE = {
   "GET /pocket-shares/:token/photos/:file": "the private listing page's <img> addresses",
   "POST /pocket-shares/:token/interest": "the private listing page's \"I'm interested\" button",
   "POST /pocket-shares/:token/view": "the private listing page's view beacon, sent by its script once open",
+  "GET /proposals/:token": "read by the proposal page (app/proposal/[token]) on the server, for a client with no session",
+  "POST /proposals/:token/view": "the proposal page's view beacon, sent by its script once open",
+  "GET /proposals/:token/photos/:unitId/:file": "the proposal page's <img> addresses",
+  "POST /proposals/:token/interest/:unitId": "the proposal page's \"I'm interested\" button on each unit",
+  "GET /lead-forms/:token": "read by the lead form page (app/lead/[token]) on the server, for a visitor with no session",
+  "POST /lead-forms/:token": "the lead form page's Send button, and the webhook address Zapier, Google Ads or a website posts to",
 };
 
 function handlers() {

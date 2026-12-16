@@ -192,6 +192,12 @@ const PUBLIC_BY_DESIGN = {
   "GET /pocket-shares/:token/photos/:file": "that page's photos, served only for the token's own unit while the link works",
   "POST /pocket-shares/:token/interest": "that page's \"I'm interested\"; the token names its business and its share",
   "POST /pocket-shares/:token/view": "that page's view beacon; the token names its business and its share",
+  "GET /proposals/:token": "a proposal's private page (16 Dec 2026), opened by a client with no session; the token names its business",
+  "POST /proposals/:token/view": "that page's view beacon; the token names its business and its proposal",
+  "GET /proposals/:token/photos/:unitId/:file": "that page's photos, served only for a unit the token's proposal holds while the link works",
+  "POST /proposals/:token/interest/:unitId": "that page's \"I'm interested\" per unit; only a unit on the token's proposal",
+  "GET /lead-forms/:token": "a lead form's public page (16 Dec 2026), no session; the token names its business and form",
+  "POST /lead-forms/:token": "a lead into that form, from its page, a QR code, Zapier or Google Ads; the token names its business and form",
 };
 
 test("every public-by-design route is still a real route", () => {

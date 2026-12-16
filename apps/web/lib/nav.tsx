@@ -408,6 +408,19 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/leads",
+    label: "Leads",
+    needsWorkflow: true,
+    // Leads from lead forms, QR codes, Zapier and Google Ads (16 Dec 2026):
+    // each given out by its form's rule; staff see theirs and the ones they may
+    // take, an admin all of them and the forms.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M4 5h16l-6 7v6l-4 2v-8z" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/bayut",
     label: "Bayut / dubizzle",
     needsWorkflow: true,
@@ -484,7 +497,7 @@ export const NAV: NavItem[] = [
 // ("on the How we answer screen"), and a renamed door would break that promise.
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/bayut", "/deck/desk"] },
+  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/bayut", "/deck/desk"] },
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/clients", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },

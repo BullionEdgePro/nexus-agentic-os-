@@ -163,6 +163,15 @@ export async function notifyPocketInterest(employeeId: string, text: string): Pr
   await deliver(subs, () => payload);
 }
 
+/** A lead from a lead form was given to this agent (16 Dec 2026): the alert opens the Leads page. */
+export async function notifyNewLead(employeeId: string, text: string): Promise<void> {
+  if (!pushConfigured()) return;
+  const subjects = [`e:${employeeId}`];
+  const subs = devicesFor(await listPushSubscriptionsForSubjects(subjects), [{ subjects, requiresMode: "mine" }]);
+  const payload = { ...buildPlatformPayload(text), url: "/deck/leads" };
+  await deliver(subs, () => payload);
+}
+
 /** Start listening. Returns a stop function; without VAPID keys it does nothing and says so once. */
 export function startPushDispatcher(): () => void {
   if (!pushConfigured()) {

@@ -30,12 +30,13 @@ import {
   scheduleScheduledMessageSweep,
 } from "./queue/scheduled-messages-queue.js";
 import { processScheduledMessageSweep } from "./queue/scheduled-messages-processor.js";
-import { startPushDispatcher } from "./services/push-dispatcher.js";
+import { notifyNewLead, startPushDispatcher } from "./services/push-dispatcher.js";
 import { HQ_CHECKS_QUEUE, scheduleHqChecks } from "./queue/hq-checks-queue.js";
 import { processHqChecksJob } from "./queue/hq-checks-processor.js";
 import { PF_SYNC_QUEUE, schedulePfSync } from "./queue/pf-sync-queue.js";
 import { processPfSyncJob } from "./queue/pf-sync-processor.js";
 import { BAYUT_SYNC_QUEUE, scheduleBayutSync } from "./queue/bayut-sync-queue.js";
+import { passOnUntouchedLeads } from "@nexus/db";
 import { processBayutSyncJob } from "./queue/bayut-sync-processor.js";
 import { SOCIAL_INBOUND_QUEUE, getSocialInboundQueue } from "./queue/social-inbound-queue.js";
 import { processSocialInboundJob } from "./queue/social-processor.js";
@@ -186,6 +187,17 @@ logger.info("Nexus background workers started (inbound webhook + broadcast send 
 
 // Phones hear about their own chats. Listens only; off (and says so) without VAPID keys.
 startPushDispatcher();
+
+// Lead routing (16 Dec 2026): every five minutes a rotation lead nobody marked
+// contacted within its form's time goes to the next agent, who is alerted.
+const leadPassOn = setInterval(() => {
+  passOnUntouchedLeads()
+    .then((passed) =>
+      Promise.all(passed.map((p) => notifyNewLead(p.to, `Lead passed to you from ${p.source}: ${p.name} (not contacted in time)`).catch(() => undefined)))
+    )
+    .catch((err) => logger.warn({ err }, "Lead pass-on failed"));
+}, 5 * 60 * 1000);
+leadPassOn.unref();
 
 // Business HQ: every business's website checked at 06:00 Dubai time, plus
 // "Check now". One at a time: the checks call PageSpeed and RDAP, which rate-limit.
