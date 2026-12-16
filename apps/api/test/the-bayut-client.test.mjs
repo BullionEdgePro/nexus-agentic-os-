@@ -306,3 +306,19 @@ test("a message is at most 300 characters", async () => {
   const a = await client(fakeFetch(422, { message: "x".repeat(900) })).create(TOKEN, {});
   assert.equal(a.message.length, 300);
 });
+
+test("listing plus: leads asks for one channel's buyer enquiries for the agency since a day, a page at a time", async () => {
+  const f = fakeFetch(200, { data: [{ lead: { id: "email|1" } }, { lead: { id: "email|2" } }], links: { next: "https://api.bayut.com/v1/leads?page=2" } });
+  const a = await client(f).leads(TOKEN, 12, "2026-12-15", "email", 1);
+  assert.equal(
+    f.calls[0].url,
+    "https://api.bayut.com/v1/leads?channel=email&is_lead=1&enquirer_type=end_user&agency_ids%5B%5D=12&created_from=2026-12-15&per_page=100&page=1"
+  );
+  assert.equal(f.calls[0].init.method, "GET");
+  assert.deepEqual(a, { ok: true, data: { items: [{ lead: { id: "email|1" } }, { lead: { id: "email|2" } }], next: true } });
+  // No links: a full page of 100 means there may be more; fewer means the last page.
+  const full = await client(fakeFetch(200, { data: Array.from({ length: 100 }, (_, i) => ({ lead: { id: `p|${i}` } })) })).leads(TOKEN, 12, "2026-12-15", "phone", 2);
+  assert.equal(full.data.next, true);
+  const last = await client(fakeFetch(200, { data: [{ lead: { id: "w|1" } }] })).leads(TOKEN, 12, "2026-12-15", "whatsapp", 3);
+  assert.equal(last.data.next, false);
+});

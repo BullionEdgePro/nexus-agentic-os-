@@ -61,6 +61,18 @@ export type BayutClient = {
   ): Promise<BayutAnswer<{ items: { id: string; portals: Portals; listing: Record<string, unknown> }[]; next: boolean }>>;
   /** `at`: when Bayut rejected it (ISO), null when Bayut gives no date. */
   rejected(token: string): Promise<BayutAnswer<{ id: string; reason: string; at: string | null }[]>>;
+  /**
+   * Buyer and tenant enquiries on the agency's listings for one channel since a
+   * day (YYYY-MM-DD), a page of 100 (16 Dec 2026, listing plus). Items as Bayut
+   * sends them: `readBayutEnquiry` in @nexus/shared reads each one.
+   */
+  leads(
+    token: string,
+    agencyId: number,
+    from: string,
+    channel: "email" | "whatsapp" | "phone",
+    page: number,
+  ): Promise<BayutAnswer<{ items: unknown[]; next: boolean }>>;
 };
 
 const TIMEOUT_MS = 15_000;
@@ -272,6 +284,18 @@ export function makeBayutClient(fetchFn: typeof fetch = fetch): BayutClient {
         ),
         next: isObj(j.links) && typeof j.links.next === "string" && j.links.next !== "",
       })),
+    leads: (token, agencyId, from, channel, page) =>
+      ask(
+        token,
+        "GET",
+        `/leads?channel=${channel}&is_lead=1&enquirer_type=end_user&agency_ids%5B%5D=${agencyId}&created_from=${encodeURIComponent(from)}&per_page=100&page=${page}`,
+        undefined,
+        (j) => {
+          const got = items(j);
+          const linked = isObj(j.links) && "next" in j.links;
+          return { items: got, next: linked ? typeof (j.links as Json).next === "string" && (j.links as Json).next !== "" : got.length >= 100 };
+        },
+      ),
     rejected: (token) =>
       ask(token, "GET", "/properties/rejected?rejection_type=all&page=1&limit=50", undefined, (j) =>
         items(j).flatMap((r) => {

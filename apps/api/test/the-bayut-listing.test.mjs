@@ -136,3 +136,14 @@ test("the body carries the short reference, not the unit id", () => {
   assert.equal(body.reference, "SFS-D3197111");
   assert.equal(toBayutListing(listing({ reference: "cb1ae468-f3c9-4576-bf28-4145d3197111" }), ctx({ agencyName: null })).reference, "REF-D3197111");
 });
+
+test("listing plus: an Arabic title and description go to Bayut beside the English; none, and nothing is sent", () => {
+  const ar = toBayutListing(listing({ titleAr: "شقة مشرقة بغرفة نوم واحدة", descriptionAr: "شقة مشرقة بغرفة نوم واحدة مع إطلالة على القناة في دبي." }), ctx());
+  assert.deepEqual(ar.title, { en: "Bright 1-bed with canal view", ar: "شقة مشرقة بغرفة نوم واحدة" });
+  assert.equal(ar.description.ar, "شقة مشرقة بغرفة نوم واحدة مع إطلالة على القناة في دبي.");
+  const none = toBayutListing(listing({ titleAr: null, descriptionAr: null }), ctx());
+  assert.deepEqual(none.title, { en: "Bright 1-bed with canal view" });
+  assert.ok(!("ar" in none.description), "no ar key at all, so units without Arabic are not sent again");
+  const blank = toBayutListing(listing({ titleAr: "  ", descriptionAr: "" }), ctx());
+  assert.ok(!("ar" in blank.title));
+});

@@ -126,6 +126,9 @@ export type PortalListing = {
   furnishing: Furnishing | null;
   title: string;
   description: string;
+  /** Bayut's Arabic title and description (16 Dec 2026); null when the unit has none. */
+  titleAr?: string | null;
+  descriptionAr?: string | null;
   city: string;
   community: string;
   subCommunity: string | null;
@@ -161,6 +164,8 @@ export function toPortalListing(
     furnishing: unit.furnishing,
     title: (unit.title ?? "").trim(),
     description: (unit.description ?? "").trim(),
+    titleAr: unit.titleAr?.trim() || null,
+    descriptionAr: unit.descriptionAr?.trim() || null,
     city: unit.city,
     community: (unit.community ?? "").trim(),
     subCommunity: unit.subCommunity,

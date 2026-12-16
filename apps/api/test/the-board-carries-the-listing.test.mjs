@@ -143,3 +143,16 @@ test("photos come in order without bytes; switches and the feed show through", d
   assert.deepEqual(b.portalFeed, { lastReadAt: "2026-11-07T06:42:00.000Z" });
   assert.equal(b.ornSet, true);
 });
+
+test("listing plus: the Arabic title and description are saved, handed back, and over Bayut's limits refused", db, async () => {
+  const [unit] = (await board()).units;
+  const saved = await lib.updateUnit(SFS, aisha, asAisha, unit.id, { titleAr: "شقة مشرقة بغرفة نوم واحدة", descriptionAr: "سطر أول.\nسطر ثان." });
+  const again = (await board()).units.find((u) => u.id === unit.id);
+  for (const card of [saved, again]) {
+    assert.equal(card.titleAr, "شقة مشرقة بغرفة نوم واحدة");
+    assert.equal(card.descriptionAr, "سطر أول.\nسطر ثان.");
+  }
+  await assert.rejects(lib.updateUnit(SFS, aisha, asAisha, unit.id, { titleAr: "ش".repeat(101) }));
+  const cleared = await lib.updateUnit(SFS, aisha, asAisha, unit.id, { titleAr: null, descriptionAr: null });
+  assert.equal(cleared.titleAr, null);
+});

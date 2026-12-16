@@ -66,6 +66,8 @@ export type UnitFields = Partial<{
   // The listing (spec 2026-11-07-portal-listings-design.md §2).
   title: string | null;
   description: string | null;
+  titleAr: string | null;
+  descriptionAr: string | null;
   sizeSqft: number | null;
   bathrooms: number | null;
   furnishing: BoardUnit["furnishing"];
@@ -130,6 +132,8 @@ const UNIT_COLUMNS: Record<keyof UnitFields, string> = {
   notes: "notes",
   title: "title",
   description: "description",
+  titleAr: "title_ar",
+  descriptionAr: "description_ar",
   sizeSqft: "size_sqft",
   bathrooms: "bathrooms",
   furnishing: "furnishing",
@@ -179,7 +183,7 @@ const UNIT_SELECT = `
          u.price_aed::text as price_aed, u.cheques, u.ejari_ready, u.title_deed, u.owner_docs,
          u.form_a_signed_on::text as form_a_signed_on, u.permit_number, u.permit_expires_on::text as permit_expires_on,
          u.live_on, u.owner_contact_id, u.notes, u.closed_at, u.updated_at,
-         u.title, u.description, u.size_sqft::text as size_sqft, u.bathrooms, u.furnishing, u.city,
+         u.title, u.description, u.title_ar, u.description_ar, u.size_sqft::text as size_sqft, u.bathrooms, u.furnishing, u.city,
          u.sub_community, u.building, u.parking, u.amenities, u.available_from::text as available_from,
          u.bayut_location_id, u.bayut_location_name, u.bayut_import,
          coalesce((
@@ -277,6 +281,8 @@ function toUnit(row: Row): BoardUnit {
     updatedAt: iso(row.updated_at),
     title: str(row.title),
     description: str(row.description),
+    titleAr: str(row.title_ar),
+    descriptionAr: str(row.description_ar),
     sizeSqft: num(row.size_sqft),
     bathrooms: num(row.bathrooms),
     furnishing: (row.furnishing as BoardUnit["furnishing"]) ?? null,

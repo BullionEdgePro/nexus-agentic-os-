@@ -120,6 +120,8 @@ export function AddUnitForm({
   const [permitExpires, setPermitExpires] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [titleAr, setTitleAr] = useState("");
+  const [descriptionAr, setDescriptionAr] = useState("");
   const [agentId, setAgentId] = useState<string>("");
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [ctx, setCtx] = useState<AddFormContext | null>(null);
@@ -243,6 +245,8 @@ export function AddUnitForm({
         permitExpiresOn: permitExpires || null,
         title: title.trim() || null,
         description: description.trim() || null,
+        titleAr: titleAr.trim() || null,
+        descriptionAr: descriptionAr.trim() || null,
         ...(isAdmin && agentId ? { agentEmployeeId: agentId } : {}),
         ...(location ? { bayutLocationId: location.id, bayutLocationName: location.name } : {}),
       },
@@ -546,9 +550,13 @@ export function AddUnitForm({
         <ListingHelper
           slug={slug}
           facts={helperFacts}
-          onWritten={(t, d) => {
+          onWritten={(t, d, ar) => {
             setTitle(t);
             setDescription(d);
+            if (ar.titleAr && ar.descriptionAr) {
+              setTitleAr(ar.titleAr);
+              setDescriptionAr(ar.descriptionAr);
+            }
           }}
         />
         <label className="au-block">
@@ -558,6 +566,15 @@ export function AddUnitForm({
         <label className="au-block">
           Description <span className="au-dim">(at least 50 characters)</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={6} />
+        </label>
+        {/* Bayut shows Arabic too (16 Dec 2026, listing plus): optional, filled by Write it for me. */}
+        <label className="au-block">
+          Arabic title <span className="au-dim">(optional, {titleAr.trim().length}/100)</span>
+          <input value={titleAr} onChange={(e) => setTitleAr(e.target.value)} maxLength={100} dir="rtl" lang="ar" />
+        </label>
+        <label className="au-block">
+          Arabic description <span className="au-dim">(optional)</span>
+          <textarea value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} rows={6} dir="rtl" lang="ar" />
         </label>
         {/* The listing helper's check (10 Dec 2026): what Bayut would refuse, before it is sent. */}
         <ListingCheckList

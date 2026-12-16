@@ -245,6 +245,8 @@ const UNIT_CHECKS: Record<keyof UnitFields, Check> = {
   notes: text(4000),
   title: listingText(120),
   description: listingText(5000),
+  titleAr: listingText(100),
+  descriptionAr: listingText(8000),
   sizeSqft: area,
   bathrooms: whole(0, 20),
   furnishing: oneOf(FURNISHING),

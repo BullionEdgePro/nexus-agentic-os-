@@ -44,7 +44,8 @@ export function listingSystemPrompt(): string {
     "No emoji, no words in all capital letters, no exclamation marks.",
     "The title is 30 to 90 characters and never more than 100 characters, e.g. \"Unfurnished 2 Bed Apartment in Dubai Marina\".",
     "The description is plain text of 2 to 4 short paragraphs, at least 300 characters, saying the facts clearly.",
-    'Answer with JSON only: {"title": "...", "description": "..."}',
+    "Then write the same title and description again in Modern Standard Arabic, with the same facts and the same rules: the Arabic title at most 100 characters, the Arabic description at least 200 characters.",
+    'Answer with JSON only: {"title": "...", "description": "...", "titleAr": "...", "descriptionAr": "..."}',
   ].join("\n");
 }
 
@@ -90,6 +91,7 @@ function clean(text: string): string {
     .replace(/[ \t]+/g, " ")
     .replace(/ +([.,;:])/g, "$1")
     .replace(/\b(?:call|visit|email|or)\s*(?=[.,]|\s*(?:or|today)\b)/gi, "")
+    .replace(/(?:اتصل|اتصلوا|تواصل|تواصلوا)\s*(?=[.,،]|$)/gm, "")
     .replace(/ {2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .split("\n")
@@ -106,8 +108,23 @@ function upTo(text: string, max: number): string {
   return (at > 0 ? cut.slice(0, at) : text.slice(0, max)).replace(/[\s,;:–-]+$/, "");
 }
 
-/** The title and description from the model's answer, or null when it is not usable. */
-export function readListing(reply: string): { title: string; description: string } | null {
+export type WrittenListing = { title: string; description: string; titleAr: string | null; descriptionAr: string | null };
+
+const ARABIC = /[\u0600-\u06FF]/g;
+/** Mostly Arabic letters: an English answer in the Arabic fields is not kept. */
+const isArabic = (text: string): boolean => (text.match(ARABIC)?.length ?? 0) >= text.replace(/[\s\d.,،:;()-]/g, "").length * 0.6;
+
+/** The Arabic pair, when the model wrote a usable one; Bayut's limits are 100 and 8,000 characters. */
+function readArabic(o: { titleAr?: unknown; descriptionAr?: unknown }): { titleAr: string | null; descriptionAr: string | null } {
+  if (typeof o.titleAr !== "string" || typeof o.descriptionAr !== "string") return { titleAr: null, descriptionAr: null };
+  const titleAr = upTo(clean(o.titleAr).replace(/\s+/g, " "), 100);
+  const descriptionAr = upTo(clean(o.descriptionAr), 8000);
+  if (titleAr.length < 10 || descriptionAr.length < 50 || !isArabic(titleAr) || !isArabic(descriptionAr)) return { titleAr: null, descriptionAr: null };
+  return { titleAr, descriptionAr };
+}
+
+/** The title and description (and their Arabic, when usable) from the model's answer, or null when it is not usable. */
+export function readListing(reply: string): WrittenListing | null {
   const start = reply.indexOf("{");
   const end = reply.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
@@ -117,12 +134,12 @@ export function readListing(reply: string): { title: string; description: string
   } catch {
     return null;
   }
-  const o = parsed as { title?: unknown; description?: unknown };
+  const o = parsed as { title?: unknown; description?: unknown; titleAr?: unknown; descriptionAr?: unknown };
   if (typeof o.title !== "string" || typeof o.description !== "string") return null;
   const title = upTo(clean(o.title).replace(/\s+/g, " "), 100);
   const description = clean(o.description);
   if (title.length < 10 || description.length < 50) return null;
-  return { title, description };
+  return { title, description, ...readArabic(o) };
 }
 
 /**
@@ -130,7 +147,7 @@ export function readListing(reply: string): { title: string; description: string
  * The AI package loads on first use, not when the routes load: the workflow board's route tests stand
  * in for the database module, and the AI package reads parts of it they do not provide.
  */
-export async function writeListing(f: ListingFactsIn): Promise<{ title: string; description: string } | null> {
+export async function writeListing(f: ListingFactsIn): Promise<WrittenListing | null> {
   const [{ completeText }, { WRITER_MODEL }] = await Promise.all([import("@nexus/agents"), import("./message-writer.js")]);
   const reply = await completeText({
     system: listingSystemPrompt(),
@@ -138,7 +155,7 @@ export async function writeListing(f: ListingFactsIn): Promise<{ title: string; 
     model: WRITER_MODEL,
     effort: "low",
     fallback: true,
-    maxTokens: 4000,
+    maxTokens: 6000,
     timeoutMs: 45_000,
   });
   return reply ? readListing(reply) : null;

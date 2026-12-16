@@ -96,3 +96,47 @@ test("price check: SFS's own listings like this, never a suggested price", () =>
   assert.equal(priceCheckLine([90000, 100000, 110000], null), "3 SFS listings like this: AED 90k – 110k, middle 100k");
   assert.match(priceCheckLine([90000, 100000, 110000, 120000], 80000), /below the middle$/);
 });
+
+// Listing plus (16 Dec 2026): Bayut takes an Arabic title and description too (title.ar ≤ 100, description.ar ≤ 8000).
+const EN = {
+  title: "Unfurnished 2 Bed Apartment in Marina Gate 1",
+  description: "A two bedroom, two bathroom unfurnished apartment of 1,200 sq ft in Marina Gate 1, Dubai Marina. Available for yearly rent.",
+};
+
+test("listing plus: the writer is asked for the same listing in Arabic, the same facts only", () => {
+  const system = listingSystemPrompt();
+  assert.match(system, /Arabic/);
+  assert.match(system, /"titleAr"/);
+  assert.match(system, /"descriptionAr"/);
+});
+
+test("listing plus: a good Arabic answer is kept beside the English, cleaned the same way", () => {
+  const out = readListing(
+    JSON.stringify({
+      ...EN,
+      titleAr: "شقة غير مفروشة من غرفتين في مارينا جيت 1",
+      descriptionAr: "شقة غير مفروشة من غرفتي نوم وحمامين بمساحة 1,200 قدم مربع في مارينا جيت 1، دبي مارينا. للإيجار السنوي. اتصل 0501234567",
+    })
+  );
+  assert.equal(out.title, EN.title);
+  assert.equal(out.titleAr, "شقة غير مفروشة من غرفتين في مارينا جيت 1");
+  assert.ok(out.descriptionAr.startsWith("شقة غير مفروشة"));
+  assert.doesNotMatch(out.descriptionAr, /0501234567/, "no phone number in Arabic either");
+});
+
+test("listing plus: Arabic that is missing, not Arabic, or too short leaves the English alone", () => {
+  assert.deepEqual(readListing(JSON.stringify(EN)), { ...EN, titleAr: null, descriptionAr: null });
+  const english = readListing(JSON.stringify({ ...EN, titleAr: "Two bed apartment in the Marina", descriptionAr: EN.description }));
+  assert.equal(english.titleAr, null);
+  assert.equal(english.descriptionAr, null);
+  const short = readListing(JSON.stringify({ ...EN, titleAr: "شقة", descriptionAr: "شقة جميلة" }));
+  assert.equal(short.titleAr, null);
+  assert.equal(short.descriptionAr, null);
+  assert.equal(short.title, EN.title);
+});
+
+test("listing plus: an Arabic title longer than Bayut takes is cut at a word, within 100 characters", () => {
+  const out = readListing(JSON.stringify({ ...EN, titleAr: "شقة فاخرة واسعة ".repeat(10).trim(), descriptionAr: "شقة واسعة ومشرقة في دبي مارينا مع إطلالة على المرسى. ".repeat(3) }));
+  assert.ok(out.titleAr.length <= 100);
+  assert.ok(out.titleAr.length >= 10);
+});

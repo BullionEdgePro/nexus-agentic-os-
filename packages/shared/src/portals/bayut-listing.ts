@@ -91,8 +91,8 @@ export function bayutProblems(unit: BoardUnit, ctx: BayutContext): string[] {
 export type BayutListingBody = {
   reference: string;
   user_id: number;
-  title: { en: string };
-  description: { en: string };
+  title: { en: string; ar?: string };
+  description: { en: string; ar?: string };
   purpose: "rent" | "sale";
   category: string;
   location_id: number;
@@ -131,8 +131,9 @@ export function toBayutListing(
   return {
     reference: bayutReference(listing.reference, ctx.agencyName),
     user_id: ctx.userId,
-    title: { en: listing.title },
-    description: { en: listing.description },
+    // Arabic only when the unit has it (16 Dec 2026): no key at all otherwise, so a unit without Arabic is not sent again.
+    title: { en: listing.title, ...(listing.titleAr?.trim() ? { ar: listing.titleAr.trim() } : {}) },
+    description: { en: listing.description, ...(listing.descriptionAr?.trim() ? { ar: listing.descriptionAr.trim() } : {}) },
     purpose: listing.purpose,
     category: BAYUT_CATEGORY[listing.propertyType] as string,
     location_id: ctx.locationId,

@@ -27,7 +27,8 @@ export function ListingHelper({
 }: {
   slug: BusinessSlug;
   facts: ListingFacts;
-  onWritten: (title: string, description: string) => void;
+  /** The Arabic is null when the writer could not give a usable one (16 Dec 2026). */
+  onWritten: (title: string, description: string, ar: { titleAr: string | null; descriptionAr: string | null }) => void;
 }) {
   const [writing, setWriting] = useState(false);
   const [note, setNote] = useState("");
@@ -39,7 +40,7 @@ export function ListingHelper({
     setNote("");
     try {
       const out = await writeListingText(slug, facts);
-      onWritten(out.title, out.description);
+      onWritten(out.title, out.description, { titleAr: out.titleAr ?? null, descriptionAr: out.descriptionAr ?? null });
       setNote("Written from what you entered — read it and change anything before saving.");
     } catch (err) {
       setNote(/API 5\d\d /.test(String(err)) ? "Couldn't write it — try again." : readableError(err));

@@ -65,3 +65,17 @@ test("the unit window's Write it for me uses what is typed in the window now (7 
   const detail = read("app/deck/workflow/board/card-detail.tsx");
   assert.match(detail, /<ListingHelper/);
 });
+
+test("listing plus: Arabic title and description, right to left, in the add form and the unit window; Write it for me fills them", () => {
+  const form = read("app/deck/workflow/board/add-unit-form.tsx");
+  assert.match(form, /Arabic title/);
+  assert.match(form, /Arabic description/);
+  assert.match(form, /dir="rtl"/);
+  assert.match(form, /titleAr: titleAr\.trim\(\) \|\| null/);
+  assert.match(form, /setTitleAr\(/);
+  const detail = read("app/deck/workflow/board/card-detail.tsx");
+  assert.match(detail, /key: "titleAr", label: "Arabic title/);
+  assert.match(detail, /key: "descriptionAr", label: "Arabic description/);
+  const helper = read("app/deck/workflow/board/listing-helper.tsx");
+  assert.match(helper, /onWritten\(out\.title, out\.description, \{ titleAr: out\.titleAr \?\? null, descriptionAr: out\.descriptionAr \?\? null \}\)/);
+});

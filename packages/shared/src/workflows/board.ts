@@ -59,6 +59,9 @@ export type BoardUnit = {
   // The listing (spec 2026-11-07-portal-listings-design.md §2).
   title: string | null;
   description: string | null;
+  /** The Arabic Bayut also shows (16 Dec 2026, listing plus). */
+  titleAr?: string | null;
+  descriptionAr?: string | null;
   sizeSqft: number | null;
   bathrooms: number | null;
   furnishing: "furnished" | "semi_furnished" | "unfurnished" | null;

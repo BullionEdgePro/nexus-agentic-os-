@@ -97,6 +97,9 @@ const UNIT_FIELDS: Field[] = [
   // The listing the portals publish (portal listings, 7 Nov 2026).
   { key: "title", label: "Title", type: "text", group: "Listing" },
   { key: "description", label: "Description", type: "longtext", group: "Listing" },
+  // Bayut shows Arabic too (16 Dec 2026, listing plus); optional.
+  { key: "titleAr", label: "Arabic title (optional, at most 100 characters)", type: "text", group: "Listing" },
+  { key: "descriptionAr", label: "Arabic description (optional)", type: "longtext", group: "Listing" },
   { key: "sizeSqft", label: "Size, sq ft", type: "area", group: "Listing" },
   { key: "bathrooms", label: "Bathrooms", type: "count", group: "Listing" },
   { key: "furnishing", label: "Furnishing", type: "furnishing", group: "Listing" },
@@ -645,10 +648,14 @@ export function CardDetail({
               <ListingHelper
                 slug={slug}
                 facts={listingFactsFromDraft(card, draft)}
-                onWritten={(title, description) => {
+                onWritten={(title, description, ar) => {
                   touch("title");
                   touch("description");
-                  setDraft((d) => ({ ...d, title, description }));
+                  if (ar.titleAr && ar.descriptionAr) {
+                    touch("titleAr");
+                    touch("descriptionAr");
+                  }
+                  setDraft((d) => ({ ...d, title, description, ...(ar.titleAr && ar.descriptionAr ? { titleAr: ar.titleAr, descriptionAr: ar.descriptionAr } : {}) }));
                 }}
               />
             ) : null}

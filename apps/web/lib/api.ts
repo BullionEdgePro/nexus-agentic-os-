@@ -2711,6 +2711,8 @@ export type UnitInput = Partial<{
   // The listing (portal listings, 7 Nov 2026).
   title: string | null;
   description: string | null;
+  titleAr: string | null;
+  descriptionAr: string | null;
   sizeSqft: number | null;
   bathrooms: number | null;
   furnishing: "furnished" | "semi_furnished" | "unfurnished" | null;
@@ -3016,7 +3018,10 @@ export type ListingFacts = {
   priceAed: number | null;
 };
 
-export function writeListingText(slug: BusinessSlug, facts: ListingFacts): Promise<{ title: string; description: string }> {
+export function writeListingText(
+  slug: BusinessSlug,
+  facts: ListingFacts
+): Promise<{ title: string; description: string; titleAr?: string | null; descriptionAr?: string | null }> {
   return request(`/api/organizations/${slug}/workflow-board/write-listing`, { method: "POST", body: JSON.stringify(facts) });
 }
 
