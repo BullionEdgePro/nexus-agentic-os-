@@ -231,7 +231,7 @@ function AgreementCard(props: {
 
 function SignerRow(props: { signer: AgreementSigner; agreement: Agreement; businessName: string; agentName: string | null; copied: boolean; onCopied: () => void }) {
   const s = props.signer;
-  const state = s.signedAt ? `Signed ${day(s.signedAt)}` : s.openedAt ? "Opened, not signed" : props.agreement.status === "sent" ? "Not opened yet" : "Did not sign";
+  const state = s.signedAt ? `Signed ${day(s.signedAt)}` : s.openedAt ? "Opened — the link is with them" : props.agreement.status === "sent" ? "Not opened yet" : "Did not sign";
   const link = s.url ? `${origin()}${s.url}` : null;
   const message = link
     ? signingMessage({

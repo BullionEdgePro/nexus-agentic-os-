@@ -1,7 +1,10 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { parseLeadInput } from "@nexus/shared";
 import { captureLead, leadFormPublic } from "@nexus/db";
 import { notifyNewLead } from "../services/push-dispatcher.js";
+import { clientKey } from "../lib/login-throttle.js";
+import { LEADS_PER_SENDER, overPublicLimit } from "../lib/public-limit.js";
 
 /**
  * A lead form's public door (16 Dec 2026) — no sign-in: the form's token is
@@ -40,13 +43,17 @@ leadFormsPublicRoute.get("/:token", async (c) => {
   return c.json({ businessName: form.businessName, formName: form.formName });
 });
 
-leadFormsPublicRoute.post("/:token", async (c) => {
+// A lead is a name, a phone, an email and a message: 32 KB is plenty (QA m13).
+leadFormsPublicRoute.post("/:token", bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.json({ error: "That message is too long." }, 413) }), async (c) => {
   const token = c.req.param("token");
   if (!TOKEN.test(token)) return unavailable(c);
   const parsed = parseLeadInput(await readBody(c));
   // A bot that filled the hidden field is thanked and nothing is kept.
   if ("spam" in parsed) return c.json({ ok: true });
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  if (await overPublicLimit(clientKey(c.req.raw.headers), LEADS_PER_SENDER)) {
+    return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);
+  }
   const got = await captureLead(token, parsed.lead);
   if (got === null) return unavailable(c);
   if ("limited" in got) return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);

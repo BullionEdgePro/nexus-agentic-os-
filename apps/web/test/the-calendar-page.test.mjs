@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { CalendarGrid, EntryPanel } from "@/app/deck/calendar/calendar-view";
+import { CalendarGrid, EntryPanel, moveFrom } from "@/app/deck/calendar/calendar-view";
 
 const entry = (over) => ({
   kind: "task", id: "t1", title: "Send floor plan", start: "2026-12-16T06:00:00.000Z", end: null, status: "open", label: "green",
@@ -60,4 +60,11 @@ test("an appointment's window: colour, a new time, done, no show and cancel", ()
     assert.ok(html.includes(s), `missing ${s}`);
   }
   assert.ok(!html.includes("Checklist"));
+});
+
+test("QA W5: a new time with a blank day or time says what is missing, never throws", () => {
+  assert.deepEqual(moveFrom("", "10:00", "11:00", "Asia/Dubai"), { error: "Pick the day, the start and the end." });
+  assert.deepEqual(moveFrom("2026-12-19", "", "11:00", "Asia/Dubai"), { error: "Pick the day, the start and the end." });
+  assert.deepEqual(moveFrom("2026-12-19", "11:00", "10:00", "Asia/Dubai"), { error: "The end has to be after the start." });
+  assert.deepEqual(moveFrom("2026-12-19", "10:00", "11:00", "Asia/Dubai"), { move: { startsAt: "2026-12-19T06:00:00.000Z", endsAt: "2026-12-19T07:00:00.000Z" } });
 });

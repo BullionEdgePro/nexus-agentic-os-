@@ -54,6 +54,12 @@ export function SigningPage({ view, token, apiUrl }: { view: AgreementForSigning
   const [signedAt, setSignedAt] = useState<string | null>(view.me?.signedAt ?? null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
+  // The page says it is open, from the signer's own browser (a link preview never runs this).
+  useEffect(() => {
+    if (view.me?.signedAt) return;
+    void fetch(`${apiUrl}/agreements/sign/${encodeURIComponent(token)}/opened`, { method: "POST" }).catch(() => undefined);
+  }, [apiUrl, token, view.me?.signedAt]);
+
   const sign = () => {
     const pad = canvas.current;
     if (!pad || !drawn) return setError("Draw your signature in the box.");
@@ -85,7 +91,8 @@ export function SigningPage({ view, token, apiUrl }: { view: AgreementForSigning
         <ul>
           {view.signers.map((s) => (
             <li key={s.id}>
-              <span>{s.role}</span> <span dir="auto">{s.name}</span> <strong>{s.signedAt ? "Signed" : "Waiting"}</strong>
+              <span>{s.role}</span> <span dir="auto">{s.name}</span>{" "}
+              <strong>{s.signedAt || (signedAt && s.role === view.me?.role) ? "Signed" : "Waiting"}</strong>
             </li>
           ))}
         </ul>
@@ -126,18 +133,34 @@ function SignaturePad({ canvasRef, onDrawn }: { canvasRef: React.RefObject<HTMLC
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
-    // Sharp on any screen: draw at the device's own pixel density, kept small enough to send.
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    c.width = c.clientWidth * ratio;
-    c.height = c.clientHeight * ratio;
-    const g = c.getContext("2d");
-    if (!g) return;
-    g.scale(ratio, ratio);
-    g.lineWidth = 2.2;
-    g.lineCap = "round";
-    g.lineJoin = "round";
-    g.strokeStyle = "#1d1d1b";
-  }, [canvasRef]);
+    let size = "";
+    // Sharp on any screen: draw at the device's own pixel density, kept small enough to send. When the box
+    // changes size (the phone turned), the drawing surface follows and the box is cleared (QA W4).
+    const fit = () => {
+      const now = `${c.clientWidth}x${c.clientHeight}`;
+      if (now === size) return;
+      const first = size === "";
+      size = now;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      c.width = c.clientWidth * ratio;
+      c.height = c.clientHeight * ratio;
+      const g = c.getContext("2d");
+      if (!g) return;
+      g.setTransform(ratio, 0, 0, ratio, 0, 0);
+      g.lineWidth = 2.2;
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      g.strokeStyle = "#1d1d1b";
+      if (!first) onDrawn(false);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    window.addEventListener("orientationchange", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("orientationchange", fit);
+    };
+  }, [canvasRef, onDrawn]);
 
   const at = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

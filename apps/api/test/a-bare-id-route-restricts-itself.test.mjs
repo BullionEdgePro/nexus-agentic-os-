@@ -200,6 +200,7 @@ const PUBLIC_BY_DESIGN = {
   "POST /lead-forms/:token": "a lead into that form, from its page, a QR code, Zapier or Google Ads; the token names its business and form",
   "GET /agreements/sign/:token": "an agreement's signing page (16 Dec 2026), opened by a signer with no session; the token names its business, agreement and signer",
   "POST /agreements/sign/:token": "that signer's own signature; only while the agreement is sent and the link is under 30 days old",
+  "POST /agreements/sign/:token/opened": "the signing page in the signer's browser says it is open (QA 16 Dec); it only sets that signer's opened time",
   "GET /agreements/copy/:token": "the agreement's copy, opened from the deal's window by the agreement's own view token",
   "GET /agreements/:token/signatures/:signerId": "a signature picture, served only for a signer of the agreement the token opens",
 };

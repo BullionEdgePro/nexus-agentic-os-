@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   LEADS_PER_HOUR,
   nextAgent,
+  type BayutEnquiry,
   type CapturedLead,
   type LeadFormFields,
   type LeadFormView,
@@ -36,6 +37,7 @@ type FormRow = {
   agent_ids: string[];
   pass_after_minutes: number | null;
   active: boolean;
+  code: string | null;
   created_at: Date;
   leads_this_week?: string;
 };
@@ -51,10 +53,11 @@ const toForm = (r: FormRow): LeadFormView => ({
   active: r.active,
   createdAt: iso(r.created_at)!,
   leadsThisWeek: Number(r.leads_this_week ?? 0),
+  builtIn: r.code !== null,
 });
 
 const FORM_SELECT = `
-  select f.id, f.token, f.name, f.source, f.mode, f.agent_ids, f.pass_after_minutes, f.active, f.created_at,
+  select f.id, f.token, f.name, f.source, f.mode, f.agent_ids, f.pass_after_minutes, f.active, f.code, f.created_at,
          (select count(*) from captured_leads l where l.form_id = f.id and l.created_at > now() - interval '7 days')::text as leads_this_week
     from lead_forms f`;
 
@@ -102,7 +105,7 @@ export async function leadFormPublic(token: string): Promise<PublicForm | null> 
     const { rows } = await getPool().query<{ id: string; organization_id: string; name: string; business: string }>(
       `select f.id, f.organization_id, f.name, o.name as business
          from lead_forms f join organizations o on o.id = f.organization_id
-        where f.token = $1 and f.active and o.is_active`,
+        where f.token = $1 and f.active and f.code is null and o.is_active`,
       [token]
     );
     const r = rows[0];
@@ -157,12 +160,34 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
     );
     if (Number(recent[0].n) >= LEADS_PER_HOUR) return { limited: true as const };
 
-    // The customer: same phone (or, with no phone, same email) is the same person.
+    return (await recordLead(organizationId, f, input, NO_EXTRA))!;
+  });
+}
+
+type Extra = { preferred: string | null; externalId: string | null; unitId: string | null; channel: BayutEnquiry["channel"] | null };
+const NO_EXTRA: Extra = { preferred: null, externalId: null, unitId: null, channel: null };
+
+/**
+ * One lead into a rule (form): the customer found or made, the agent chosen —
+ * a returning customer's own agent, else `preferred` (the listing's agent),
+ * else the rule — and the lead kept. Null when `externalId` was kept already.
+ * The caller runs it inside withTenant.
+ */
+async function recordLead(organizationId: string, f: LeadFormView, input: LeadInput, extra: Extra): Promise<Captured | null> {
+    // One customer at a time (QA 16 Dec): two posts of the same lead at once found no customer and both made one.
+    await getPool().query(`select pg_advisory_xact_lock(hashtext($1))`, [`lead:${organizationId}:${input.phone ?? input.email}`]);
+    if (extra.externalId) {
+      const { rowCount } = await getPool().query(`select 1 from captured_leads where organization_id = $1 and external_id = $2`, [organizationId, extra.externalId]);
+      if (rowCount) return null;
+    }
+    // The customer: same phone (or, with no phone, same email) is the same person — on this business's number or one it serves.
     const { rows: found } = input.phone
       ? await getPool().query<{ id: string; owner_employee_id: string | null; owner_active: boolean | null }>(
           `select ct.id, ct.owner_employee_id, e.is_active as owner_active
              from contacts ct left join employees e on e.id = ct.owner_employee_id
-            where ct.organization_id = $1 and ct.wa_id = $2`,
+            where ${contactServedBy("$1")} and ct.wa_id = $2
+            order by (ct.organization_id = $1) desc, ct.created_at
+            limit 1`,
           [organizationId, input.phone]
         )
       : await getPool().query<{ id: string; owner_employee_id: string | null; owner_active: boolean | null }>(
@@ -175,8 +200,9 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
         );
     const existing = found[0] ?? null;
     const keptOwner = existing?.owner_employee_id && existing.owner_active ? String(existing.owner_employee_id) : null;
+    const ownerLeft = Boolean(existing?.owner_employee_id) && !existing?.owner_active;
 
-    let assigned: string | null = keptOwner;
+    let assigned: string | null = keptOwner ?? extra.preferred;
     if (!assigned) {
       if (f.mode === "one") assigned = (await seats(organizationId, f.agentIds))[0]?.id ?? null;
       else if (f.mode === "rotation") assigned = nextAgent(await seats(organizationId, f.agentIds), []);
@@ -188,9 +214,10 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
       contactId = String(existing.id);
       await getPool().query(
         `update contacts ct set display_name = coalesce(display_name, $3), lead_source = coalesce(nullif(trim(lead_source), ''), $4),
-                owner_employee_id = coalesce(owner_employee_id, $5), updated_at = now()
+                owner_employee_id = case when $6::boolean then coalesce($5, owner_employee_id) else coalesce(owner_employee_id, $5) end,
+                updated_at = now()
           where ct.id = $2 and ${contactServedBy("$1")}`,
-        [organizationId, contactId, input.name, f.source, assigned]
+        [organizationId, contactId, input.name, f.source, assigned, ownerLeft]
       );
     } else {
       const { rows: made } = await getPool().query<{ id: string }>(
@@ -213,11 +240,12 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
 
     const { rows: ins } = await getPool().query<{ id: string }>(
       `insert into captured_leads (organization_id, form_id, contact_id, name, phone, email, message, source, returning_customer, contact_is_new,
-                                   assigned_employee_id, assigned_at, tried_employee_ids)
+                                   assigned_employee_id, assigned_at, tried_employee_ids, external_id, unit_id, channel)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $11::uuid is null then null else now() end,
-               case when $11::uuid is null then '{}'::uuid[] else array[$11::uuid] end)
+               case when $11::uuid is null then '{}'::uuid[] else array[$11::uuid] end, $12, $13, $14)
        returning id`,
-      [organizationId, f.id, contactId, input.name, input.phone, input.email, input.message, f.source, keptOwner !== null, contactIsNew, assigned]
+      [organizationId, f.id, contactId, input.name, input.phone, input.email, input.message, f.source, keptOwner !== null, contactIsNew, assigned,
+       extra.externalId, extra.unitId, extra.channel]
     );
     return {
       leadId: String(ins[0].id),
@@ -227,15 +255,61 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
       formName: f.name,
       source: f.source,
     };
+}
+
+export type CapturedEnquiry = Captured & { name: string; unitTitle: string | null; channel: BayutEnquiry["channel"] };
+
+/**
+ * Bayut enquiries into leads (16 Dec 2026), under the business's own rule
+ * "Bayut enquiries" (made on first use; no public link). An enquiry about a
+ * listing goes to that listing's agent; one Nexus cannot tie to a unit follows
+ * the rule. Each enquiry once: the ones kept already come back as nothing.
+ */
+export async function captureBayutEnquiries(organizationId: string, enquiries: BayutEnquiry[]): Promise<CapturedEnquiry[]> {
+  if (enquiries.length === 0) return [];
+  return withTenant(organizationId, async () => {
+    await getPool().query(
+      `insert into lead_forms (organization_id, token, name, source, mode, code)
+       values ($1, $2, 'Bayut enquiries', 'Bayut', 'rotation', 'bayut')
+       on conflict (organization_id, code) where code is not null do nothing`,
+      [organizationId, randomBytes(32).toString("base64url")]
+    );
+    const { rows: fr } = await getPool().query<FormRow>(`${FORM_SELECT} where f.organization_id = $1 and f.code = 'bayut'`, [organizationId]);
+    const f = toForm(fr[0]);
+    const out: CapturedEnquiry[] = [];
+    for (const e of enquiries) {
+      const { rows: units } = await getPool().query<{ id: string; title: string | null; reference: string | null; agent: string | null }>(
+        `select u.id, u.title, u.reference, case when ag.is_active then u.agent_employee_id end as agent
+           from property_units u left join employees ag on ag.id = u.agent_employee_id
+          where u.organization_id = $1
+            and (($2::text is not null and (u.bayut_import_id = $2
+                   or exists (select 1 from unit_portals p where p.unit_id = u.id and p.portal in ('bayut', 'dubizzle') and p.remote_ref = $2)))
+                 or ($3::text is not null and u.reference = $3))
+          order by (u.bayut_import_id = $2 or exists (select 1 from unit_portals p where p.unit_id = u.id and p.remote_ref = $2)) desc nulls last
+          limit 1`,
+        [organizationId, e.bayutId, e.reference]
+      );
+      const unit = units[0] ?? null;
+      const kept = await recordLead(organizationId, f, { name: e.name, phone: e.phone, email: e.email, message: e.message }, {
+        preferred: unit?.agent ? String(unit.agent) : null,
+        externalId: e.externalId,
+        unitId: unit ? String(unit.id) : null,
+        channel: e.channel,
+      });
+      if (kept) out.push({ ...kept, name: e.name, unitTitle: unit ? (unit.title ?? unit.reference) : null, channel: e.channel });
+    }
+    return out;
   });
 }
 
 const LEAD_SELECT = `
   select l.id, f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
+         l.channel, l.unit_id, coalesce(u.title, u.reference) as unit_title,
          l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at
     from captured_leads l
     join lead_forms f on f.id = l.form_id
-    left join employees e on e.id = l.assigned_employee_id`;
+    left join employees e on e.id = l.assigned_employee_id
+    left join property_units u on u.id = l.unit_id`;
 
 /** Newest first. Staff see their own leads and the open ones they may take; an admin sees all. */
 export async function capturedLeads(organizationId: string, viewer: Viewer, limit = 200): Promise<CapturedLead[]> {
@@ -245,7 +319,8 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, limi
         where l.organization_id = $1
           and ($2::boolean
                or l.assigned_employee_id = $3::uuid
-               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids))))
+               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids)))
+               or (l.assigned_employee_id is null and f.mode in ('rotation', 'one') and $3::uuid is not null))
         order by (l.contacted_at is null) desc, l.created_at desc
         limit $4`,
       [organizationId, viewer.seesAll, viewer.employeeId, limit]
@@ -267,23 +342,27 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, limi
       createdAt: iso(r.created_at)!,
       canTake:
         r.assigned_employee_id === null &&
-        r.mode === "open" &&
         viewer.employeeId !== null &&
-        ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)),
+        (r.mode === "rotation" ||
+          r.mode === "one" ||
+          (r.mode === "open" && ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)))),
+      unit: r.unit_id ? { id: String(r.unit_id), title: r.unit_title ?? "" } : null,
+      channel: r.channel ?? null,
     }));
   });
 }
 
 /** Gives the lead (and a customer it brought in) to an agent. The caller runs it inside withTenant. */
-async function give(organizationId: string, leadId: string, employeeId: string, onlyIfFree: boolean): Promise<boolean> {
+async function give(organizationId: string, leadId: string, employeeId: string, onlyIfFree: boolean, fromHolder: string | null = null): Promise<boolean> {
   const { rows } = await getPool().query<{ contact_id: string | null; contact_is_new: boolean }>(
     `update captured_leads
         set assigned_employee_id = $3, assigned_at = now(),
             tried_employee_ids = case when $3::uuid = any(tried_employee_ids) then tried_employee_ids else array_append(tried_employee_ids, $3::uuid) end
       where organization_id = $1 and id = $2 and ($4::boolean = false or assigned_employee_id is null)
+        and ($5::uuid is null or (assigned_employee_id = $5 and contacted_at is null))
         and exists (select 1 from employees e where e.organization_id = $1 and e.id = $3 and e.is_active)
       returning contact_id, contact_is_new`,
-    [organizationId, leadId, employeeId, onlyIfFree]
+    [organizationId, leadId, employeeId, onlyIfFree, fromHolder]
   );
   const r = rows[0];
   if (!r) return false;
@@ -304,8 +383,10 @@ export async function takeLead(organizationId: string, viewer: Viewer, leadId: s
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
       `select 1 from captured_leads l join lead_forms f on f.id = l.form_id
-        where l.organization_id = $1 and l.id = $2 and l.assigned_employee_id is null and f.mode = 'open'
-          and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids))`,
+        where l.organization_id = $1 and l.id = $2 and l.assigned_employee_id is null
+          and ((f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids)))
+               -- A rotation or one-agent lead whose pool had nobody left: anyone may take it (QA m12).
+               or f.mode in ('rotation', 'one'))`,
       [organizationId, leadId, viewer.employeeId]
     );
     return rows.length > 0 && give(organizationId, leadId, viewer.employeeId!, true);
@@ -338,6 +419,12 @@ export type PassedLead = { organizationId: string; leadId: string; from: string;
  * contacted within its form's time goes to the next agent. Each business's
  * leads are moved in that business's own scope.
  */
+/**
+ * A lead is passed on at most five times (six holders), then stays with the
+ * last one (QA 16 Dec: it went round the team every few minutes, all night).
+ */
+export const MAX_HOLDERS = 6;
+
 export async function passOnUntouchedLeads(): Promise<PassedLead[]> {
   const due = await withAllTenants("lead pass-on: which leads are due", async () => {
     const { rows } = await getPool().query<{
@@ -354,6 +441,7 @@ export async function passOnUntouchedLeads(): Promise<PassedLead[]> {
         where f.mode = 'rotation' and f.pass_after_minutes is not null and f.active
           and l.contacted_at is null and l.assigned_employee_id is not null and not l.returning_customer
           and l.assigned_at < now() - make_interval(mins => f.pass_after_minutes)
+          and cardinality(l.tried_employee_ids) < ${MAX_HOLDERS}
         order by l.assigned_at
         limit 200`
     );
@@ -370,7 +458,8 @@ export async function passOnUntouchedLeads(): Promise<PassedLead[]> {
         await getPool().query(`update captured_leads set assigned_at = now() where organization_id = $1 and id = $2`, [organizationId, d.id]);
         return null;
       }
-      return (await give(organizationId, String(d.id), to, false)) ? to : null;
+      // Only if it is still the holder's and still untouched: a lead marked Contacted or given by hand meanwhile stays put.
+      return (await give(organizationId, String(d.id), to, false, holder)) ? to : null;
     });
     if (moved) passed.push({ organizationId, leadId: String(d.id), from: String(d.assigned_employee_id), to: moved, name: d.name, source: d.source });
   }

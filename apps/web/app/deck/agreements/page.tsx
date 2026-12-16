@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BUSINESSES_WITH_WORKFLOW, type AgreementTemplate, type BusinessSlug } from "@nexus/shared";
-import { useVisibleBusinesses } from "@/lib/business-tabs";
+import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import { getAgreementTemplates, readableError, saveAgreementTemplate } from "@/lib/api";
@@ -24,8 +24,11 @@ import "../../kit/load-states.css";
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
 export default function AgreementsPage() {
-  const { isOperator, known } = useVisibleBusinesses();
-  const [slug, setSlug] = useState<BusinessSlug | null>(null);
+  const { isOperator, known, mySlug } = useVisibleBusinesses();
+  // An admin's pick (from the address or the tabs); staff always their own business (QA W2).
+  const [picked, setPicked] = useState<BusinessSlug | null>(null);
+  const slug = (!known ? null : isOperator ? (picked ?? (BUSINESSES_WITH_WORKFLOW[0] as BusinessSlug | undefined) ?? null) : (mySlug as BusinessSlug | null)) as BusinessSlug | null;
+  const setSlug = setPicked;
   const [templates, setTemplates] = useState<AgreementTemplate[] | null>(null);
   const [admin, setAdmin] = useState(false);
   const [open, setOpen] = useState<string | "new" | null>(null);
@@ -33,7 +36,7 @@ export default function AgreementsPage() {
 
   useEffect(() => {
     const asked = new URLSearchParams(window.location.search).get("business");
-    setSlug((asked ?? BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | null);
+    if (asked) setSlug(asked as BusinessSlug);
   }, []);
 
   const load = useCallback(async () => {
@@ -59,15 +62,7 @@ export default function AgreementsPage() {
         <header className="act-head wf-title">
           <h1>Agreements{slug ? ` · ${nameOf(slug)}` : ""}</h1>
         </header>
-        {isOperator && BUSINESSES_WITH_WORKFLOW.length > 1 ? (
-          <div className="kit-pills wf-pills" role="group" aria-label="Business">
-            {BUSINESSES_WITH_WORKFLOW.map((b) => (
-              <button key={b} type="button" className="kit-pill quiet" aria-pressed={b === slug} onClick={() => setSlug(b as BusinessSlug)}>
-                {nameOf(b)}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        {isOperator && slug ? <BusinessTabs value={slug} includeAll={false} onChange={(b) => b && setSlug(b)} /> : null}
         {problem ? <p className="wf-board-portal-warn">{problem}</p> : null}
         {!slug || templates === null ? (
           problem ? null : <PageLoading />

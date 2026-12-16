@@ -80,6 +80,7 @@ const REACHED_ELSEWHERE = {
   "POST /proposals/:token/interest/:unitId": "the proposal page's \"I'm interested\" button on each unit",
   "GET /agreements/sign/:token": "read by the signing page (app/sign/[token]) on the server, for a signer with no session",
   "POST /agreements/sign/:token": "the signing page's Sign button",
+  "POST /agreements/sign/:token/opened": "the signing page itself, once it is showing in the signer's browser",
   "GET /agreements/copy/:token": "read by the signed copy page (app/agreement/[token]) on the server",
   "GET /agreements/:token/signatures/:signerId": "the signed copy's signature <img> addresses",
   "GET /lead-forms/:token": "read by the lead form page (app/lead/[token]) on the server, for a visitor with no session",

@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { CALENDAR_VIEWS, LABELS, calendarRange, dayOf, parseMove, parseTaskPlan, type CalendarView, type Label } from "@nexus/shared";
-import { calendarEntries, findOrganizationBySlug, rescheduleBooking, setBookingLabel, setTaskPlan, type Viewer } from "@nexus/db";
+import { HelperRefused, calendarEntries, findOrganizationBySlug, rescheduleBooking, setBookingLabel, setTaskPlan, type Viewer } from "@nexus/db";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 
 /**
@@ -48,7 +48,9 @@ calendarRoute.patch("/:slug/calendar/tasks/:id", async (c) => {
     const entry = await setTaskPlan(org.id, viewerOf(scopeOf(c)), c.req.param("id"), parsed.plan);
     return entry ? c.json({ entry }) : c.json({ error: "That task is not yours to change." }, 404);
   } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : "Could not change the task." }, 400);
+    // Only the rule's own words reach the screen; a database error is logged, never shown (QA S1).
+    if (err instanceof HelperRefused) return c.json({ error: err.message }, 400);
+    throw err;
   }
 });
 

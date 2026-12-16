@@ -2,6 +2,11 @@ import { taskProgress, type CalendarEntry, type ChecklistItem, type Label, type 
 import { getPool, withTenant } from "./client.js";
 import type { Viewer } from "./workflow-board.js";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A helper who is not on this business's staff: the one task refusal said in words. */
+export class HelperRefused extends Error {}
+
 /**
  * The calendar (16 Dec 2026): a person's tasks (theirs and the ones they help
  * on) and appointments in a range — an admin sees everyone's; a task's plan;
@@ -129,6 +134,7 @@ export async function calendarEntries(
 
 /** Change a task's priority, colour, checklist or helpers. Null when it is not the viewer's to change. */
 export async function setTaskPlan(organizationId: string, viewer: Viewer, taskId: string, plan: TaskPlan): Promise<CalendarEntry | null> {
+  if (!UUID.test(taskId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const pool = getPool();
     const { rows } = await pool.query<{ employee_id: string | null; helper_employee_ids: string[] }>(
@@ -147,7 +153,7 @@ export async function setTaskPlan(organizationId: string, viewer: Viewer, taskId
         `select count(*)::int as n from employees where organization_id = $1 and is_active and id = any($2::uuid[])`,
         [organizationId, helpers]
       );
-      if ((found.rows[0]?.n ?? 0) !== helpers.length) throw new Error("That person does not work for this business, so they cannot help on this task.");
+      if ((found.rows[0]?.n ?? 0) !== helpers.length) throw new HelperRefused("That person does not work for this business, so they cannot help on this task.");
     }
 
     await pool.query(
@@ -195,6 +201,7 @@ export async function rescheduleBooking(
   bookingId: string,
   move: { startsAt: string; endsAt: string }
 ): Promise<CalendarEntry | "taken" | null> {
+  if (!UUID.test(bookingId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const pool = getPool();
     const b = await bookingFor(organizationId, viewer, bookingId);
@@ -223,6 +230,7 @@ export async function rescheduleBooking(
 
 /** An appointment's colour label (any status). Null when it is not the viewer's. */
 export async function setBookingLabel(organizationId: string, viewer: Viewer, bookingId: string, label: Label | null): Promise<CalendarEntry | null> {
+  if (!UUID.test(bookingId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const pool = getPool();
     if (!(await bookingFor(organizationId, viewer, bookingId))) return null;

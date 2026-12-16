@@ -160,3 +160,9 @@ test("an appointment's colour label", db, async () => {
   assert.equal((await lib.setBookingLabel(SFS, asAisha, b, null)).label, null);
   assert.equal(await lib.setBookingLabel(SFS, asBilal, b, "red"), null);
 });
+
+test("QA S1: a bad id moves, labels or plans nothing, and never errors", db, async () => {
+  assert.equal(await lib.rescheduleBooking(SFS, admin, "abc", { startsAt: "2026-12-19T06:00:00.000Z", endsAt: "2026-12-19T07:00:00.000Z" }), null);
+  assert.equal(await lib.setBookingLabel(SFS, admin, "abc", null), null);
+  assert.equal(await lib.setTaskPlan(SFS, admin, "abc", { priority: "low" }), null);
+});

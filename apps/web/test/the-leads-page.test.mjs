@@ -64,3 +64,26 @@ test("the forms editor: modes in words, link, QR, webhook and how many came this
     assert.ok(html.includes(s), `missing ${s}`);
   }
 });
+
+test("listing plus: a Bayut enquiry shows its listing and how it came; the Bayut rule has no link, QR or webhook", () => {
+  const list = renderToStaticMarkup(
+    createElement(LeadList, {
+      leads: [lead({ source: "Bayut", unit: { id: "u1", title: "2 bed, Bloom Towers" }, channel: "whatsapp" })],
+      viewerId: "e1", admin: false, team: [],
+      onTake: () => {}, onContacted: () => {}, onAssign: () => {},
+    })
+  );
+  for (const s of ["From Bayut", "About 2 bed, Bloom Towers", "by WhatsApp"]) assert.ok(list.includes(s), `missing ${s}`);
+  const editor = renderToStaticMarkup(
+    createElement(LeadFormsEditor, {
+      forms: [
+        { id: "f9", token: "T".repeat(43), name: "Bayut enquiries", source: "Bayut", mode: "rotation", agentIds: [], passAfterMinutes: null, active: true, builtIn: true,
+          createdAt: "2026-12-16T08:00:00Z", leadsThisWeek: 2, url: "https://app/lead/b", webhookUrl: "https://api/lead-forms/b" },
+      ],
+      team: [], onSave: async () => {},
+    })
+  );
+  assert.ok(editor.includes("Bayut enquiries"));
+  assert.ok(editor.includes("come in by themselves"), "says where they come from");
+  for (const s of ["https://app/lead/b", "https://api/lead-forms/b", "QR code", "Copy link"]) assert.ok(!editor.includes(s), `should not show ${s}`);
+});

@@ -192,7 +192,15 @@ test("each signer signs on their own link; the last signature completes it; void
   const seen = await lib.agreementForSigner(tokens[0]);
   assert.equal(seen.view.me.role, "Seller");
   assert.equal(seen.view.terms, TERMS);
+  // QA m11: reading the page does not count as opened (a link preview reads it); the page says so itself.
+  assert.equal((await owner.query(`select opened_at from agreement_signers where token = $1`, [tokens[0]])).rows[0].opened_at, null);
+  assert.equal(await lib.markSignerOpened(tokens[0]), true);
   assert.ok((await owner.query(`select opened_at from agreement_signers where token = $1`, [tokens[0]])).rows[0].opened_at);
+  // QA S8: once the signer has it open, staff no longer see that signer's link.
+  const afterOpen = (await lib.dealAgreements(SFS, asAisha, DEAL)).find((x) => x.id === a.id);
+  assert.equal(afterOpen.signers[0].url, null);
+  assert.ok(afterOpen.signers[0].openedAt);
+  assert.ok(afterOpen.signers[1].url, "the others still have theirs to send");
 
   const ctx = { ip: "203.0.113.9", userAgent: "test" };
   assert.equal((await lib.signAgreement(tokens[0], { typedName: "Omar Ali", png: PNG }, ctx)).complete, false);
@@ -224,4 +232,42 @@ test("each signer signs on their own link; the last signature completes it; void
   await owner.query(`update agreement_signers set expires_at = now() - interval '1 minute' where agreement_id = $1`, [x.id]);
   assert.equal(await lib.agreementForSigner(xs.signers[0].url.slice(6)), null);
   assert.equal(await lib.signAgreement(xs.signers[0].url.slice(6), { typedName: "Omar Ali", png: PNG }, ctx), null);
+});
+
+test("QA S1: an address with a bad id finds nothing, never a server error", db, async () => {
+  const actor = { employeeId: AISHA };
+  assert.equal(await lib.listDocuments(SFS, admin, { kind: "contact", id: "abc" }), null);
+  assert.equal(await lib.documentFile(SFS, admin, "abc"), null);
+  assert.equal(await lib.removeDocument(SFS, admin, actor, "abc"), false);
+  assert.equal(await lib.saveAgreementTemplate(SFS, "abc", { name: "X", fields: [], signerRoles: ["buyer"], terms: "t", active: true }), null);
+  assert.equal(await lib.dealAgreements(SFS, admin, "abc"), null);
+  assert.equal(await lib.startAgreement(SFS, actor, admin, "abc", "abc"), null);
+  assert.equal(await lib.startAgreement(SFS, actor, admin, DEAL, "abc"), null);
+  assert.equal(await lib.updateAgreement(SFS, admin, "abc", { values: {}, signers: [] }), null);
+  assert.equal(await lib.sendAgreement(SFS, admin, "abc"), null);
+  assert.equal(await lib.voidAgreement(SFS, admin, "abc"), false);
+});
+
+test("QA W1: a draft started before the terms were pasted takes them when sent", db, async () => {
+  const f = await formF();
+  const a = await lib.startAgreement(SFS, aisha, asAisha, DEAL, f.id);
+  await lib.updateAgreement(SFS, asAisha, a.id, { values: { deposit_aed: "145000", transfer_date: "2027-01-31" } });
+  assert.match((await lib.sendAgreement(SFS, asAisha, a.id)).refused, /terms/i);
+  await lib.saveAgreementTemplate(SFS, f.id, { name: f.name, fields: f.fields, signerRoles: f.signerRoles, terms: TERMS, active: true });
+  const sent = await lib.sendAgreement(SFS, asAisha, a.id);
+  assert.equal(sent.status, "sent");
+  assert.equal(sent.terms, TERMS);
+});
+
+test("QA m10: a signer keeps their signed copy after the 30 days", db, async () => {
+  const f = await formF();
+  await lib.saveAgreementTemplate(SFS, f.id, { name: f.name, fields: f.fields, signerRoles: f.signerRoles, terms: TERMS, active: true });
+  const a = await lib.startAgreement(SFS, aisha, asAisha, DEAL, f.id);
+  await lib.updateAgreement(SFS, asAisha, a.id, { values: { deposit_aed: "1", transfer_date: "2027-01-31" } });
+  const token = (await lib.sendAgreement(SFS, asAisha, a.id)).signers[0].url.slice(6);
+  await lib.signAgreement(token, { typedName: "Omar Ali", png: PNG }, { ip: null, userAgent: null });
+  await owner.query(`update agreement_signers set expires_at = now() - interval '1 day' where agreement_id = $1`, [a.id]);
+  const seen = await lib.agreementForSigner(token);
+  assert.ok(seen && seen.view.me.signedAt, "they still see what they signed");
+  assert.equal(await lib.signAgreement(token, { typedName: "Omar Ali", png: PNG }, { ip: null, userAgent: null }), "signed");
 });

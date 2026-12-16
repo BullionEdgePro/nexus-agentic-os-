@@ -73,7 +73,7 @@ test("a sent agreement: each signer's state, a link to copy or send on WhatsApp;
   const html = renderToStaticMarkup(
     createElement(AgreementsSection, { slug: "sfs", dealId: "deal1", canEdit: true, initial: { agreements: [sent, signed], templates: [template({})] } })
   );
-  for (const s of ["Sent for signing", "Opened, not signed", "Signed 16 Dec", "Copy link", "Send on WhatsApp", "wa.me/971501110001", "Signed by everyone", "Open the signed copy", "/agreement/VVV"]) {
+  for (const s of ["Sent for signing", "Opened — the link is with them", "Signed 16 Dec", "Copy link", "Send on WhatsApp", "wa.me/971501110001", "Signed by everyone", "Open the signed copy", "/agreement/VVV"]) {
     assert.ok(html.includes(s), `missing ${s}`);
   }
   assert.ok(!html.includes("Send for signing<"), "nothing left to send");

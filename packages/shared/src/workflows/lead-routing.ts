@@ -104,7 +104,14 @@ export function parseLeadForm(raw: Record<string, unknown>): { form: LeadFormFie
   return { form: { name, source, mode: mode as LeadMode, agentIds: [...new Set(agentIds as string[])], passAfterMinutes: pass as number | null, active } };
 }
 
-export type LeadFormView = LeadFormFields & { id: string; token: string; createdAt: string; leadsThisWeek: number };
+export type LeadFormView = LeadFormFields & {
+  id: string;
+  token: string;
+  createdAt: string;
+  leadsThisWeek: number;
+  /** A rule Nexus keeps itself (Bayut enquiries): no public link, QR or webhook. */
+  builtIn: boolean;
+};
 
 export type CapturedLead = {
   id: string;
@@ -123,4 +130,8 @@ export type CapturedLead = {
   createdAt: string;
   /** This viewer may press Take it (Everyone can take it, nobody has it yet). */
   canTake: boolean;
+  /** The listing a portal enquiry asked about. */
+  unit: { id: string; title: string } | null;
+  /** How a portal enquiry came: email, WhatsApp or a call; null from a form. */
+  channel: "email" | "whatsapp" | "phone" | null;
 };

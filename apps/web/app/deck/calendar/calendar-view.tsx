@@ -34,6 +34,15 @@ const dayHead = (date: string) => {
 };
 
 /** A wall-clock date and time in the business's zone, as an instant. */
+/** The Move form's day and times, checked before anything is sent (QA W5). */
+export function moveFrom(date: string, from: string, to: string, timeZone: string): { move: { startsAt: string; endsAt: string } } | { error: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(from) || !/^\d{2}:\d{2}$/.test(to)) {
+    return { error: "Pick the day, the start and the end." };
+  }
+  if (to <= from) return { error: "The end has to be after the start." };
+  return { move: { startsAt: zonedToIso(date, from, timeZone), endsAt: zonedToIso(date, to, timeZone) } };
+}
+
 export function zonedToIso(date: string, time: string, timeZone: string): string {
   const [y, m, d] = date.split("-").map(Number);
   const [hh, mm] = time.split(":").map(Number);
@@ -154,7 +163,7 @@ export function EntryPanel(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [newItem, setNewItem] = useState("");
   const [moveDate, setMoveDate] = useState(dayOf(e.start, props.timezone));
-  const [moveFrom, setMoveFrom] = useState(timeOf(e.start, props.timezone));
+  const [moveStart, setMoveStart] = useState(timeOf(e.start, props.timezone));
   const [moveTo, setMoveTo] = useState(e.end ? timeOf(e.end, props.timezone) : "");
   const run = (p: Promise<unknown>) => {
     setProblem(null);
@@ -280,14 +289,16 @@ export function EntryPanel(props: {
               <h3>Move to</h3>
               <div className="cal-move">
                 <input type="date" value={moveDate} onChange={(ev) => setMoveDate(ev.target.value)} aria-label="Day" />
-                <input type="time" value={moveFrom} onChange={(ev) => setMoveFrom(ev.target.value)} aria-label="From" />
+                <input type="time" value={moveStart} onChange={(ev) => setMoveStart(ev.target.value)} aria-label="From" />
                 <input type="time" value={moveTo} onChange={(ev) => setMoveTo(ev.target.value)} aria-label="To" />
                 <button
                   type="button"
                   className="kit-pill quiet"
-                  onClick={() =>
-                    run(props.onMove({ startsAt: zonedToIso(moveDate, moveFrom, props.timezone), endsAt: zonedToIso(moveDate, moveTo, props.timezone) }))
-                  }
+                  onClick={() => {
+                    const asked = moveFrom(moveDate, moveStart, moveTo, props.timezone);
+                    if ("error" in asked) setProblem(asked.error);
+                    else run(props.onMove(asked.move));
+                  }}
                 >
                   Move
                 </button>

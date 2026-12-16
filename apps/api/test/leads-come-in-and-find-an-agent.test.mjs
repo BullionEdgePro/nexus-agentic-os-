@@ -158,3 +158,67 @@ test("a switched-off form, a made-up link and a flood are all refused", db, asyn
   );
   assert.deepEqual(await lead(on.token), { limited: true });
 });
+
+test("QA S2: the same email-only lead sent twice at once is one customer, never an error", db, async () => {
+  const f = await form();
+  const both = await Promise.all([lead(f.token, { phone: null, email: "twice@mail.com" }), lead(f.token, { phone: null, email: "twice@mail.com" })]);
+  assert.ok(both.every((g) => g && g.leadId));
+  const { rows } = await owner.query(`select count(*)::int as n from contacts where organization_id = $1 and lower(external_id) = 'twice@mail.com'`, [SFS]);
+  assert.equal(rows[0].n, 1);
+});
+
+test("QA S7: a customer whose agent left moves to the agent who gets the new lead", db, async () => {
+  await owner.query(`insert into contacts (organization_id, wa_id, display_name, owner_employee_id) values ($1, '971501112233', 'Sara', $2)`, [SFS, GONE]);
+  const f = await form({ mode: "one", agentIds: [AISHA] });
+  const got = await lead(f.token);
+  assert.equal(got.assignedTo.id, AISHA);
+  assert.equal((await contact("971501112233")).owner_employee_id, AISHA);
+});
+
+test("QA S3: a customer on the shared number, served by this business, stays with their agent", db, async () => {
+  const HOME = id(2);
+  await owner.query(`delete from organizations where id = $1`, [HOME]);
+  await owner.query(
+    `insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id, timezone)
+     values ($1, 'lead-home', 'Shared number home', '912202', '812202', 'Asia/Dubai')`,
+    [HOME]
+  );
+  try {
+    await owner.query(
+      `insert into contacts (organization_id, wa_id, display_name, owner_employee_id, served_organization_ids) values ($1, '971501112233', 'Sara', $2, array[$3::uuid])`,
+      [HOME, BILAL, SFS]
+    );
+    const f = await form({ mode: "one", agentIds: [AISHA] });
+    const got = await lead(f.token);
+    assert.equal(got.returningCustomer, true);
+    assert.equal(got.assignedTo.id, BILAL);
+    const { rows } = await owner.query(`select count(*)::int as n from contacts where wa_id = '971501112233'`);
+    assert.equal(rows[0].n, 1, "no second customer made");
+  } finally {
+    await owner.query(`delete from captured_leads where organization_id = $1`, [SFS]);
+    await owner.query(`delete from contacts where organization_id = $1`, [HOME]);
+    await owner.query(`delete from organizations where id = $1`, [HOME]);
+  }
+});
+
+test("QA S4: a lead is passed on at most five times, then stays with its last agent", db, async () => {
+  const f = await form({ passAfterMinutes: 5 });
+  const got = await lead(f.token);
+  const holder = got.assignedTo.id;
+  const tried = [holder, ...Array.from({ length: 5 }, () => (holder === AISHA ? BILAL : AISHA))];
+  await owner.query(`update captured_leads set assigned_at = now() - interval '1 hour', tried_employee_ids = $2::uuid[] where id = $1`, [got.leadId, tried]);
+  const passed = await lib.passOnUntouchedLeads();
+  assert.equal(passed.filter((p) => p.leadId === got.leadId).length, 0);
+});
+
+test("QA m12: a rotation lead that found nobody (everyone in its pool left) can be taken by any agent", db, async () => {
+  const f = await form({ mode: "one", agentIds: [GONE] });
+  const got = await lead(f.token);
+  assert.equal(got.assignedTo, null);
+  const seen = (await lib.capturedLeads(SFS, asBilal)).find((l) => l.id === got.leadId);
+  assert.ok(seen && seen.canTake, "Bilal sees it and may take it");
+  assert.equal(await lib.takeLead(SFS, asBilal, got.leadId), true);
+  const m = await form({ name: "By hand", mode: "manual" });
+  const byHand = await lead(m.token, { phone: "971509990001" });
+  assert.equal(await lib.takeLead(SFS, asAisha, byHand.leadId), false, "a by-hand lead waits for an admin");
+});

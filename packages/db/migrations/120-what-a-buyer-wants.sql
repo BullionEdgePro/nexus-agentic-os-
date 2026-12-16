@@ -13,6 +13,9 @@
 -- Additive and safe to re-run. Existing deals want nothing yet.
 -- Spec: docs/superpowers/specs/2026-12-16-matchmaking-design.md "Data"
 
+begin;
+set local lock_timeout = '5s';
+
 alter table property_deals add column if not exists budget_min_aed numeric(14, 2) check (budget_min_aed >= 0);
 alter table property_deals add column if not exists want_communities text[] not null default '{}';
 alter table property_deals add column if not exists want_property_types text[] not null default '{}';
@@ -26,3 +29,5 @@ alter table property_deals add constraint property_deals_bedrooms_range
 alter table property_deals drop constraint if exists property_deals_budget_range;
 alter table property_deals add constraint property_deals_budget_range
   check (budget_min_aed is null or budget_aed is null or budget_min_aed <= budget_aed);
+
+commit;

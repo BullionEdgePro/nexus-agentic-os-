@@ -26,6 +26,8 @@ import { getPool, withAllTenants, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import type { Actor, Viewer } from "./workflow-board.js";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Customer documents and agreements with e-sign (16 Dec 2026).
  * Spec: docs/superpowers/specs/2026-12-16-documents-and-agreements-design.md
@@ -133,6 +135,7 @@ export async function addDocument(
 }
 
 export async function listDocuments(organizationId: string, viewer: Viewer, owner: DocumentOwner): Promise<CustomerDocument[] | null> {
+  if (!UUID.test(owner.id)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     if (!(await mayUse(organizationId, viewer, owner))) return null;
     const { rows } = await getPool().query<DocRow>(
@@ -162,6 +165,7 @@ export async function documentFile(
   viewer: Viewer,
   documentId: string
 ): Promise<{ fileName: string; mime: DocumentMime; bytes: Uint8Array<ArrayBuffer> } | null> {
+  if (!UUID.test(documentId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const d = await liveDocument(organizationId, documentId);
     if (!d || !(await mayUse(organizationId, viewer, d.owner))) return null;
@@ -175,6 +179,7 @@ export async function documentFile(
 
 /** Remove (keep the row, stop serving it): an admin or whoever added it. */
 export async function removeDocument(organizationId: string, viewer: Viewer, actor: Actor, documentId: string): Promise<boolean> {
+  if (!UUID.test(documentId)) return false; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const d = await liveDocument(organizationId, documentId);
     if (!d || !(await mayUse(organizationId, viewer, d.owner))) return false;
@@ -235,6 +240,7 @@ export type TemplateInput = { name: string; fields: TemplateField[]; signerRoles
 
 /** The form builder's save: a new template (id null) or an edit. Agreements already made keep their own copy. */
 export async function saveAgreementTemplate(organizationId: string, templateId: string | null, t: TemplateInput): Promise<AgreementTemplate | null> {
+  if (templateId !== null && !UUID.test(templateId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const params = [organizationId, t.name, JSON.stringify(t.fields), t.signerRoles, t.terms, t.active];
     const { rows } = templateId
@@ -323,7 +329,8 @@ async function loadAgreements(organizationId: string, viewer: Viewer, where: str
         email: s.email,
         signedAt: iso(s.signed_at),
         openedAt: iso(s.opened_at),
-        url: r.status === "sent" && !s.signed_at ? `/sign/${s.token}` : null,
+        // Only until the signer has it open: then it is theirs alone (QA S8).
+        url: r.status === "sent" && !s.signed_at && !s.opened_at ? `/sign/${s.token}` : null,
       })),
   }));
 }
@@ -339,6 +346,7 @@ async function dealSeen(organizationId: string, viewer: Viewer, dealId: string):
 }
 
 export async function dealAgreements(organizationId: string, viewer: Viewer, dealId: string): Promise<Agreement[] | null> {
+  if (!UUID.test(dealId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     if (!(await dealSeen(organizationId, viewer, dealId))) return null;
     return loadAgreements(organizationId, viewer, "a.deal_id = $2", [dealId]);
@@ -400,6 +408,7 @@ export async function startAgreement(
   dealId: string,
   templateId: string
 ): Promise<Agreement | { refused: string } | null> {
+  if (!UUID.test(dealId) || !UUID.test(templateId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     if (!(await dealSeen(organizationId, viewer, dealId))) return null;
     const pool = getPool();
@@ -489,6 +498,7 @@ export async function updateAgreement(
   agreementId: string,
   change: { values?: unknown; signers?: unknown }
 ): Promise<Agreement | { refused: string } | null> {
+  if (!UUID.test(agreementId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const pool = getPool();
     const row = await agreementRow(organizationId, agreementId);
@@ -497,7 +507,7 @@ export async function updateAgreement(
     if (change.values !== undefined) {
       const parsed = parseFieldValues(row.fields, change.values);
       if ("error" in parsed) return { refused: parsed.error };
-      await pool.query(`update agreements set fields = $2::jsonb where id = $1`, [agreementId, JSON.stringify(parsed.fields)]);
+      await pool.query(`update agreements set fields = $2::jsonb where id = $1 and status = 'draft'`, [agreementId, JSON.stringify(parsed.fields)]); // QA m9
     }
     if (change.signers !== undefined) {
       const { rows: roles } = await pool.query<{ role: string }>(
@@ -508,7 +518,8 @@ export async function updateAgreement(
       if ("error" in parsed) return { refused: parsed.error };
       for (const s of parsed.signers) {
         await pool.query(
-          `update agreement_signers set name = $3, phone = $4, email = $5 where agreement_id = $1 and role = $2`,
+          `update agreement_signers s set name = $3, phone = $4, email = $5
+            where s.agreement_id = $1 and s.role = $2 and exists (select 1 from agreements a where a.id = $1 and a.status = 'draft')`,
           [agreementId, s.role, s.name, s.phone, s.email]
         );
       }
@@ -519,11 +530,23 @@ export async function updateAgreement(
 
 /** Freeze a complete draft and open its signing links. */
 export async function sendAgreement(organizationId: string, viewer: Viewer, agreementId: string): Promise<Agreement | { refused: string } | null> {
+  if (!UUID.test(agreementId)) return null; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const pool = getPool();
     const row = await agreementRow(organizationId, agreementId);
     if (!row || !canChange(row, viewer)) return null;
     if (row.status !== "draft") return { refused: SENT };
+    if (!termsReady(row.terms)) {
+      // A draft started before an admin pasted the form's terms takes them now (QA W1).
+      const { rows: t } = await pool.query<{ terms: string }>(
+        `select t.terms from agreements a join agreement_templates t on t.id = a.template_id where a.id = $1`,
+        [agreementId]
+      );
+      if (t[0] && termsReady(t[0].terms)) {
+        await pool.query(`update agreements set terms = $2 where id = $1 and status = 'draft'`, [agreementId, t[0].terms]);
+        row.terms = t[0].terms;
+      }
+    }
     if (!termsReady(row.terms)) {
       return { refused: "The terms are not filled in yet — an admin pastes them into this form's template (Agreements → Templates)." };
     }
@@ -551,6 +574,7 @@ export async function sendAgreement(organizationId: string, viewer: Viewer, agre
 
 /** Void a draft or sent agreement; its links stop working. A signed one stays signed. */
 export async function voidAgreement(organizationId: string, viewer: Viewer, agreementId: string): Promise<boolean> {
+  if (!UUID.test(agreementId)) return false; // a bad id in the address finds nothing (QA S1)
   return withTenant(organizationId, async () => {
     const row = await agreementRow(organizationId, agreementId);
     if (!row || !canChange(row, viewer)) return false;
@@ -610,7 +634,7 @@ async function signerByToken(token: string) {
   const { rows } = await getPool().query<{ id: string; agreement_id: string; organization_id: string }>(
     `select s.id, s.agreement_id, s.organization_id
        from agreement_signers s join agreements a on a.id = s.agreement_id
-      where s.token = $1 and a.status in ('sent', 'signed') and s.expires_at > now()`,
+      where s.token = $1 and a.status in ('sent', 'signed') and (s.expires_at > now() or s.signed_at is not null)`,
     [token]
   );
   return rows[0] ?? null;
@@ -621,8 +645,21 @@ export async function agreementForSigner(token: string): Promise<{ organizationI
   return withAllTenants("agreement signing link: the token names its business", async () => {
     const s = await signerByToken(token);
     if (!s) return null;
-    await getPool().query(`update agreement_signers set opened_at = coalesce(opened_at, now()) where id = $1`, [s.id]);
     return { organizationId: s.organization_id, agreementId: s.agreement_id, view: await signingView(s.agreement_id, token) };
+  });
+}
+
+/**
+ * The signing page, open in a person's browser, says so (QA m11: reading the
+ * link no longer counts — a WhatsApp preview reads it too). From then on staff
+ * no longer see that signer's link (QA S8).
+ */
+export async function markSignerOpened(token: string): Promise<boolean> {
+  return withAllTenants("agreement signing link: opened", async () => {
+    const s = await signerByToken(token);
+    if (!s) return false;
+    await getPool().query(`update agreement_signers set opened_at = coalesce(opened_at, now()) where id = $1`, [s.id]);
+    return true;
   });
 }
 

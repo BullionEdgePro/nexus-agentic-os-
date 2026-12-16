@@ -13,6 +13,8 @@ import { LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type Lead
 export type TeamPick = { id: string; fullName: string };
 export type FormWithLinks = LeadFormView & { url: string; webhookUrl: string };
 
+const CHANNEL_WORDS = { email: "by email", whatsapp: "by WhatsApp", phone: "by phone" } as const;
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" });
 
@@ -38,9 +40,15 @@ export function LeadList(props: {
             <div className="ld-main">
               <strong dir="auto">{l.name}</strong>
               <span className="ld-meta">
-                From {l.source} · {when(l.createdAt)}
+                From {l.source}
+                {l.channel ? ` ${CHANNEL_WORDS[l.channel]}` : ""} · {when(l.createdAt)}
                 {l.returningCustomer ? " · Returning customer" : ""}
               </span>
+              {l.unit ? (
+                <span className="ld-meta" dir="auto">
+                  About {l.unit.title}
+                </span>
+              ) : null}
               {l.message ? (
                 <span className="ld-message" dir="auto">
                   {l.message}
@@ -158,9 +166,20 @@ function FormFields({ value, onChange, team }: { value: LeadFormFields; onChange
 function FormCard({ form, team, onSave }: { form: FormWithLinks; team: TeamPick[]; onSave: (id: string | null, f: LeadFormFields) => Promise<void> }) {
   const [qr, setQr] = useState<string | null>(null);
   const [editing, setEditing] = useState<LeadFormFields | null>(null);
-  const { id, url, webhookUrl, token, createdAt, leadsThisWeek, ...fields } = form;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { id, url, webhookUrl, token, createdAt, leadsThisWeek, builtIn, ...fields } = form;
   void token;
   void createdAt;
+  // Save and Switch say when they fail, and a second tap waits for the first (QA W3).
+  const save = (next: LeadFormFields, then?: () => void) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    onSave(id, next)
+      .then(() => then?.(), (e: unknown) => setError(readableError(e)))
+      .finally(() => setBusy(false));
+  };
   const who =
     form.mode === "manual"
       ? "An admin gives each one out"
@@ -176,27 +195,42 @@ function FormCard({ form, team, onSave }: { form: FormWithLinks; team: TeamPick[
           {form.passAfterMinutes ? ` · Pass on after ${form.passAfterMinutes} min` : ""} · {leadsThisWeek} this week
           {form.active ? "" : " · switched off"}
         </span>
-        <span className="ld-meta">Form link: {url}</span>
-        <span className="ld-meta">Webhook (Zapier, Google Ads, your website — POST name, phone, email, message): {webhookUrl}</span>
+        {builtIn ? (
+          <span className="ld-meta">Enquiries on your Bayut and dubizzle listings come in by themselves, to the listing's own agent first.</span>
+        ) : (
+          <>
+            <span className="ld-meta">Form link: {url}</span>
+            <span className="ld-meta">Webhook (Zapier, Google Ads, your website — POST name, phone, email, message): {webhookUrl}</span>
+          </>
+        )}
       </div>
       <div className="kit-pills">
-        <button type="button" className="kit-pill quiet" onClick={() => navigator.clipboard?.writeText(url)}>
-          Copy link
-        </button>
-        <button
-          type="button"
-          className="kit-pill quiet"
-          onClick={() => QRCode.toString(url, { type: "svg", margin: 1, width: 220 }).then(setQr, () => setQr(null))}
-        >
-          QR code
-        </button>
+        {builtIn ? null : (
+          <>
+            <button type="button" className="kit-pill quiet" onClick={() => navigator.clipboard?.writeText(url)}>
+              Copy link
+            </button>
+            <button
+              type="button"
+              className="kit-pill quiet"
+              onClick={() => QRCode.toString(url, { type: "svg", margin: 1, width: 220 }).then(setQr, () => setQr(null))}
+            >
+              QR code
+            </button>
+          </>
+        )}
         <button type="button" className="kit-pill quiet" onClick={() => setEditing(fields)}>
           Change
         </button>
-        <button type="button" className="kit-pill quiet" onClick={() => void onSave(id, { ...fields, active: !form.active })}>
+        <button type="button" className="kit-pill quiet" disabled={busy} onClick={() => save({ ...fields, active: !form.active })}>
           {form.active ? "Switch off" : "Switch on"}
         </button>
       </div>
+      {error ? (
+        <p className="wf-board-hint wf-proposal-error" role="alert">
+          {error}
+        </p>
+      ) : null}
       {qr ? (
         // Generated here from the link above; print it for an open house or a sign board.
         <div className="ld-qr" dangerouslySetInnerHTML={{ __html: qr }} />
@@ -205,8 +239,8 @@ function FormCard({ form, team, onSave }: { form: FormWithLinks; team: TeamPick[
         <div className="ld-edit">
           <FormFields value={editing} onChange={setEditing} team={team} />
           <div className="kit-pills">
-            <button type="button" className="kit-pill" onClick={() => void onSave(id, editing).then(() => setEditing(null))}>
-              Save
+            <button type="button" className="kit-pill" disabled={busy} onClick={() => save(editing, () => setEditing(null))}>
+              {busy ? "Saving…" : "Save"}
             </button>
             <button type="button" className="kit-pill quiet" onClick={() => setEditing(null)}>
               Cancel
@@ -221,6 +255,8 @@ function FormCard({ form, team, onSave }: { form: FormWithLinks; team: TeamPick[
 export function LeadFormsEditor({ forms, team, onSave }: { forms: FormWithLinks[]; team: TeamPick[]; onSave: (id: string | null, f: LeadFormFields) => Promise<void> }) {
   const [draft, setDraft] = useState<LeadFormFields>(EMPTY);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState(false);
   return (
     <>
       <ul className="ld-list">
@@ -236,18 +272,32 @@ export function LeadFormsEditor({ forms, team, onSave }: { forms: FormWithLinks[
             {error}
           </p>
         ) : null}
+        {made ? (
+          <p className="wf-board-hint" role="status">
+            Made. Its link and QR code are in the list above.
+          </p>
+        ) : null}
         <button
           type="button"
           className="kit-pill"
+          disabled={busy}
           onClick={() => {
+            if (busy) return;
+            setBusy(true);
             setError(null);
-            onSave(null, draft).then(
-              () => setDraft(EMPTY),
-              (e: unknown) => setError(readableError(e))
-            );
+            setMade(false);
+            onSave(null, draft)
+              .then(
+                () => {
+                  setDraft(EMPTY);
+                  setMade(true);
+                },
+                (e: unknown) => setError(readableError(e))
+              )
+              .finally(() => setBusy(false));
           }}
         >
-          Make the form
+          {busy ? "Making…" : "Make the form"}
         </button>
       </div>
     </>
