@@ -1,0 +1,97 @@
+/**
+ * The agency website's routes (16 Dec 2026). The admin's switch: only the
+ * owner or a business admin; switching on the first time makes a "Website
+ * enquiries" lead form. The public site: the business's page, photos of shown
+ * units only, and an enquiry that lands in Leads through that form.
+ */
+import { test, mock, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { Hono } from "hono";
+
+const SFS = { id: "org-sfs", slug: "sfs-international", name: "SFS International" };
+const U = "00000000-0000-4000-8000-0000000000c1";
+const PH = "00000000-0000-4000-8000-0000000000c2";
+const TOKEN = "T".repeat(43);
+const calls = [];
+let settings;
+let site;
+
+mock.module("@nexus/db", {
+  exports: {
+    findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
+    websiteSettings: async () => settings,
+    saveWebsiteSettings: async (org, f, formId) => (calls.push(["save", f.enabled, formId]), (settings = { ...f, leadFormId: formId ?? settings.leadFormId })),
+    createLeadForm: async (org, actor, fields) => (calls.push(["form", fields.name, fields.source, actor]), { id: "form-1" }),
+    publicWebsite: async (slug) => (slug === SFS.slug ? site : null),
+    websitePhoto: async (slug, unit, photo) => (unit === U && photo === PH ? new Uint8Array([1, 2, 3]) : null),
+    websiteUnitTitle: async (slug, unit) => (unit === U ? "2BR in Marina" : null),
+    captureLead: async (token, lead) => (calls.push(["lead", token, lead.name, lead.message]), { assignedTo: null, source: "Website", returningCustomer: false }),
+  },
+});
+mock.module(new URL("../src/lib/public-limit.ts", import.meta.url).href, {
+  exports: { LEADS_PER_SENDER: 10, overPublicLimit: async () => false },
+});
+mock.module(new URL("../src/services/push-dispatcher.ts", import.meta.url).href, { exports: { notifyNewLead: async () => undefined } });
+
+const { websiteRoute, websitePublicRoute } = await import("../src/routes/agency-website.ts");
+
+const STAFF = { sub: "s", role: "employee", employeeId: "e1", organizationId: SFS.id, organizationSlug: SFS.slug };
+const BIZ_ADMIN = { ...STAFF, businessAdmin: true };
+const OWNER = { sub: "o", role: "operator", adminId: "a1" };
+const admin = (scope, method, path, body) => {
+  const app = new Hono();
+  app.use("*", async (c, next) => (c.set("scope", scope), next()));
+  app.route("/", websiteRoute);
+  return app.request(path, body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+};
+const pub = (method, path, body) => {
+  const app = new Hono();
+  app.route("/", websitePublicRoute);
+  return app.request(path, body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+};
+
+beforeEach(() => {
+  calls.length = 0;
+  settings = { enabled: false, headline: null, about: null, leadFormId: null };
+  site = { businessName: "SFS International", headline: null, about: null, orn: "123", leadToken: TOKEN, listings: [], offPlan: [] };
+});
+
+test("staff of the business see the website and its link; only the owner or a business admin changes it", async () => {
+  assert.deepEqual(await (await admin(STAFF, "GET", "/sfs-international/website")).json(), { settings, path: "/site/sfs-international", canEdit: false });
+  assert.equal((await admin({ ...STAFF, organizationId: "org-other" }, "GET", "/sfs-international/website")).status, 403);
+  assert.equal((await admin(STAFF, "PUT", "/sfs-international/website", { enabled: true })).status, 403);
+  const got = await (await admin(BIZ_ADMIN, "GET", "/sfs-international/website")).json();
+  assert.deepEqual(got, { settings, path: "/site/sfs-international", canEdit: true });
+});
+
+test("switching on the first time makes the Website enquiries form; later saves reuse it", async () => {
+  assert.equal((await admin(OWNER, "PUT", "/sfs-international/website", { enabled: true, headline: "Homes" })).status, 200);
+  assert.deepEqual(calls[0], ["form", "Website enquiries", "Website", { adminId: "a1" }]);
+  assert.deepEqual(calls[1], ["save", true, "form-1"]);
+  calls.length = 0;
+  await admin(OWNER, "PUT", "/sfs-international/website", { enabled: false });
+  assert.deepEqual(calls, [["save", false, null]]);
+  assert.equal((await admin(OWNER, "PUT", "/sfs-international/website", { enabled: "on" })).status, 400);
+});
+
+test("the public site: the page, photos of shown units only, nothing for a site that is off", async () => {
+  const res = await pub("GET", "/sfs-international");
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).businessName, "SFS International");
+  assert.equal("leadToken" in (await (await pub("GET", "/sfs-international")).json()), false, "the form's key stays server-side");
+  assert.equal((await pub("GET", "/nope")).status, 404);
+  const photo = await pub("GET", `/sfs-international/photos/${U}/${PH}.jpg`);
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get("content-type"), "image/jpeg");
+  assert.equal((await pub("GET", `/sfs-international/photos/${U}/${U}.jpg`)).status, 404);
+});
+
+test("an enquiry lands in Leads, naming the listing it was about", async () => {
+  const res = await pub("POST", "/sfs-international/enquiry", { name: "Sara Khan", phone: "+971 50 111 2233", message: "Is it free in March?", unitId: U });
+  assert.equal(res.status, 201);
+  assert.deepEqual(calls.at(-1), ["lead", TOKEN, "Sara Khan", "About 2BR in Marina: Is it free in March?"]);
+  assert.equal((await pub("POST", "/sfs-international/enquiry", { phone: "+971501112233" })).status, 400);
+  assert.equal((await pub("POST", "/sfs-international/enquiry", { name: "Bot", phone: "1", website: "spam.test" })).status, 200, "a bot is thanked, nothing kept");
+  site = { ...site, leadToken: null };
+  assert.equal((await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233" })).status, 404);
+});

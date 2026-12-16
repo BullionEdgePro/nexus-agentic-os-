@@ -34,6 +34,7 @@ import { leadFormsPublicRoute } from "./routes/lead-forms-public.js";
 import { leadsRoute } from "./routes/leads.js";
 import { staffAccessRoute } from "./routes/staff-access.js";
 import { offPlanRoute } from "./routes/offplan.js";
+import { websitePublicRoute, websiteRoute } from "./routes/agency-website.js";
 import { calendarRoute } from "./routes/calendar.js";
 import { agreementsRoute } from "./routes/agreements.js";
 import { agreementsPublicRoute } from "./routes/agreements-public.js";
@@ -95,6 +96,8 @@ app.use("/proposals/*", cors({ origin: env.webOrigins }));
 // A lead form (16 Dec 2026) is posted to from the business's own website, Zapier
 // and Google Ads: any origin, and no cookie goes with it -- the form's token is the key.
 app.use("/lead-forms/*", cors({ origin: "*" }));
+// The agency website (16 Dec 2026): read by the website's own pages, no cookie.
+app.use("/site/*", cors({ origin: env.webOrigins }));
 app.use("/agreements/*", cors({ origin: env.webOrigins }));
 
 // Every /api/* route serves tenant data — conversations, contacts, metrics —
@@ -345,6 +348,8 @@ app.route("/portal-photos", portalPhotoRoute);
 app.route("/pocket-shares", pocketPublicRoute);
 app.route("/proposals", proposalsPublicRoute);
 app.route("/lead-forms", leadFormsPublicRoute);
+// The agency website's public page (16 Dec 2026): off until an admin switches it on.
+app.route("/site", websitePublicRoute);
 app.route("/agreements", agreementsPublicRoute);
 app.route("/api/organizations", organizationsRoute);
 // Same mount point: knowledge is addressed per organization
@@ -379,6 +384,7 @@ app.route("/api/organizations", workflowBoardRoute);
 app.route("/api/organizations", leadsRoute);
 app.route("/api/organizations", staffAccessRoute);
 app.route("/api/organizations", offPlanRoute);
+app.route("/api/organizations", websiteRoute);
 app.route("/api/organizations", calendarRoute);
 app.route("/api/organizations", agreementsRoute);
 app.route("/api/organizations", clientDeskRoute);

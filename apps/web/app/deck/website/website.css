@@ -1,0 +1,15 @@
+/* Website (16 Dec 2026): the agency website's switch, in the console's REM look. */
+.deck-root .web-card { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+.deck-root .web-state { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+.deck-root .web-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pebble, #9aa7b5); }
+.deck-root .web-on .web-dot { background: #1f9d55; box-shadow: 0 0 0 4px rgba(31, 157, 85, .15); }
+.deck-root .web-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.deck-root .web-link code { padding: 7px 10px; border: 1px solid var(--hairline, #e3e9f0); border-radius: 8px; background: var(--marble, #f4f7fb); font-size: 13px; word-break: break-all; }
+.deck-root .web-form { display: flex; flex-direction: column; gap: 12px; }
+.deck-root .web-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--slate, #5b6b7d); }
+.deck-root .web-form input:not([type="checkbox"]), .deck-root .web-form textarea {
+  padding: 9px 12px; border: 1px solid var(--hairline, #e3e9f0); border-radius: 10px; font: inherit; color: var(--ink, #10243a); background: var(--paper, #fff);
+}
+.deck-root .web-form .web-switch { flex-direction: row; align-items: center; gap: 8px; color: var(--ink, #10243a); font-size: 14px; }
+.deck-root .web-row { display: flex; align-items: center; gap: 12px; }
+.deck-root .web-msg { font-size: 13px; color: var(--slate, #5b6b7d); }

@@ -3186,6 +3186,18 @@ export function saveOffPlanProject(slug: BusinessSlug, id: string | null, fields
 export function deleteOffPlanProject(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/offplan-projects/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
+/** The agency website (16 Dec 2026): its switch, headline and public link. */
+export type WebsiteView = {
+  settings: { enabled: boolean; headline: string | null; about: string | null; leadFormId: string | null };
+  path: string;
+  canEdit: boolean;
+};
+export function getWebsite(slug: BusinessSlug): Promise<WebsiteView> {
+  return request(`/api/organizations/${slug}/website`);
+}
+export function saveWebsite(slug: BusinessSlug, fields: { enabled: boolean; headline: string; about: string }): Promise<WebsiteView> {
+  return request(`/api/organizations/${slug}/website`, { method: "PUT", body: JSON.stringify(fields) });
+}
 /** REM's teams and permission sets (16 Dec 2026): the owner or a business admin keeps them on Team. */
 export type StaffTeamView = TeamFields & { id: string };
 export type PermissionSetView = PermissionSetFields & { id: string; staffIds: string[] };

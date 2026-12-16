@@ -1,0 +1,184 @@
+import { portalProblems, websiteShows, type OffPlanProject, type WebsiteSettingsFields } from "@nexus/shared";
+import { getPool, withAllTenants, withTenant } from "./client.js";
+import { listOffPlan } from "./offplan.js";
+import { listingContext } from "./portal-listings.js";
+import { unitsWhere, type Viewer } from "./workflow-board.js";
+
+/**
+ * The agency website (16 Dec 2026, migration 132). Off until an admin switches
+ * it on. What goes public: units that pass Bayut's advert checks and are not
+ * pocket listings (never the owner, the building's unit number, the notes or
+ * the reference), and off-plan projects still selling (never the team notes).
+ */
+const EVERYONE: Viewer = { employeeId: null, seesAll: true };
+const SLUG = /^[a-z0-9-]{1,60}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type WebsiteSettings = WebsiteSettingsFields & { leadFormId: string | null };
+
+export type WebsiteListing = {
+  id: string;
+  title: string;
+  description: string;
+  purpose: "rent" | "sale";
+  priceAed: number;
+  propertyType: string;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  sizeSqft: number;
+  furnishing: string | null;
+  community: string;
+  subCommunity: string | null;
+  amenities: string[];
+  photoIds: string[];
+  agent: { name: string; brn: string; whatsapp: string | null };
+  permitNumber: string;
+};
+export type PublicOffPlan = Omit<OffPlanProject, "notes">;
+export type PublicWebsite = {
+  businessName: string;
+  headline: string | null;
+  about: string | null;
+  orn: string | null;
+  leadToken: string | null;
+  listings: WebsiteListing[];
+  offPlan: PublicOffPlan[];
+};
+
+export async function websiteSettings(organizationId: string): Promise<WebsiteSettings> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(`select enabled, headline, about, lead_form_id from agency_websites where organization_id = $1`, [organizationId]);
+    const r = rows[0];
+    return r
+      ? { enabled: r.enabled, headline: r.headline ?? null, about: r.about ?? null, leadFormId: r.lead_form_id ? String(r.lead_form_id) : null }
+      : { enabled: false, headline: null, about: null, leadFormId: null };
+  });
+}
+
+/** leadFormId null keeps the form already linked. */
+export async function saveWebsiteSettings(organizationId: string, f: WebsiteSettingsFields, leadFormId: string | null): Promise<WebsiteSettings> {
+  return withTenant(organizationId, async () => {
+    await getPool().query(
+      `insert into agency_websites (organization_id, enabled, headline, about, lead_form_id)
+       values ($1, $2, $3, $4, $5)
+       on conflict (organization_id) do update
+         set enabled = excluded.enabled, headline = excluded.headline, about = excluded.about,
+             lead_form_id = coalesce(excluded.lead_form_id, agency_websites.lead_form_id), updated_at = now()`,
+      [organizationId, f.enabled, f.headline, f.about, leadFormId]
+    );
+    return websiteSettings(organizationId);
+  });
+}
+
+const waDigits = (n: string | null) => {
+  const d = n && !/[a-z]/i.test(n) ? n.replace(/\D/g, "") : "";
+  return d.length >= 6 && d.length <= 20 ? d : null;
+};
+const todayIn = (timezone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+
+/** The switched-on site's business, or null (one answer for every reason). */
+async function siteOrg(slug: string) {
+  if (!SLUG.test(slug)) return null;
+  return withAllTenants("agency website: the address names its business", async () => {
+    const { rows } = await getPool().query(
+      `select o.id, o.name, o.timezone, w.headline, w.about, f.token as lead_token
+         from organizations o
+         join agency_websites w on w.organization_id = o.id and w.enabled
+         left join lead_forms f on f.id = w.lead_form_id and f.active
+        where o.slug = $1 and o.is_active`,
+      [slug]
+    );
+    return rows[0] ?? null;
+  });
+}
+
+/** Units the site may show, read inside withTenant. */
+async function shownUnits(organizationId: string, timezone: string, unitId?: string) {
+  const units = unitId
+    ? await unitsWhere(organizationId, EVERYONE, "u.closed_at is null and u.id = $4", [unitId])
+    : await unitsWhere(organizationId, EVERYONE, "u.closed_at is null", []);
+  const today = todayIn(timezone);
+  const shown: { unit: (typeof units)[number]; orn: string | null }[] = [];
+  for (const unit of units) {
+    const ctx = await listingContext(organizationId, unit, today, false);
+    if (websiteShows(unit, portalProblems(unit, ctx))) shown.push({ unit, orn: ctx.orn });
+  }
+  return shown;
+}
+
+export async function publicWebsite(slug: string): Promise<PublicWebsite | null> {
+  const org = await siteOrg(slug);
+  if (!org) return null;
+  const organizationId = String(org.id);
+  return withTenant(organizationId, async () => {
+    const shown = await shownUnits(organizationId, org.timezone);
+    const agentIds = [...new Set(shown.map((s) => s.unit.agent!.id))];
+    const { rows: agents } = agentIds.length
+      ? await getPool().query(`select id, full_name, brn, whatsapp_number from employees where organization_id = $1 and id = any($2::uuid[])`, [organizationId, agentIds])
+      : { rows: [] as Record<string, unknown>[] };
+    const agentOf = new Map(agents.map((a) => [String(a.id), a]));
+    const listings: WebsiteListing[] = [];
+    for (const { unit } of shown) {
+      const a = agentOf.get(unit.agent!.id);
+      if (!a?.brn) continue;
+      listings.push({
+        id: unit.id,
+        title: unit.title!,
+        description: unit.description!,
+        purpose: unit.purpose!,
+        priceAed: unit.priceAed!,
+        propertyType: unit.propertyType!,
+        bedrooms: unit.bedrooms,
+        bathrooms: unit.bathrooms,
+        sizeSqft: unit.sizeSqft!,
+        furnishing: unit.furnishing,
+        community: unit.community!,
+        subCommunity: unit.subCommunity,
+        amenities: unit.amenities,
+        photoIds: unit.photos.map((p) => p.id),
+        agent: { name: String(a.full_name), brn: String(a.brn), whatsapp: waDigits((a.whatsapp_number as string | null) ?? null) },
+        permitNumber: unit.permitNumber!,
+      });
+    }
+    const offPlan = (await listOffPlan(organizationId))
+      .filter((p) => p.status === "launching" || p.status === "selling")
+      .map(({ notes: _notes, ...p }) => p);
+    return {
+      businessName: String(org.name),
+      headline: org.headline ?? null,
+      about: org.about ?? null,
+      orn: shown[0]?.orn ?? null,
+      leadToken: org.lead_token ? String(org.lead_token) : null,
+      listings,
+      offPlan,
+    };
+  });
+}
+
+/** One photo of a unit the site shows, or null. */
+export async function websitePhoto(slug: string, unitId: string, photoId: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!UUID.test(unitId) || !UUID.test(photoId)) return null;
+  const org = await siteOrg(slug);
+  if (!org) return null;
+  const organizationId = String(org.id);
+  return withTenant(organizationId, async () => {
+    if ((await shownUnits(organizationId, org.timezone, unitId)).length === 0) return null;
+    const { rows } = await getPool().query<{ bytes: Buffer }>(`select bytes from unit_photos where organization_id = $1 and unit_id = $2 and id = $3`, [
+      organizationId,
+      unitId,
+      photoId,
+    ]);
+    return rows[0] ? new Uint8Array(rows[0].bytes) : null;
+  });
+}
+
+/** Which unit an enquiry is about, by title, only if the site shows it. */
+export async function websiteUnitTitle(slug: string, unitId: string): Promise<string | null> {
+  if (!UUID.test(unitId)) return null;
+  const org = await siteOrg(slug);
+  if (!org) return null;
+  return withTenant(String(org.id), async () => {
+    const [found] = await shownUnits(String(org.id), org.timezone, unitId);
+    return found?.unit.title ?? null;
+  });
+}
