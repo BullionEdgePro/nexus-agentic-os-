@@ -7,6 +7,7 @@ export * from "./status.js";
 export * from "./buckets.js";
 export * from "./board.js";
 export * from "./add-unit.js";
+export * from "./matchmaking.js";
 
 /**
  * Which businesses have a workflow drawn (2 Nov 2026): only SFS International,
