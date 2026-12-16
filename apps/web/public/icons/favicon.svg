@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- Nexus, the browser-tab icon (1 Nov 2026): the glass hexagon on warm
-       near-black, in the iPhone app-icon style. The PNG sizes are drawn from
+  <!-- Nexus, the browser-tab icon (1 Nov 2026): the glass hexagon on REM navy
+       (16 Dec 2026; before that warm near-black), in the iPhone app-icon style. The PNG sizes are drawn from
        the same design (public/icons/*.png). -->
   <defs>
     <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2C2821"/>
-      <stop offset="1" stop-color="#0C0B09"/>
+      <stop offset="0" stop-color="#0A4879"/>
+      <stop offset="1" stop-color="#04121F"/>
     </linearGradient>
     <radialGradient id="glow" cx="0.3" cy="0" r="0.75">
       <stop offset="0" stop-color="#F4F7FB" stop-opacity="0.16"/>
       <stop offset="1" stop-color="#F4F7FB" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFDF7"/>
-      <stop offset="1" stop-color="#D6CBBA"/>
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#BFDDF5"/>
     </linearGradient>
     <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#F6DA70"/>
-      <stop offset="1" stop-color="#C99628"/>
+      <stop offset="0" stop-color="#E2C894"/>
+      <stop offset="1" stop-color="#B49146"/>
     </linearGradient>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
@@ -36,7 +36,7 @@
   <!-- Shadow under the mark. -->
   <polygon points="32,15 49.2,24.9 49.2,44.7 32,54.6 14.8,44.7 14.8,24.9" fill="#000000" fill-opacity="0.55" filter="url(#drop)"/>
 
-  <!-- Frosted cream ring, the gap, and the mustard core. -->
+  <!-- Frosted ice ring, the gap, and the REM gold core. -->
   <polygon points="32,12.8 49.2,22.7 49.2,42.5 32,52.4 14.8,42.5 14.8,22.7" fill="url(#ring)"/>
   <polygon points="32,17.9 44.7,25.3 44.7,39.9 32,47.3 19.3,39.9 19.3,25.3" fill="#052844"/>
   <polygon points="32,20.7 42.3,26.7 42.3,38.6 32,44.5 21.7,38.6 21.7,26.7" fill="url(#core)"/>

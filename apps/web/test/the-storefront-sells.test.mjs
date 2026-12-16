@@ -119,18 +119,23 @@ test("signing in hands the console its own default, not the system's", () => {
   }
 });
 
-// Cream colours, a sunrise by day and a night sky after dark (spec §1).
-test("the storefront wears Cream: no colours of its own, no Clear Sky left", () => {
+// REM CRM's look (16 Dec 2026): the console's tokens, navy buttons, Inter
+// headlines, REM's coloured status tiles in the product shot, a navy band.
+test("the storefront wears REM's look: console tokens, navy buttons, Inter headlines", () => {
   const css = read("app/landing.css");
   const block = css.slice(css.indexOf(".deck-root.lp {"), css.indexOf("}", css.indexOf(".deck-root.lp {")));
   for (const own of ["--marble:", "--paper:", "--ink:", "--hairline:", "--slate:"]) assert.ok(!block.includes(own), own);
-  assert.match(block, /--lp-accent: var\(--st-forest\);/);
-  assert.doesNotMatch(css, /--sky|--btn-grad|--signal-deep/);
-  assert.doesNotMatch(css, /#(3b82f6|2563eb|1d4ed8|1e3a8a|93b4ff|eef2fb)\b/i);
+  assert.match(block, /--lp-accent: var\(--signal\);/);
+  assert.doesNotMatch(css, /#(2F5D50|E8C24A|B4532C|16140F|F3EFE8|FFFEFB)\b/i, "a Cream colour is left");
   assert.match(css, /html\[data-theme="dark"\] \.deck-root\.lp \{/);
-  // The console's own serif token: Instrument Serif, with its fallbacks.
-  assert.match(css, /\.lp-hero h1 \{[^}]*font-family: var\(--serif\)/);
-  assert.match(read("app/deck/deck.css"), /--serif: var\(--font-serif\), "Instrument Serif"/);
+  // No editorial serif any more: every headline and big number is Inter.
+  assert.doesNotMatch(css, /var\(--serif\)/);
+  assert.match(css, /\.lp-hero h1 \{[^}]*font-family: var\(--display\)/);
+  assert.match(css, /\.lp h2 \{[^}]*font-family: var\(--display\)/);
+  // The product shot's stages are REM's bold status tiles, one colour each.
+  for (const n of [1, 2, 3, 4]) assert.match(css, new RegExp(`\\.lp-app-stages span:nth-child\\(${n}\\) \\{[^}]*background: linear-gradient`), `tile ${n}`);
+  // The numbers band is REM navy.
+  assert.match(css, /\.lp-stat \{[^}]*background: linear-gradient\(160deg, #0A4879, #052844\)/);
   // Calm when asked: the twinkle and the pulses only move with motion welcome.
   const calm = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
   assert.match(calm, /animation: none/);

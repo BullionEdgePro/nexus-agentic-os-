@@ -258,19 +258,19 @@ html[data-rail="icons"] .deck-root.shell .rail-more .rail-label { display: none;
    over the upper half. The colour is the section's (toneOf in lib/nav.tsx),
    so Home, Work, People... read at a glance. */
 .rail-icon {
-  --tile-a: #7A7266;
-  --tile-b: #4A443A;
+  --tile-a: #64748B;
+  --tile-b: #475569;
   --tile-ink: #F4F7FB;
 }
-.rail-icon[data-tone="home"] { --tile-a: #F6DA70; --tile-b: #D9A93A; --tile-ink: #052844; }
-.rail-icon[data-tone="work"] { --tile-a: #4E8A74; --tile-b: #0A66C2; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="people"] { --tile-a: #C8693D; --tile-b: #9E4626; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="grow"] { --tile-a: #FFFDF7; --tile-b: #D6CBBA; --tile-ink: #052844; }
+.rail-icon[data-tone="home"] { --tile-a: #178BD6; --tile-b: #0A66C2; --tile-ink: #FFFFFF; }
+.rail-icon[data-tone="work"] { --tile-a: #2B74E0; --tile-b: #1550B8; --tile-ink: #FFFFFF; }
+.rail-icon[data-tone="people"] { --tile-a: #6E7CF0; --tile-b: #4338CA; --tile-ink: #FFFFFF; }
+.rail-icon[data-tone="grow"] { --tile-a: #E2C894; --tile-b: #C9A96E; --tile-ink: #052844; }
 .rail-icon[data-tone="ai-agent"] { --tile-a: #8E70C8; --tile-b: #5B4290; --tile-ink: #F4F7FB; }
 .rail-icon[data-tone="insights"] { --tile-a: #3F8A9B; --tile-b: #24606D; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="admin"] { --tile-a: #6E665A; --tile-b: #274B70; --tile-ink: #F4F7FB; }
+.rail-icon[data-tone="admin"] { --tile-a: #0A4879; --tile-b: #052844; --tile-ink: #FFFFFF; }
 .rail-icon[data-tone="you"] { --tile-a: #C76A84; --tile-b: #92405A; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="other"] { --tile-a: #7A7266; --tile-b: #4A443A; --tile-ink: #F4F7FB; }
+.rail-icon[data-tone="other"] { --tile-a: #64748B; --tile-b: #475569; --tile-ink: #FFFFFF; }
 
 .deck-root.shell .rail-icon {
   position: relative;

@@ -38,7 +38,7 @@
 .deck-root .cal-l-green { border-left-color: #2e7d4f; }
 .deck-root .cal-l-blue { border-left-color: #2f6db5; }
 .deck-root .cal-l-purple { border-left-color: #7a4bb0; }
-.deck-root .cal-l-grey { border-left-color: #8a8580; }
+.deck-root .cal-l-grey { border-left-color: #94A3B8; }
 .deck-root .cal-swatch { border-left-width: 6px; border-left-style: solid; }
 
 .deck-root .cal-panel { padding: 14px; border-radius: 16px; background: var(--pebble); display: flex; flex-direction: column; gap: 10px; }

@@ -37,8 +37,9 @@ test("the tab icon is the glass hexagon, sharp at any size", () => {
   const svg = read("../public/icons/favicon.svg");
   assert.match(svg, /^<svg[^>]*viewBox="0 0 64 64"/);
   assert.match(svg, /<linearGradient/, "no glass gradient");
-  assert.match(svg, /#16140F|#2C2821/i, "not on the warm near-black ground");
-  assert.match(svg, /#E8C24A|#F6DA70/i, "no mustard core");
+  assert.match(svg, /#0A4879/i, "not on the REM navy ground");
+  assert.doesNotMatch(svg, /#2C2821|#0C0B09|#FFFDF7|#D6CBBA/i, "a Cream colour is left");
+  assert.match(svg, /#E2C894/i, "no REM gold core");
   assert.match(svg, /<polygon[^>]*points=/, "no hexagon");
 });
 

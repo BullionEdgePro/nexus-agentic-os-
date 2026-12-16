@@ -17,9 +17,9 @@
 .ibx {
   /* Six soft faces. Fixed per person (see tintOf) so a customer is
      recognisable across visits without reading the name. */
-  --av1-bg: #F6E7B8;
+  --av1-bg: #F3E6C8;
   --av1-fg: #6B4E00;
-  --av2-bg: #E3EDE7;
+  --av2-bg: #E3F2FD;
   --av2-fg: #0A66C2;
   --av3-bg: #F4DDD2;
   --av3-fg: #8E3E1F;

@@ -1136,11 +1136,11 @@ html[data-theme="dark"] .deck-root:not(.pl-root) {
 
 /* The six customer faces, warmed for Warm Night. */
 html[data-theme="dark"] .ibx {
-  --av1-bg: #3A3118;
+  --av1-bg: #3A3322;
   --av1-fg: #D8BC85;
-  --av2-bg: #1E3029;
+  --av2-bg: #10304F;
   --av2-fg: #7CCBFF;
-  --av3-bg: #3B2418;
+  --av3-bg: #3A1A2A;
   --av3-fg: #F0A07A;
   --av4-bg: #2C2438;
   --av4-fg: #C9B6EC;

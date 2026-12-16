@@ -150,7 +150,7 @@ function SignaturePad({ canvasRef, onDrawn }: { canvasRef: React.RefObject<HTMLC
       g.lineWidth = 2.2;
       g.lineCap = "round";
       g.lineJoin = "round";
-      g.strokeStyle = "#1d1d1b";
+      g.strokeStyle = "#052844";
       if (!first) onDrawn(false);
     };
     fit();

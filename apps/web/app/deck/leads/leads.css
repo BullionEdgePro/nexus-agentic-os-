@@ -35,7 +35,7 @@
 .deck-root .ld-tile-count { font-size: 24px; font-weight: 700; line-height: 1; }
 .deck-root .ld-tile-all { background: linear-gradient(135deg, #5B63E6, #4338CA); }
 .deck-root .ld-tile-waiting { background: linear-gradient(135deg, #FFA07A, #F07F5A); color: #3B1206; }
-.deck-root .ld-tile-with-agent { background: linear-gradient(135deg, #2563EB, #1D4ED8); }
+.deck-root .ld-tile-with-agent { background: linear-gradient(135deg, #2B74E0, #1550B8); }
 .deck-root .ld-tile-contacted { background: linear-gradient(135deg, #15803D, #166534); }
 .deck-root .ld-tile-portals { background: linear-gradient(135deg, #0A4879, #052844); }
 .deck-root .ld-tile-forms { background: linear-gradient(135deg, #0F766E, #115E59); }

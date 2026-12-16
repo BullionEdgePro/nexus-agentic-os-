@@ -58,7 +58,8 @@
 }
 .admin-mark svg { width: 62%; height: 62%; }
 .admin-side-title {
-  font-family: var(--serif);
+  font-family: var(--display);
+  font-weight: 800;
   font-size: clamp(34px, 4vw, 46px);
   line-height: 1.02;
   letter-spacing: -.02em;
@@ -88,9 +89,9 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0));
 }
 .admin-tile svg { position: relative; z-index: 1; width: 20px; height: 20px; }
-.admin-tile.mustard { --tile-a: #F6DA70; --tile-b: #D9A93A; --tile-ink: #052844; }
-.admin-tile.forest { --tile-a: #4E8A74; --tile-b: #0A66C2; --tile-ink: #F4F7FB; }
-.admin-tile.terra { --tile-a: #C8693D; --tile-b: #9E4626; --tile-ink: #F4F7FB; }
+.admin-tile.mustard { --tile-a: #E2C894; --tile-b: #C9A96E; --tile-ink: #052844; }
+.admin-tile.forest { --tile-a: #2B74E0; --tile-b: #1550B8; --tile-ink: #FFFFFF; }
+.admin-tile.terra { --tile-a: #6E7CF0; --tile-b: #4338CA; --tile-ink: #FFFFFF; }
 
 /* ---------- the card ---------- */
 .admin-card {

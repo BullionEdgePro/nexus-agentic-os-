@@ -1,11 +1,10 @@
 /* ============================================================
-   THE FRONT PAGE — Cream
+   THE FRONT PAGE — REM CRM's look (16 Dec 2026; before that Cream)
    ============================================================
    The console's own tokens (deck.css), so the storefront and the
-   product always match, with a marketing voice on top: an editorial
-   serif for the headlines, the mono for spec labels, a warm sunrise
-   behind it by day and a night sky after dark, and the product shown
-   working (spec 2026-11-02-storefront-cream-design.md §1).
+   product always match: REM navy and sky blue, Inter headlines, REM's
+   bold coloured status tiles in the product shot, a navy numbers band,
+   a soft blue morning by day and a starlit navy night after dark.
 
    Everything decorative here is drawn with CSS or inline SVG — no image
    requests — and every loop stops under prefers-reduced-motion. */
@@ -14,29 +13,29 @@
   --lp-max: 1180px;
   /* The storefront's few tokens of its own, every one made from the
      console's, so Warm Night (deck.css) re-colours them too. */
-  --lp-accent: var(--st-forest);
-  --lp-on-accent: var(--on-forest);
-  --lp-tint: color-mix(in srgb, var(--st-forest) 11%, var(--paper));
-  --lp-wash: color-mix(in srgb, var(--st-forest) 18%, transparent);
-  --lp-glow-a: color-mix(in srgb, var(--st-mustard) 55%, transparent);
-  --lp-glow-b: color-mix(in srgb, var(--st-terra) 26%, transparent);
-  --lp-glow-c: color-mix(in srgb, var(--st-forest) 14%, transparent);
-  --lp-line: color-mix(in srgb, var(--ink) 20%, transparent);
-  --lp-pulse: var(--st-mustard);
-  --lp-pulse-glow: color-mix(in srgb, var(--st-terra) 45%, transparent);
+  --lp-accent: var(--signal);
+  --lp-on-accent: var(--on-accent);
+  --lp-tint: color-mix(in srgb, var(--sky) 12%, var(--paper));
+  --lp-wash: color-mix(in srgb, var(--sky) 30%, transparent);
+  --lp-glow-a: color-mix(in srgb, var(--sky) 34%, transparent);
+  --lp-glow-b: color-mix(in srgb, var(--st-mustard) 26%, transparent);
+  --lp-glow-c: color-mix(in srgb, var(--sky-deep) 16%, transparent);
+  --lp-line: color-mix(in srgb, var(--ink) 16%, transparent);
+  --lp-pulse: var(--sky);
+  --lp-pulse-glow: color-mix(in srgb, var(--sky) 55%, transparent);
   --lp-shadow: rgba(15, 40, 70, 0.22);
   background: var(--marble);
   /* clip, not hidden: hidden made this its own scroll box, and the sticky
      top bar stuck inside a box that never scrolls. */
   overflow-x: clip;
 }
-/* Warm Night: the sunrise dims to lamplight and the pulses glow brighter. */
+/* Navy Night: the morning dims to a deep blue and the pulses glow brighter. */
 html[data-theme="dark"] .deck-root.lp {
-  --lp-glow-a: color-mix(in srgb, var(--st-mustard) 16%, transparent);
-  --lp-glow-b: color-mix(in srgb, var(--st-terra) 12%, transparent);
-  --lp-glow-c: color-mix(in srgb, var(--st-forest) 10%, transparent);
+  --lp-glow-a: color-mix(in srgb, var(--sky) 18%, transparent);
+  --lp-glow-b: color-mix(in srgb, var(--st-mustard) 10%, transparent);
+  --lp-glow-c: color-mix(in srgb, var(--sky-deep) 12%, transparent);
   --lp-line: color-mix(in srgb, var(--ink) 16%, transparent);
-  --lp-pulse-glow: color-mix(in srgb, var(--st-mustard) 60%, transparent);
+  --lp-pulse-glow: color-mix(in srgb, var(--sky) 65%, transparent);
   --lp-shadow: rgba(2, 10, 20, 0.6);
 }
 .lp h1,
@@ -44,16 +43,19 @@ html[data-theme="dark"] .deck-root.lp {
 .lp h3 { text-wrap: balance; }
 .lp a { color: inherit; }
 
-/* The console's pills, in the WhatsApp green; the second choice is paper. */
+/* REM's buttons: navy by day (bright blue at night), 10px corners; the
+   second choice is paper. */
 .deck-root.lp .btn,
 .deck-root.lp .btn:hover {
-  background: var(--lp-accent);
+  background: var(--btn-grad, var(--lp-accent));
   color: var(--lp-on-accent);
-  box-shadow: 0 8px 20px -8px var(--lp-wash);
+  border-radius: var(--r-btn, 10px);
+  box-shadow: 0 10px 22px -10px var(--lp-wash);
 }
 .deck-root.lp .btn.ghost,
 .deck-root.lp .btn.ghost:hover {
   background: var(--paper);
+  border-radius: var(--r-btn, 10px);
   color: var(--ink);
   border-color: var(--hairline-strong);
   box-shadow: var(--lift-sm);
@@ -81,12 +83,12 @@ html[data-theme="dark"] .deck-root.lp {
   background-image:
     radial-gradient(1.3px 1.3px at 8% 14%, var(--ink) 50%, transparent 60%),
     radial-gradient(1px 1px at 27% 38%, var(--ink) 50%, transparent 60%),
-    radial-gradient(1.6px 1.6px at 46% 9%, var(--st-mustard) 50%, transparent 60%),
+    radial-gradient(1.6px 1.6px at 46% 9%, var(--sky) 50%, transparent 60%),
     radial-gradient(1px 1px at 63% 27%, var(--ink) 50%, transparent 60%),
     radial-gradient(1.2px 1.2px at 81% 12%, var(--ink) 50%, transparent 60%),
     radial-gradient(1px 1px at 92% 44%, var(--ink) 50%, transparent 60%),
     radial-gradient(1.4px 1.4px at 17% 71%, var(--ink) 50%, transparent 60%),
-    radial-gradient(1px 1px at 55% 63%, var(--st-mustard) 50%, transparent 60%),
+    radial-gradient(1px 1px at 55% 63%, var(--sky) 50%, transparent 60%),
     radial-gradient(1.2px 1.2px at 74% 84%, var(--ink) 50%, transparent 60%),
     radial-gradient(1px 1px at 36% 92%, var(--ink) 50%, transparent 60%);
   background-size: 620px 540px;
@@ -216,17 +218,22 @@ html[data-theme="dark"] .lp-sky::after { opacity: .7; animation: lp-twinkle 7s e
 }
 .lp-pill b { width: 8px; height: 8px; border-radius: 50%; background: var(--st-forest); animation: nx-pulse-ring 2.2s ease-out infinite; }
 .lp-hero h1 {
-  font-family: var(--serif);
-  font-weight: 400;
+  font-family: var(--display);
+  font-weight: 800;
   font-size: clamp(40px, 5.6vw, 68px);
   line-height: 1.02;
   letter-spacing: -.02em;
   color: var(--ink);
 }
+/* REM's accent word: a sky-to-blue sweep instead of italics. */
 .lp-hero h1 em {
-  font-style: italic;
-  color: var(--st-terra);
-  padding-right: .06em;
+  font-style: normal;
+  color: var(--sky-deep);
+  background: linear-gradient(90deg, var(--sky-deep), var(--sky));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  padding-right: .04em;
 }
 .lp-hero-copy > p { font-size: 17px; line-height: 1.6; color: var(--slate); max-width: 50ch; }
 .lp-cta { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -398,8 +405,8 @@ html[data-theme="dark"] .lp-sky::after { opacity: .7; animation: lp-twinkle 7s e
 .lp-kicker::before,
 .lp-kicker::after { content: ""; width: 18px; height: 1px; background: currentColor; opacity: .6; }
 .lp h2 {
-  font-family: var(--serif);
-  font-weight: 400;
+  font-family: var(--display);
+  font-weight: 800;
   font-size: clamp(30px, 3.8vw, 46px);
   line-height: 1.08;
   letter-spacing: -.015em;
@@ -645,12 +652,13 @@ html[data-theme="dark"] .lp-sky::after { opacity: .7; animation: lp-twinkle 7s e
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
 }
-/* Dark cards like the console's dock, a lamp of mustard in the corner. */
+/* REM navy cards, a sky light in the corner and a gold rule on top. */
 .lp-stat {
   padding: 26px 22px;
   border-radius: var(--r);
-  background: var(--charcoal);
-  background-image: radial-gradient(90% 90% at 100% 0%, color-mix(in srgb, var(--st-mustard) 30%, transparent), transparent 60%);
+  background: linear-gradient(160deg, #0A4879, #052844);
+  background-image: radial-gradient(90% 90% at 100% 0%, rgba(56, 182, 255, 0.28), transparent 60%), linear-gradient(160deg, #0A4879, #052844);
+  border-top: 3px solid #C9A96E;
   border: 1px solid var(--hairline-on-dark);
   color: var(--ink-on-dark);
   display: flex;
@@ -658,8 +666,8 @@ html[data-theme="dark"] .lp-sky::after { opacity: .7; animation: lp-twinkle 7s e
   gap: 8px;
   box-shadow: var(--lift);
 }
-.lp-stat b { font-family: var(--serif); font-weight: 400; font-size: 54px; line-height: 1; color: var(--ink-on-dark); font-variant-numeric: tabular-nums; }
-.lp-stat > span { font-size: 13.5px; line-height: 1.5; color: var(--mist-on-dark); }
+.lp-stat b { font-family: var(--display); font-weight: 800; font-size: 50px; line-height: 1; letter-spacing: -.03em; color: #FFFFFF; font-variant-numeric: tabular-nums; }
+.lp-stat > span { font-size: 13.5px; line-height: 1.5; color: #B6C4D4; }
 
 /* ---------- journey ---------- */
 .lp-journey { max-width: calc(var(--lp-max) + 48px); margin: 0 auto; padding: 80px 24px 24px; }
@@ -986,3 +994,18 @@ html[data-theme="dark"] .lp-sky::after { opacity: .7; animation: lp-twinkle 7s e
   .lp-app-thread > .m4 { display: none; }
   .lp-app { transform: none; }
 }
+
+/* ---------- REM's status tiles in the product shot (16 Dec 2026) ----------
+   The stage chips become REM's bold colour blocks, one colour per stage,
+   white words and a white count. */
+.lp-app-stages { gap: 6px; }
+.lp-app-stages span { padding: 6px 10px; border-radius: 8px; color: #FFFFFF; font-weight: 700; letter-spacing: .02em; box-shadow: 0 6px 14px -10px rgba(5, 40, 68, 0.6); }
+.lp-app-stages span:nth-child(1) { background: linear-gradient(135deg, #5B63E6, #4338CA); }
+.lp-app-stages span:nth-child(2) { background: linear-gradient(135deg, #C84A15, #B53A0A); }
+.lp-app-stages span:nth-child(3) { background: linear-gradient(135deg, #2B74E0, #1550B8); }
+.lp-app-stages span:nth-child(4) { background: linear-gradient(135deg, #15803D, #166534); }
+.lp-app-stages span.on { color: #FFFFFF; outline: 2px solid var(--sky); outline-offset: 1px; }
+.lp-app-stages em { background: rgba(255, 255, 255, 0.22); color: #FFFFFF; font-weight: 800; }
+/* Headlines tighten like REM's. */
+.lp-hero h1 { letter-spacing: -.035em; }
+.lp h2 { letter-spacing: -.03em; }

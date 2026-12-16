@@ -1,13 +1,32 @@
 /* A lead form's page (16 Dec 2026): one card, phone first. */
-.lead-page { min-height: 100vh; padding: 32px 16px 48px; background: var(--paper, #f6f1e7); color: var(--ink, #1d1b18); font-family: var(--font-body, system-ui, sans-serif); }
+.lead-page {
+  /* REM CRM's look (16 Dec 2026): pale-blue page, white cards, navy words. */
+  --paper: #FFFFFF; --pebble: #E5E7EB; --ink: #0B1F33; --slate: #475569;
+   min-height: 100vh; padding: 32px 16px 48px; background: var(--paper, #F4F7FB); color: var(--ink, #0B1F33); font-family: var(--font-body, system-ui, sans-serif); }
 .lead-card { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .lead-business { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; }
 .lead-title { margin: 0 0 6px; font-family: var(--font-display, inherit); font-size: 28px; line-height: 1.2; }
 .lead-field { display: flex; flex-direction: column; gap: 5px; font-size: 14px; font-weight: 600; }
-.lead-field input, .lead-field textarea { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--pebble, #e9e2d4); background: #fff; color: var(--ink, #1d1b18); font: inherit; font-weight: 400; font-size: 16px; }
+.lead-field input, .lead-field textarea { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--pebble, #E5E7EB); background: #fff; color: var(--ink, #0B1F33); font: inherit; font-weight: 400; font-size: 16px; }
 .lead-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.lead-button { min-height: 48px; border: 0; border-radius: 999px; background: var(--ink, #1d1b18); color: var(--paper, #f6f1e7); font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; }
+.lead-button { min-height: 48px; border: 0; border-radius: 999px; background: var(--ink, #0B1F33); color: var(--paper, #F4F7FB); font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; }
 .lead-button:disabled { opacity: 0.6; cursor: default; }
-.lead-error { margin: 0; color: #a3341c; font-weight: 600; }
-.lead-note { margin: 0; font-size: 13px; color: var(--slate, #5d5a55); }
+.lead-error { margin: 0; color: #BE123C; font-weight: 600; }
+.lead-note { margin: 0; font-size: 13px; color: var(--slate, #475569); }
 .lead-gone { margin: 60px auto; max-width: 480px; text-align: center; font-size: 17px; }
+
+/* REM CRM's look (16 Dec 2026): the page sits on REM's pale blue with a
+   navy-to-sky bar across the top; buttons are REM's navy, 10px corners. */
+.lead-page {
+  background: radial-gradient(120% 60% at 50% 0%, rgba(28, 158, 235, 0.10), transparent 60%), #F4F7FB;
+  border-top: 4px solid transparent;
+  border-image: linear-gradient(90deg, #052844, #0A66C2 55%, #1C9EEB) 1;
+}
+.lead-button {
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0A4879, #052844);
+  color: #FFFFFF;
+  box-shadow: 0 8px 18px -10px rgba(5, 40, 68, 0.55);
+}
+.lead-button.quiet { background: #FFFFFF; color: #052844; box-shadow: inset 0 0 0 1.5px #CBD5E1; }
+.lead-field input:focus, .lead-field textarea:focus { outline: 2px solid #1C9EEB; outline-offset: 1px; border-color: #1C9EEB; }
