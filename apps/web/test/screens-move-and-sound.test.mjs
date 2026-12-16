@@ -15,7 +15,7 @@ test("the front page's figures count up and its lines draw", () => {
   const deck = read("../app/deck-console.tsx");
   // Since Cream pages 2a the tiles and the chart are the kit's, which count up
   // and draw (the-kit.test.mjs renders both).
-  assert.match(deck, /<NumberTile key=\{s\.k\} label=\{s\.k\} value=\{s\.v\}/);
+  assert.match(deck, /<NumberTile\s+key=\{s\.k\}\s+label=\{s\.k\}\s+value=\{s\.v\}/);
   assert.match(deck, /<AreaChart points=\{days\}/);
   assert.match(read("../app/kit/number-tile.tsx"), /<span data-countup="">\{value\}<\/span>/);
   // A drawn line needs pathLength="1" so one dash spans it (motion.css) — the

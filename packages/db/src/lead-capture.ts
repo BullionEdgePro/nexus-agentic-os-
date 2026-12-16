@@ -10,6 +10,7 @@ import {
   type LeadMode,
   type RotationSeat,
 } from "@nexus/shared";
+import { LEAD_STATUSES, type LeadReport, type LeadStatusChange } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import type { Actor, Viewer } from "./workflow-board.js";
@@ -305,7 +306,8 @@ export async function captureBayutEnquiries(organizationId: string, enquiries: B
 const LEAD_SELECT = `
   select l.id, f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
          l.channel, l.unit_id, coalesce(u.title, u.reference) as unit_title,
-         l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at
+         l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at,
+         l.status, l.sub_status, l.temperature, coalesce(l.amount_aed, u.price_aed) as amount_aed, l.status_changed_at
     from captured_leads l
     join lead_forms f on f.id = l.form_id
     left join employees e on e.id = l.assigned_employee_id
@@ -348,6 +350,11 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, limi
           (r.mode === "open" && ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)))),
       unit: r.unit_id ? { id: String(r.unit_id), title: r.unit_title ?? "" } : null,
       channel: r.channel ?? null,
+      status: r.status,
+      subStatus: r.sub_status ?? null,
+      temperature: r.temperature ?? null,
+      amountAed: r.amount_aed == null ? null : Number(r.amount_aed),
+      statusChangedAt: iso(r.status_changed_at)!,
     }));
   });
 }
@@ -404,11 +411,114 @@ export async function markLeadContacted(organizationId: string, viewer: Viewer, 
   if (!UUID.test(leadId)) return false;
   return withTenant(organizationId, async () => {
     const { rowCount } = await getPool().query(
-      `update captured_leads set contacted_at = coalesce(contacted_at, now())
+      // REM statuses (16 Dec 2026): an un-contacted lead becomes Contacted; a
+      // lead already further along keeps its status.
+      `update captured_leads
+          set contacted_at = coalesce(contacted_at, now()),
+              status_changed_at = case when status = 'uncontacted' then now() else status_changed_at end,
+              status = case when status = 'uncontacted' then 'contacted' else status end
         where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid)`,
       [organizationId, leadId, viewer.seesAll, viewer.employeeId]
     );
     return (rowCount ?? 0) > 0;
+  });
+}
+
+/**
+ * Moves a lead (REM statuses, 16 Dec 2026): its holder or an admin sets the
+ * status and sub-status, hot / warm / cold, or the AED amount. Only the fields
+ * sent change. Any status but Un-contacted counts as contacted, so the
+ * pass-on sweep leaves it alone.
+ */
+export async function setLeadStatus(organizationId: string, viewer: Viewer, leadId: string, change: LeadStatusChange): Promise<boolean> {
+  if (!UUID.test(leadId)) return false;
+  const sets: string[] = [];
+  const args: unknown[] = [organizationId, leadId, viewer.seesAll, viewer.employeeId];
+  const arg = (v: unknown) => {
+    args.push(v);
+    return `$${args.length}`;
+  };
+  if (change.status !== undefined) {
+    const p = arg(change.status);
+    sets.push(
+      `status_changed_at = case when status is distinct from ${p}::text then now() else status_changed_at end`,
+      `status = ${p}::text`,
+      `sub_status = ${arg(change.subStatus ?? null)}::text`,
+      `contacted_at = case when ${p}::text <> 'uncontacted' then coalesce(contacted_at, now()) else contacted_at end`
+    );
+  }
+  if (change.temperature !== undefined) sets.push(`temperature = ${arg(change.temperature)}::text`);
+  if (change.amountAed !== undefined) sets.push(`amount_aed = ${arg(change.amountAed)}::numeric`);
+  if (!sets.length) return false;
+  return withTenant(organizationId, async () => {
+    const { rowCount } = await getPool().query(
+      `update captured_leads set ${sets.join(", ")}
+        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid)`,
+      args
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
+
+/**
+ * REM's lead reports (16 Dec 2026): how many leads sit in each status, their
+ * AED and how long they have sat there; new and closed leads by day; and, for
+ * an admin, how many leads each agent received and passed on. An agent's
+ * report covers only the leads they hold and names nobody else.
+ */
+export async function leadReport(organizationId: string, viewer: Viewer, days: number): Promise<LeadReport> {
+  const span = Math.min(Math.max(Math.trunc(days) || 30, 7), 180);
+  return withTenant(organizationId, async () => {
+    const pool = getPool();
+    const mine = `($2::boolean or l.assigned_employee_id = $3::uuid)`;
+    const args = [organizationId, viewer.seesAll, viewer.employeeId];
+    const status = await pool.query(
+      `select l.status, count(*)::int as leads, coalesce(sum(coalesce(l.amount_aed, u.price_aed)), 0) as amount,
+              coalesce(avg(extract(epoch from now() - l.status_changed_at) / 3600), 0) as hours
+         from captured_leads l left join property_units u on u.id = l.unit_id
+        where l.organization_id = $1 and ${mine}
+        group by l.status`,
+      args
+    );
+    const found = new Map(status.rows.map((r) => [r.status as string, r]));
+    const byStatus = LEAD_STATUSES.map((s) => {
+      const r = found.get(s.key);
+      return { status: s.key, leads: r ? r.leads : 0, amountAed: r ? Number(r.amount) : 0, avgHours: r ? Math.round(Number(r.hours) * 10) / 10 : 0 };
+    });
+    const series = await pool.query(
+      `with o as (select coalesce(timezone, 'Asia/Dubai') as tz from organizations where id = $1),
+            d as (select generate_series(((now() at time zone (select tz from o))::date - ($4::int - 1)), (now() at time zone (select tz from o))::date, interval '1 day')::date as day)
+       select to_char(d.day, 'YYYY-MM-DD') as day,
+              (select count(*)::int from captured_leads l where l.organization_id = $1 and ${mine}
+                  and (l.created_at at time zone (select tz from o))::date = d.day) as new_leads,
+              (select count(*)::int from captured_leads l where l.organization_id = $1 and ${mine} and l.status = 'sale_closed'
+                  and (l.status_changed_at at time zone (select tz from o))::date = d.day) as closed
+         from d order by d.day`,
+      [...args, span]
+    );
+    const agents = viewer.seesAll
+      ? (
+          await pool.query(
+            `select e.id, e.full_name,
+                    count(l.id) filter (where e.id = any(l.tried_employee_ids) or l.assigned_employee_id = e.id)::int as received,
+                    count(l.id) filter (where e.id = any(l.tried_employee_ids) and l.assigned_employee_id is distinct from e.id)::int as passed_on,
+                    count(l.id) filter (where l.assigned_employee_id = e.id and l.status = 'sale_closed')::int as closed
+               from employees e
+               left join captured_leads l on l.organization_id = e.organization_id
+                    and (e.id = any(l.tried_employee_ids) or l.assigned_employee_id = e.id)
+              where e.organization_id = $1 and e.is_active
+              group by e.id, e.full_name
+              order by received desc, e.full_name`,
+            [organizationId]
+          )
+        ).rows.map((r) => ({ id: String(r.id), name: r.full_name as string, received: r.received, passedOn: r.passed_on, closed: r.closed }))
+      : [];
+    return {
+      byStatus,
+      days: series.rows.map((r) => ({ day: r.day, newLeads: r.new_leads, closed: r.closed })),
+      agents,
+    };
   });
 }
 

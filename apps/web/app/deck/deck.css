@@ -1363,7 +1363,12 @@ html.nx-theme-fade .deck-root * {
    are kit pills now, not the old grid of cards. */
 .deck-root .adm-quick.kit-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 16px; }
 .deck-root .adm-tiles { margin: 0 0 8px; }
+/* Six figure cards: two even rows of three (REM keeps its cards in full rows). */
+@media (min-width: 761px) { .deck-root .adm-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .deck-root .adm-waiting { margin: 26px 0 22px; }
+/* REM dashboard (16 Dec 2026): the leads wall and reports under the figure cards. */
+.deck-root .adm-leads { margin: 26px 0 8px; }
+.deck-root .adm-leads .ld-tiles { margin-bottom: 14px; }
 .deck-root .adm-section-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; }
 .deck-root .adm-section-head h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
 .deck-root .adm-section-head span { font-size: 13px; color: var(--mist); }

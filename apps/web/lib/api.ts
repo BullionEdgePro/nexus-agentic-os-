@@ -21,6 +21,8 @@ import type {
   PocketShare,
   DealProposal,
   CapturedLead,
+  LeadReport,
+  LeadStatusChange,
   CalendarEntry,
   CalendarView,
   Label,
@@ -3169,6 +3171,14 @@ export function takeLead(slug: BusinessSlug, leadId: string): Promise<{ ok: true
 }
 export function markLeadContacted(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/contacted`, { method: "POST" });
+}
+/** REM statuses (16 Dec 2026): move a lead, mark it hot / warm / cold, or set its AED amount. */
+export function setLeadStatus(slug: BusinessSlug, leadId: string, change: LeadStatusChange): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/status`, { method: "POST", body: JSON.stringify(change) });
+}
+/** REM's lead reports (16 Dec 2026). */
+export function getLeadReport(slug: BusinessSlug, days = 30): Promise<{ report: LeadReport; admin: boolean }> {
+  return request(`/api/organizations/${slug}/lead-report?days=${days}`);
 }
 export function assignLead(slug: BusinessSlug, leadId: string, employeeId: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/assign`, { method: "POST", body: JSON.stringify({ employeeId }) });

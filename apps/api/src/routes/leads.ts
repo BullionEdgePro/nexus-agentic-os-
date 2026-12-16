@@ -1,12 +1,14 @@
 import { Hono, type Context } from "hono";
-import { parseLeadForm } from "@nexus/shared";
+import { parseLeadForm, parseLeadStatusChange } from "@nexus/shared";
 import {
   assignLead,
   capturedLeads,
   createLeadForm,
   findOrganizationBySlug,
   leadForms,
+  leadReport,
   markLeadContacted,
+  setLeadStatus,
   takeLead,
   updateLeadForm,
   type Actor,
@@ -63,6 +65,26 @@ leadsRoute.post("/:slug/captured-leads/:id/contacted", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   return (await markLeadContacted(org.id, viewerOf(scopeOf(c)), c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Lead not found" }, 404);
+});
+
+// REM statuses (16 Dec 2026): the holder or an admin moves a lead, marks it
+// hot / warm / cold, or sets its AED amount.
+leadsRoute.post("/:slug/captured-leads/:id/status", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  const parsed = parseLeadStatusChange(await body(c));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return (await setLeadStatus(org.id, viewerOf(scopeOf(c)), c.req.param("id"), parsed.value))
+    ? c.json({ ok: true })
+    : c.json({ error: "Lead not found" }, 404);
+});
+
+// REM's lead reports (16 Dec 2026): staff see their own leads only.
+leadsRoute.get("/:slug/lead-report", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  const days = Number(c.req.query("days") ?? 30);
+  return c.json({ report: await leadReport(org.id, viewerOf(scopeOf(c)), days), admin: isAdmin(scopeOf(c)) });
 });
 
 leadsRoute.post("/:slug/captured-leads/:id/assign", async (c) => {

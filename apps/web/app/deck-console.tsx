@@ -2,17 +2,41 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OverviewMetrics } from "@nexus/shared";
-import { getOverview, getStaffWork, type StaffWorkAttention } from "@/lib/api";
+import { getLeadReport, getOverview, getStaffWork, type StaffWorkAttention } from "@/lib/api";
+import { BUSINESSES_WITH_WORKFLOW, LEAD_STATUSES, type BusinessSlug, type LeadReport, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
+import { LeadReports, StatusWall } from "./deck/leads/lead-status-view";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import { SystemHealth } from "./system-health";
 import { AreaChart, ChartCard, NumberTile } from "./kit";
+import type { GlowTone } from "./kit/number-tile";
+import { weekTrend, type WeekTrend } from "@/lib/kit/trend";
 import { WaitingCards } from "./front/waiting-cards";
 import "./deck/deck.css";
 import "./kit/kit.css";
+import "./deck/leads/leads.css";
 
 /* ---------------- static presentation data ---------------- */
-type Stat = { k: string; v: string; unit?: string; d: string; cls: "up" | "flat"; spark: number[]; hi?: boolean };
+type Stat = {
+  k: string;
+  v: string;
+  unit?: string;
+  d: string;
+  cls: "up" | "flat";
+  spark: number[];
+  hi?: boolean;
+  /** REM's week-on-week change (16 Dec 2026): only from a real daily series. */
+  trend?: WeekTrend | null;
+};
+/** REM's card glow per figure (16 Dec 2026). */
+const STAT_TONE: Record<string, GlowTone> = {
+  "Active conversations": "sky",
+  "AI resolution": "green",
+  "Messages today": "indigo",
+  "Avg first response": "amber",
+  "Governance holds": "rose",
+  "Tokens used": "sky",
+};
 /**
  * THE SHAPE OF THE DASHBOARD WITH NOTHING IN IT.
  *
@@ -122,8 +146,10 @@ function prettyIntent(s: string): string {
 }
 function liveStats(m: OverviewMetrics): Stat[] {
   const tokens = m.tokensUsed;
+  // The one real daily series: conversations per day, for the line and the week's change.
+  const perDay = (m.conversationsByDay ?? []).map((d) => d.conversations);
   return [
-    { k: "Active conversations", v: String(m.activeConversations), d: "open + pending", cls: "flat", spark: [], hi: true },
+    { k: "Active conversations", v: String(m.activeConversations), d: "open + pending", cls: "flat", spark: perDay.slice(-14), hi: true, trend: weekTrend(perDay) },
     // No unit on a value that does not exist: "—%" read as a broken screen.
     { k: "AI resolution", v: m.aiResolutionPct != null ? String(m.aiResolutionPct) : "—", unit: m.aiResolutionPct != null ? "%" : undefined, d: m.aiResolutionPct != null ? "last 7 days" : "No data this week", cls: "flat", spark: [] },
     { k: "Messages today", v: m.messagesToday.toLocaleString(), d: "since midnight", cls: "flat", spark: [] },
@@ -158,8 +184,32 @@ function liveFeed(m: OverviewMetrics) {
  * so the dock, the ⌘K search, the assistant and the account menu all come from
  * the shell. This file is only the page (1 Nov 2026).
  */
+/** The business whose leads the dashboard shows REM-style (the one with a workflow: SFS). */
+const LEADS_BUSINESS = (BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | null;
+
+/** The wall's totals from a report: a count and AED per status, and All. */
+function totalsOf(report: LeadReport): { all: LeadTotal; byStatus: Record<LeadStatusKey, LeadTotal> } {
+  const byStatus = Object.fromEntries(LEAD_STATUSES.map((s) => [s.key, { count: 0, amountAed: 0 }])) as Record<LeadStatusKey, LeadTotal>;
+  const all = { count: 0, amountAed: 0 };
+  for (const r of report.byStatus) {
+    byStatus[r.status] = { count: r.leads, amountAed: r.amountAed };
+    all.count += r.leads;
+    all.amountAed += r.amountAed;
+  }
+  return { all, byStatus };
+}
+
 export default function DeckConsole() {
   const boardRef = useRef<HTMLDivElement>(null);
+  // REM's dashboard (16 Dec 2026): the real-estate business's status wall and lead reports.
+  const [leadReport, setLeadReport] = useState<LeadReport | null | "failed">(null);
+  useEffect(() => {
+    if (!LEADS_BUSINESS) return;
+    getLeadReport(LEADS_BUSINESS, 30).then(
+      (r) => setLeadReport(r.report),
+      () => setLeadReport("failed")
+    );
+  }, []);
 
   const [tenants, setTenants] = useState<TenantMeta[]>(TENANT_META);
   const [overview, setOverview] = useState<OverviewMetrics | null>(null);
@@ -373,11 +423,41 @@ export default function DeckConsole() {
 
           <div className="kit-tiles adm-tiles">
             {displayStats.map((s) => (
-              <NumberTile key={s.k} label={s.k} value={s.v} unit={s.unit} note={s.d} icon={STAT_ICON[s.k]} spark={s.spark} />
+              <NumberTile
+                key={s.k}
+                label={s.k}
+                value={s.v}
+                unit={s.unit}
+                note={s.d}
+                icon={STAT_ICON[s.k]}
+                spark={s.spark}
+                trend={s.trend}
+                tone={STAT_TONE[s.k]}
+              />
             ))}
           </div>
 
           {/* The video's "hot deals", as the customers waiting longest. */}
+          {LEADS_BUSINESS && leadReport ? (
+            <section className="adm-leads" aria-labelledby="adm-leads-h">
+              <div className="adm-section-head">
+                <h2 id="adm-leads-h">Leads management</h2>
+                <span>{TENANT_META.find((t) => t.slug === LEADS_BUSINESS)?.nm ?? LEADS_BUSINESS} · last 30 days</span>
+              </div>
+              {leadReport === "failed" ? (
+                <p className="chart-empty">The leads could not be loaded. Open Leads to see them.</p>
+              ) : (
+                <>
+                  <StatusWall
+                    totals={totalsOf(leadReport)}
+                    hrefFor={(s) => `/deck/leads?business=${LEADS_BUSINESS}${s === "all" ? "" : `&status=${s}`}`}
+                  />
+                  <LeadReports report={leadReport} admin />
+                </>
+              )}
+            </section>
+          ) : null}
+
           <section className="adm-waiting" aria-labelledby="adm-waiting-h">
             <div className="adm-section-head">
               <h2 id="adm-waiting-h">Customers waiting</h2>

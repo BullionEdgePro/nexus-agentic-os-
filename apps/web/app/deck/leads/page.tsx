@@ -1,23 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BUSINESSES_WITH_WORKFLOW, type BusinessSlug, type CapturedLead, type LeadFormFields } from "@nexus/shared";
+import { BUSINESSES_WITH_WORKFLOW, LEAD_STATUSES, leadTotals, type BusinessSlug, type CapturedLead, type LeadFormFields, type LeadReport } from "@nexus/shared";
 import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import {
   assignLead,
   getLeadForms,
+  getLeadReport,
   getLeads,
   getTeam,
   markLeadContacted,
   readableError,
   saveLeadForm,
+  setLeadStatus,
   takeLead,
   type LeadFormWithLinks,
 } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
-import { LeadFormsEditor, LeadList, LeadTiles, leadsOnTile, type LeadTileKey, type TeamPick } from "./leads-view";
+import { LeadFormsEditor, LeadList, type TeamPick } from "./leads-view";
+import { LeadReports, StatusWall, leadsShown, type LeadFilter, type StatusPick } from "./lead-status-view";
 import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
@@ -41,23 +44,30 @@ export default function LeadsPage() {
   const slug = (!known ? null : isOperator ? (picked ?? (BUSINESSES_WITH_WORKFLOW[0] as BusinessSlug | undefined) ?? null) : (mySlug as BusinessSlug | null)) as BusinessSlug | null;
   const setSlug = setPicked;
   const [leads, setLeads] = useState<CapturedLead[] | null>(null);
-  const [tile, setTile] = useState<LeadTileKey>("all");
+  // REM's filters (16 Dec 2026): the status wall, source, hot / warm / cold and a search.
+  const [filter, setFilter] = useState<LeadFilter>({ status: "all", source: "all", temperature: "all", q: "" });
+  const [report, setReport] = useState<LeadReport | null>(null);
   const [admin, setAdmin] = useState(false);
   const [forms, setForms] = useState<LeadFormWithLinks[]>([]);
   const [team, setTeam] = useState<TeamPick[]>([]);
   const [problem, setProblem] = useState("");
 
   useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get("business");
+    const params = new URLSearchParams(window.location.search);
+    const asked = params.get("business");
     if (asked) setSlug(asked as BusinessSlug);
+    // The dashboard's status tiles open Leads on that status.
+    const status = params.get("status");
+    if (status && LEAD_STATUSES.some((s) => s.key === status)) setFilter((f) => ({ ...f, status: status as StatusPick }));
   }, []);
 
   const load = useCallback(async () => {
     if (!slug) return;
     try {
-      const l = await getLeads(slug);
+      const [l, r] = await Promise.all([getLeads(slug), getLeadReport(slug, 30).catch(() => null)]);
       setLeads(l.leads);
       setAdmin(l.admin);
+      setReport(r ? r.report : null);
       if (l.admin) {
         const [f, t] = await Promise.all([getLeadForms(slug), getTeam(slug)]);
         setForms(f.forms);
@@ -92,18 +102,62 @@ export default function LeadsPage() {
         ) : (
           <>
             <section className="wf-window-part">
-              <LeadTiles leads={leads} value={tile} onPick={setTile} />
+              <StatusWall totals={leadTotals(leads)} value={filter.status} onPick={(status) => setFilter((f) => ({ ...f, status }))} />
+              <div className="ld-filters">
+                <input
+                  type="search"
+                  className="ld-search"
+                  placeholder="Search leads by name, phone, email or listing"
+                  aria-label="Search leads"
+                  value={filter.q}
+                  onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))}
+                />
+                <div className="kit-pills" role="group" aria-label="Where they came from">
+                  {(
+                    [
+                      ["all", "All sources"],
+                      ["portals", "Bayut / dubizzle"],
+                      ["forms", "Forms and website"],
+                    ] as const
+                  ).map(([k, w]) => (
+                    <button key={k} type="button" className="kit-pill quiet" aria-pressed={filter.source === k} onClick={() => setFilter((f) => ({ ...f, source: k }))}>
+                      {w}
+                    </button>
+                  ))}
+                </div>
+                <div className="kit-pills" role="group" aria-label="Hot, warm or cold">
+                  {(
+                    [
+                      ["all", "All temperatures"],
+                      ["hot", "Hot"],
+                      ["warm", "Warm"],
+                      ["cold", "Cold"],
+                    ] as const
+                  ).map(([k, w]) => (
+                    <button key={k} type="button" className="kit-pill quiet" aria-pressed={filter.temperature === k} onClick={() => setFilter((f) => ({ ...f, temperature: k }))}>
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <h2 className="wf-live-title">New leads first</h2>
               <LeadList
-                leads={leadsOnTile(leads, tile)}
+                leads={leadsShown(leads, filter)}
                 viewerId={myEmployeeId ?? null}
                 admin={admin || isOperator || businessAdmin}
                 team={team}
                 onTake={(id) => void act(takeLead(slug, id))}
                 onContacted={(id) => void act(markLeadContacted(slug, id))}
                 onAssign={(id, e) => void act(assignLead(slug, id, e))}
+                onStatus={(id, change) => void act(setLeadStatus(slug, id, change))}
               />
             </section>
+            {report ? (
+              <section className="wf-window-part">
+                <h2 className="wf-live-title">Leads reports</h2>
+                <LeadReports report={report} admin={admin || isOperator || businessAdmin} />
+              </section>
+            ) : null}
             {admin ? (
               <section className="wf-window-part">
                 <h2 className="wf-live-title">Lead forms</h2>

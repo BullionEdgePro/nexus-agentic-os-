@@ -15,7 +15,7 @@ import { LeadList, LeadFormsEditor } from "@/app/deck/leads/leads-view";
 const lead = (over) => ({
   id: "l1", formName: "Website", source: "Website", name: "Sara Khan", phone: "971501112233", email: null, message: "2 bed in JVC",
   contactId: "c1", returningCustomer: false, mode: "rotation", assignedTo: { id: "e1", name: "Aisha Khan" },
-  assignedAt: "2026-12-16T08:00:00Z", contactedAt: null, createdAt: "2026-12-16T08:00:00Z", canTake: false, ...over,
+  assignedAt: "2026-12-16T08:00:00Z", contactedAt: null, createdAt: "2026-12-16T08:00:00Z", canTake: false, status: "uncontacted", subStatus: null, temperature: null, amountAed: null, statusChangedAt: "2026-12-16T08:00:00Z", unit: null, channel: null, ...over,
 });
 
 test("the public form: the business's name, the fields, a hidden field for bots", () => {
@@ -88,27 +88,35 @@ test("listing plus: a Bayut enquiry shows its listing and how it came; the Bayut
   for (const s of ["https://app/lead/b", "https://api/lead-forms/b", "QR code", "Copy link"]) assert.ok(!editor.includes(s), `should not show ${s}`);
 });
 
-test("REM-style status tiles: a coloured tile per state with its count, and a tap filters the list", async () => {
-  const { leadTiles, leadsOnTile, LeadTiles } = await import("@/app/deck/leads/leads-view");
+test("REM's status wall: All and every status, each with its count and AED, and a tap filters", async () => {
+  const { StatusWall, leadsShown } = await import("@/app/deck/leads/lead-status-view");
+  const { leadTotals } = await import("@nexus/shared");
   const leads = [
-    lead({}), // with Aisha, not contacted
-    lead({ id: "l2", assignedTo: null, mode: "open", canTake: true, source: "Bayut" }),
-    lead({ id: "l3", contactedAt: "2026-12-16T09:00:00Z", source: "dubizzle" }),
-    lead({ id: "l4", assignedTo: null, mode: "manual" }),
+    lead({ status: "uncontacted", amountAed: 1400000 }),
+    lead({ id: "l2", status: "uncontacted", amountAed: null, source: "Bayut", temperature: "hot" }),
+    lead({ id: "l3", status: "interested", amountAed: 2500000, source: "dubizzle", name: "Omar Ali" }),
   ];
-  const tiles = leadTiles(leads);
-  const count = (k) => tiles.find((t) => t.key === k).count;
-  assert.deepEqual(tiles.map((t) => t.key), ["all", "waiting", "with-agent", "contacted", "portals", "forms"]);
-  assert.equal(count("all"), 4);
-  assert.equal(count("waiting"), 2);
-  assert.equal(count("with-agent"), 1);
-  assert.equal(count("contacted"), 1);
-  assert.equal(count("portals"), 2);
-  assert.equal(count("forms"), 2);
-  assert.deepEqual(leadsOnTile(leads, "waiting").map((l) => l.id), ["l2", "l4"]);
-  assert.deepEqual(leadsOnTile(leads, "portals").map((l) => l.id), ["l2", "l3"]);
-  const html = renderToStaticMarkup(createElement(LeadTiles, { leads, value: "all", onPick: () => {} }));
-  for (const s of ["All", "Waiting", "With an agent", "Contacted", "Bayut / dubizzle", "Forms and website"]) assert.ok(html.includes(s), `missing ${s}`);
-  assert.match(html, /aria-pressed="true"[^>]*>[\s\S]*?All/);
-  assert.equal((html.match(/class="ld-tile /g) || []).length, 6);
+  const html = renderToStaticMarkup(createElement(StatusWall, { totals: leadTotals(leads), value: "all", onPick: () => {} }));
+  assert.equal((html.match(/class="ld-tile /g) || []).length, 12, "All and the 11 statuses");
+  for (const s of ["All", "Un-contacted", "Interested", "Sale closed", "3.9M AED", "1.4M AED", "2.5M AED"]) assert.ok(html.includes(s), `missing ${s}`);
+  assert.match(html, /background:#C2410C/i, "each status in its own colour");
+  assert.deepEqual(leadsShown(leads, { status: "uncontacted" }).map((l) => l.id), ["l1", "l2"]);
+  assert.deepEqual(leadsShown(leads, { source: "portals" }).map((l) => l.id), ["l2", "l3"]);
+  assert.deepEqual(leadsShown(leads, { temperature: "hot" }).map((l) => l.id), ["l2"]);
+  assert.deepEqual(leadsShown(leads, { q: "omar" }).map((l) => l.id), ["l3"]);
+  assert.deepEqual(leadsShown(leads, { q: "050 1112" }).map((l) => l.id), ["l1", "l2", "l3"], "a phone search finds by number");
+});
+
+test("each lead shows its status and sub-status pills and hot / warm / cold; its holder or an admin can change them", () => {
+  const props = (over) => ({
+    leads: [lead({ status: "interested", subStatus: "Viewing scheduled", temperature: "hot", amountAed: 2000000, ...over })],
+    viewerId: "e1", admin: false, team: [], onTake: () => {}, onContacted: () => {}, onAssign: () => {}, onStatus: () => {},
+  });
+  const mine = renderToStaticMarkup(createElement(LeadList, props({})));
+  for (const s of ["Interested", "Viewing scheduled", "Hot", "Warm", "Cold", "2,000,000"]) assert.ok(mine.includes(s), `missing ${s}`);
+  assert.match(mine, /<select[^>]*aria-label="Status"/);
+  assert.match(mine, /<select[^>]*aria-label="Sub-status"/);
+  const others = renderToStaticMarkup(createElement(LeadList, props({ assignedTo: { id: "e9", name: "Bilal" } })));
+  assert.doesNotMatch(others, /aria-label="Status"/, "someone else's lead: shown, not changeable");
+  assert.ok(others.includes("Interested"));
 });

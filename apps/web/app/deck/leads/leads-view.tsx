@@ -3,7 +3,8 @@
 import { readableError } from "@/lib/api";
 import { useState } from "react";
 import QRCode from "qrcode";
-import { LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode } from "@nexus/shared";
+import { LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode, type LeadStatusChange } from "@nexus/shared";
+import { StatusControls } from "./lead-status-view";
 
 /**
  * The Leads page's parts (16 Dec 2026): the leads list and an admin's lead
@@ -13,70 +14,13 @@ import { LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type Lead
 export type TeamPick = { id: string; fullName: string };
 export type FormWithLinks = LeadFormView & { url: string; webhookUrl: string };
 
+/** Leads that are over (REM statuses): drawn quieter; every other lead is still being worked. */
+const FINISHED = new Set(["sale_closed", "not_interested", "booked_elsewhere"]);
+
 const CHANNEL_WORDS = { email: "by email", whatsapp: "by WhatsApp", phone: "by phone" } as const;
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" });
-
-/**
- * The status tiles across the top of Leads (16 Dec 2026), as REM CRM shows its
- * lead statuses: one bold colour per state with its count; a tap shows only
- * those leads, a second tap on the same tile (or All) shows them all again.
- */
-export type LeadTileKey = "all" | "waiting" | "with-agent" | "contacted" | "portals" | "forms";
-const TILE_WORDS: Record<LeadTileKey, string> = {
-  all: "All",
-  waiting: "Waiting",
-  "with-agent": "With an agent",
-  contacted: "Contacted",
-  portals: "Bayut / dubizzle",
-  forms: "Forms and website",
-};
-const TILE_KEYS = Object.keys(TILE_WORDS) as LeadTileKey[];
-const fromPortal = (l: CapturedLead) => /bayut|dubizzle|property ?finder/i.test(l.source);
-
-export function leadsOnTile(leads: CapturedLead[], key: LeadTileKey): CapturedLead[] {
-  switch (key) {
-    case "waiting":
-      return leads.filter((l) => !l.assignedTo && !l.contactedAt);
-    case "with-agent":
-      return leads.filter((l) => l.assignedTo && !l.contactedAt);
-    case "contacted":
-      return leads.filter((l) => l.contactedAt);
-    case "portals":
-      return leads.filter(fromPortal);
-    case "forms":
-      return leads.filter((l) => !fromPortal(l));
-    default:
-      return leads;
-  }
-}
-
-export function leadTiles(leads: CapturedLead[]): { key: LeadTileKey; label: string; count: number }[] {
-  return TILE_KEYS.map((key) => ({ key, label: TILE_WORDS[key], count: leadsOnTile(leads, key).length }));
-}
-
-export function LeadTiles({ leads, value, onPick }: { leads: CapturedLead[]; value: LeadTileKey; onPick: (k: LeadTileKey) => void }) {
-  return (
-    <div className="ld-tiles" role="group" aria-label="Leads by status">
-      {leadTiles(leads).map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          className={`ld-tile ld-tile-${t.key}`}
-          aria-pressed={value === t.key}
-          onClick={() => onPick(value === t.key ? "all" : t.key)}
-        >
-          <span className="ld-tile-label">
-            <span className="ld-tile-dot" aria-hidden="true" />
-            {t.label}
-          </span>
-          <span className="ld-tile-count">{t.count.toLocaleString("en-GB")}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export function LeadList(props: {
   leads: CapturedLead[];
@@ -86,6 +30,8 @@ export function LeadList(props: {
   onTake: (id: string) => void;
   onContacted: (id: string) => void;
   onAssign: (id: string, employeeId: string) => void;
+  /** REM statuses (16 Dec 2026): move a lead, mark it hot / warm / cold, set its AED. */
+  onStatus?: (id: string, change: LeadStatusChange) => void;
 }) {
   if (props.leads.length === 0) {
     return <p className="wf-board-empty">No leads yet. They arrive here from your lead forms, QR codes and website.</p>;
@@ -96,7 +42,7 @@ export function LeadList(props: {
         const mine = l.assignedTo?.id === props.viewerId;
         const wa = whatsappLink(l.phone, `Hi ${l.name.split(" ")[0]}, thank you for your message`);
         return (
-          <li key={l.id} className={`ld-lead${l.contactedAt ? " done" : ""}`}>
+          <li key={l.id} className={`ld-lead${FINISHED.has(l.status) ? " done" : ""}`}>
             <div className="ld-main">
               <strong dir="auto">{l.name}</strong>
               <span className="ld-meta">
@@ -114,6 +60,12 @@ export function LeadList(props: {
                   {l.message}
                 </span>
               ) : null}
+              <StatusControls
+                key={`${l.id}-${l.amountAed ?? ""}`}
+                lead={l}
+                canEdit={mine || props.admin}
+                onStatus={props.onStatus ? (change) => props.onStatus!(l.id, change) : undefined}
+              />
               <span className="ld-meta">
                 {l.assignedTo ? `With ${l.assignedTo.name}` : l.mode === "open" ? "Waiting for someone to take it" : "Not given to anyone yet"}
                 {l.contactedAt ? ` · Contacted ${when(l.contactedAt)}` : ""}
@@ -140,7 +92,7 @@ export function LeadList(props: {
                   Take it
                 </button>
               ) : null}
-              {!l.contactedAt && (mine || props.admin) && l.assignedTo ? (
+              {!l.contactedAt && l.status === "uncontacted" && (mine || props.admin) && l.assignedTo ? (
                 <button type="button" className="kit-pill" onClick={() => props.onContacted(l.id)}>
                   Contacted
                 </button>

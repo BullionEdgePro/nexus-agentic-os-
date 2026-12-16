@@ -1,3 +1,4 @@
+import type { LeadStatusKey, LeadTemperature } from "./lead-status.js";
 /**
  * Lead capture and routing (16 Dec 2026): the rules both sides share — who
  * gets the next lead, what a lead must carry, what a lead form may set.
@@ -134,4 +135,11 @@ export type CapturedLead = {
   unit: { id: string; title: string } | null;
   /** How a portal enquiry came: email, WhatsApp or a call; null from a form. */
   channel: "email" | "whatsapp" | "phone" | null;
+  /** REM's two-level status (16 Dec 2026). */
+  status: LeadStatusKey;
+  subStatus: string | null;
+  temperature: LeadTemperature | null;
+  /** The lead's own AED amount, else the asking price of the listing it asked about. */
+  amountAed: number | null;
+  statusChangedAt: string;
 };
