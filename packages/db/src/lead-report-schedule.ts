@@ -48,7 +48,7 @@ export async function reportSchedulesOn(): Promise<
     const { rows } = await getPool().query(
       `select s.organization_id, o.slug, o.name, o.timezone, s.frequency, s.recipients, s.last_sent_at
          from lead_report_schedules s join organizations o on o.id = s.organization_id
-        where s.frequency <> 'off' and cardinality(s.recipients) > 0`
+        where s.frequency <> 'off' and cardinality(s.recipients) > 0 and o.is_active`
     );
     return rows.map((r) => ({
       organizationId: String(r.organization_id),

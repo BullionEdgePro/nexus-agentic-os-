@@ -102,6 +102,9 @@ export function FollowUpEditor({
   const [name, setName] = useState(initial?.name ?? "New lead welcome");
   const [source, setSource] = useState<SequenceSource>(initial?.source ?? "all");
   const [active, setActive] = useState(initial?.active ?? false);
+  const [stopWhenContacted, setStopWhenContacted] = useState(initial?.stopWhenContacted ?? true);
+  // Sends are kept by position: once a sequence has sent, emails are reworded or re-timed, never added or removed.
+  const locked = (initial?.sent ?? 0) + (initial?.failed ?? 0) > 0;
   const [steps, setSteps] = useState<SequenceStep[]>(initial?.steps ?? STARTER_STEPS.map((s) => ({ ...s })));
   const change = (i: number, patch: Partial<SequenceStep>) => setSteps((all) => all.map((s, k) => (k === i ? { ...s, ...patch } : s)));
   return (
@@ -109,7 +112,7 @@ export function FollowUpEditor({
       className="ld-follow-edit"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ name, source, active, steps });
+        onSave({ name, source, active, stopWhenContacted, steps });
       }}
     >
       <div className="ld-follow-grid">
@@ -132,6 +135,13 @@ export function FollowUpEditor({
         <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
         Send it to new leads. Only leads that come in after you switch it on get it.
       </label>
+      <label className="ld-follow-switch">
+        <input type="checkbox" checked={stopWhenContacted} onChange={(e) => setStopWhenContacted(e.target.checked)} />
+        Stop once an agent has contacted the lead, so nobody being worked gets automatic emails.
+      </label>
+      {locked ? (
+        <p className="ld-follow-hint">This sequence has already sent emails, so you can reword or re-time them but not add or remove them. For a different set, make a new sequence.</p>
+      ) : null}
       <p className="ld-follow-hint">
         Use {"{name}"}, {"{listing}"} and {"{agent}"} — they are filled in for each lead. Every email ends with an unsubscribe link.
       </p>
@@ -152,7 +162,7 @@ export function FollowUpEditor({
                   onChange={(e) => change(i, { delayDays: Number(e.target.value) })}
                 />
               </label>
-              {steps.length > 1 ? (
+              {steps.length > 1 && !locked ? (
                 <button type="button" className="ld-follow-remove" aria-label={`Remove email ${i + 1}`} onClick={() => setSteps((all) => all.filter((_, k) => k !== i))}>
                   Remove
                 </button>
@@ -164,7 +174,7 @@ export function FollowUpEditor({
         ))}
       </ol>
       <div className="ld-email-actions">
-        {steps.length < MAX_SEQUENCE_STEPS ? (
+        {steps.length < MAX_SEQUENCE_STEPS && !locked ? (
           <button
             type="button"
             className="ld-pill quiet"

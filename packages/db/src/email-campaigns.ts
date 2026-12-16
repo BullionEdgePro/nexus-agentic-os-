@@ -271,9 +271,15 @@ export async function unsubscribeByToken(token: string): Promise<boolean> {
         where r.unsubscribe_token = $1::uuid and ct.id = r.contact_id`,
       [token]
     );
-    // REM's email follow-up sequences (16 Dec 2026): the same link at the foot of a follow-up stops that lead's emails.
+    // REM's email follow-up sequences (16 Dec 2026): the link at the foot of a
+    // follow-up stops every follow-up to that address from that business, not
+    // just the one enquiry it came from.
     const lead = await getPool().query(
-      `update captured_leads set email_opted_out_at = coalesce(email_opted_out_at, now()) where unsubscribe_token = $1::uuid`,
+      `update captured_leads l set email_opted_out_at = coalesce(l.email_opted_out_at, now())
+         from captured_leads t
+        where t.unsubscribe_token = $1::uuid
+          and l.organization_id = t.organization_id
+          and lower(l.email) = lower(t.email)`,
       [token]
     );
     return (rowCount ?? 0) + (lead.rowCount ?? 0) > 0;

@@ -64,16 +64,39 @@ websiteRoute.put("/:slug/website", async (c) => {
     formId = form.id;
   }
   const settings = await saveWebsiteSettings(m.org.id, parsed.value, formId);
+  forgetWebsitePages(m.org.slug);
   return c.json({ settings, path: `/site/${m.org.slug}`, canEdit: true });
 });
 
 // ---- the public site ---------------------------------------------------------
 
+/**
+ * Each site is built at most once a minute (launch review, 16 Dec 2026):
+ * building it checks every open listing, so a busy page or a flood of
+ * enquiries must not rebuild it on every request. The owner's save drops the
+ * copy, so a change shows at once.
+ */
+const PAGE_TTL_MS = 60_000;
+const pages = new Map<string, { at: number; site: Promise<Awaited<ReturnType<typeof publicWebsite>>> }>();
+function websitePage(slug: string) {
+  const hit = pages.get(slug);
+  if (hit && Date.now() - hit.at < PAGE_TTL_MS) return hit.site;
+  if (pages.size > 500) pages.clear();
+  const site = publicWebsite(slug);
+  pages.set(slug, { at: Date.now(), site });
+  site.catch(() => pages.delete(slug));
+  return site;
+}
+export function forgetWebsitePages(slug?: string) {
+  if (slug) pages.delete(slug);
+  else pages.clear();
+}
+
 const PHOTO = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/i;
 const notFound = (c: Context) => c.json({ error: "This website is not available." }, 404);
 
 websitePublicRoute.get("/:slug", async (c) => {
-  const site = await publicWebsite(c.req.param("slug"));
+  const site = await websitePage(c.req.param("slug"));
   if (!site) return notFound(c);
   // The form's key stays here: the page posts enquiries to this route instead.
   const { leadToken, ...page } = site;
@@ -96,11 +119,12 @@ websitePublicRoute.post("/:slug/enquiry", bodyLimit({ maxSize: 32 * 1024, onErro
   if ("spam" in parsed) return c.json({ ok: true });
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
   const slug = c.req.param("slug");
-  const site = await publicWebsite(slug);
-  if (!site?.leadToken) return notFound(c);
+  // The sender's limit first: a flood is turned away before any work is done.
   if (await overPublicLimit(clientKey(c.req.raw.headers), LEADS_PER_SENDER)) {
     return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);
   }
+  const site = await websitePage(slug);
+  if (!site?.leadToken) return notFound(c);
   const about = typeof body.unitId === "string" ? await websiteUnitTitle(slug, body.unitId) : null;
   const message = about ? `About ${about}: ${parsed.lead.message ?? "I'm interested."}` : parsed.lead.message;
   const got = await captureLead(site.leadToken, { ...parsed.lead, message: message ? message.slice(0, 2000) : null });

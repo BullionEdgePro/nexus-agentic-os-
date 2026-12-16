@@ -12,13 +12,14 @@ const calls = [];
 const nope = (name) => async () => { throw new Error(`${name} is not part of this test`); };
 const ID = "00000000-0000-4000-8000-0000000000a1";
 const MISSING = "00000000-0000-4000-8000-0000000000ff";
+const LOCKED = "00000000-0000-4000-8000-0000000000ee";
 const SEQ = { id: ID, name: "Welcome", source: "all", active: true, steps: [{ delayDays: 0, subject: "Hi", body: "Thanks" }], activeSince: "2026-12-16T00:00:00Z", sent: 0, failed: 0 };
 
 mock.module("@nexus/db", {
   exports: {
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     listSequences: async (org) => (calls.push(["listSequences", org]), [SEQ]),
-    saveSequence: async (org, id, fields) => (calls.push(["saveSequence", org, id, fields.name]), id === MISSING ? null : { ...SEQ, ...fields, id: id ?? "seq-new" }),
+    saveSequence: async (org, id, fields) => (calls.push(["saveSequence", org, id, fields.name]), id === MISSING ? null : id === LOCKED ? "steps_locked" : { ...SEQ, ...fields, id: id ?? "seq-new" }),
     deleteSequence: async (org, id) => (calls.push(["deleteSequence", org, id]), id !== MISSING),
     reportSchedule: nope("reportSchedule"),
     setReportSchedule: nope("setReportSchedule"),
@@ -80,4 +81,10 @@ test("a bad sequence is refused before saving; an unknown one is a 404", async (
   assert.equal((await send(OPERATOR, "DELETE", `${PATH}/${ID}`)).status, 200);
   assert.equal((await send(OPERATOR, "PUT", `${PATH}/not-an-id`, GOOD)).status, 404);
   assert.equal(calls.filter((c) => c[0] === "saveSequence").length, 1, "only the well-formed unknown id reached the database");
+});
+
+test("a sequence that has sent cannot gain or lose emails: the admin is told why, nothing breaks", async () => {
+  const res = await send(OPERATOR, "PUT", `${PATH}/${LOCKED}`, GOOD);
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /already sent/);
 });

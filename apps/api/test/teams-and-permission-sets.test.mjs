@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PERMISSIONS, leadViewer, parsePermissionSet, parseTeam } from "@nexus/shared";
+import { PERMISSIONS, leadActor, leadViewer, parsePermissionSet, parseTeam } from "@nexus/shared";
 
 const A = "00000000-0000-4000-8000-0000000000a1";
 const B = "00000000-0000-4000-8000-0000000000b2";
@@ -39,6 +39,14 @@ test("what a member of staff sees of the leads: own, own team's as its leader, o
   assert.deepEqual(leadViewer({ employeeId: A, admin: false, permissions: [], ledTeamMemberIds: [A, B] }), { employeeId: A, seesAll: false, team: [B] });
   assert.deepEqual(leadViewer({ employeeId: A, admin: false, permissions: ["see_all_leads"], ledTeamMemberIds: [] }), { employeeId: A, seesAll: true, team: [] });
   assert.deepEqual(leadViewer({ employeeId: null, admin: true, permissions: [], ledTeamMemberIds: [] }), { employeeId: null, seesAll: true, team: [] });
+});
+
+test("seeing every lead is not changing them: only an admin acts on anyone's lead; a leader acts on their team's", () => {
+  const A = "00000000-0000-4000-8000-0000000000a1";
+  const B = "00000000-0000-4000-8000-0000000000b2";
+  assert.deepEqual(leadActor({ employeeId: A, admin: false, permissions: ["see_all_leads"], ledTeamMemberIds: [] }), { employeeId: A, seesAll: false, team: [] });
+  assert.deepEqual(leadActor({ employeeId: A, admin: false, permissions: ["see_all_leads"], ledTeamMemberIds: [A, B] }), { employeeId: A, seesAll: false, team: [B] });
+  assert.deepEqual(leadActor({ employeeId: null, admin: true, permissions: [], ledTeamMemberIds: [] }), { employeeId: null, seesAll: true, team: [] });
 });
 
 // ---- the database half: set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL (130 applied) -----------

@@ -15,6 +15,8 @@ const TOKEN = "T".repeat(43);
 const calls = [];
 let settings;
 let site;
+let builds = 0;
+let limited = false;
 
 mock.module("@nexus/db", {
   exports: {
@@ -22,18 +24,18 @@ mock.module("@nexus/db", {
     websiteSettings: async () => settings,
     saveWebsiteSettings: async (org, f, formId) => (calls.push(["save", f.enabled, formId]), (settings = { ...f, leadFormId: formId ?? settings.leadFormId })),
     createLeadForm: async (org, actor, fields) => (calls.push(["form", fields.name, fields.source, actor]), { id: "form-1" }),
-    publicWebsite: async (slug) => (slug === SFS.slug ? site : null),
+    publicWebsite: async (slug) => (builds++, slug === SFS.slug ? site : null),
     websitePhoto: async (slug, unit, photo) => (unit === U && photo === PH ? new Uint8Array([1, 2, 3]) : null),
     websiteUnitTitle: async (slug, unit) => (unit === U ? "2BR in Marina" : null),
     captureLead: async (token, lead) => (calls.push(["lead", token, lead.name, lead.message]), { assignedTo: null, source: "Website", returningCustomer: false }),
   },
 });
 mock.module(new URL("../src/lib/public-limit.ts", import.meta.url).href, {
-  exports: { LEADS_PER_SENDER: 10, overPublicLimit: async () => false },
+  exports: { LEADS_PER_SENDER: 10, overPublicLimit: async () => limited },
 });
 mock.module(new URL("../src/services/push-dispatcher.ts", import.meta.url).href, { exports: { notifyNewLead: async () => undefined } });
 
-const { websiteRoute, websitePublicRoute } = await import("../src/routes/agency-website.ts");
+const { websiteRoute, websitePublicRoute, forgetWebsitePages } = await import("../src/routes/agency-website.ts");
 
 const STAFF = { sub: "s", role: "employee", employeeId: "e1", organizationId: SFS.id, organizationSlug: SFS.slug };
 const BIZ_ADMIN = { ...STAFF, businessAdmin: true };
@@ -51,6 +53,9 @@ const pub = (method, path, body) => {
 };
 
 beforeEach(() => {
+  forgetWebsitePages();
+  builds = 0;
+  limited = false;
   calls.length = 0;
   settings = { enabled: false, headline: null, about: null, leadFormId: null };
   site = { businessName: "SFS International", headline: null, about: null, orn: "123", leadToken: TOKEN, listings: [], offPlan: [] };
@@ -92,6 +97,23 @@ test("an enquiry lands in Leads, naming the listing it was about", async () => {
   assert.deepEqual(calls.at(-1), ["lead", TOKEN, "Sara Khan", "About 2BR in Marina: Is it free in March?"]);
   assert.equal((await pub("POST", "/sfs-international/enquiry", { phone: "+971501112233" })).status, 400);
   assert.equal((await pub("POST", "/sfs-international/enquiry", { name: "Bot", phone: "1", website: "spam.test" })).status, 200, "a bot is thanked, nothing kept");
-  site = { ...site, leadToken: null };
+  site = { ...site, leadToken: null }; forgetWebsitePages(); // a minute later
   assert.equal((await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233" })).status, 404);
+});
+
+test("the public page is built at most once a minute; the owner's save shows at once", async () => {
+  assert.equal((await pub("GET", "/sfs-international")).status, 200);
+  assert.equal((await pub("GET", "/sfs-international")).status, 200);
+  assert.equal(builds, 1);
+  assert.equal((await admin(OWNER, "PUT", "/sfs-international/website", { enabled: true, headline: "New", about: null })).status, 200);
+  await pub("GET", "/sfs-international");
+  assert.equal(builds, 2);
+});
+
+test("an enquiry over the sender's limit is refused before the site is built", async () => {
+  limited = true;
+  const res = await pub("POST", "/sfs-international/enquiry", { name: "Sam", phone: "+971501234567", message: "Hi" });
+  assert.equal(res.status, 429);
+  assert.equal(builds, 0);
+  assert.equal(calls.length, 0);
 });

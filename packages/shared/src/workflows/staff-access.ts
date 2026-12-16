@@ -49,4 +49,13 @@ export function leadViewer(a: StaffAccess): { employeeId: string | null; seesAll
   return { employeeId: a.employeeId, seesAll, team: seesAll ? [] : a.ledTeamMemberIds.filter((id) => id !== a.employeeId) };
 }
 
+/**
+ * Who may change a lead (launch review, 16 Dec 2026): seeing every lead is a
+ * right to look, not to act. Only an admin acts on anyone's lead; everyone
+ * else on their own, and a leader on their team's.
+ */
+export function leadActor(a: StaffAccess): { employeeId: string | null; seesAll: boolean; team: string[] } {
+  return { employeeId: a.employeeId, seesAll: a.admin, team: a.admin ? [] : a.ledTeamMemberIds.filter((id) => id !== a.employeeId) };
+}
+
 export const can = (a: StaffAccess, key: PermissionKey) => a.admin || a.permissions.includes(key);

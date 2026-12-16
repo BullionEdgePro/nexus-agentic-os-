@@ -13,7 +13,8 @@ export const LEAD_FINISHED: ReadonlySet<LeadStatusKey> = new Set<LeadStatusKey>(
 export type SequenceSource = "all" | "bayut" | "form";
 export const SEQUENCE_SOURCES: readonly SequenceSource[] = ["all", "bayut", "form"];
 export type SequenceStep = { delayDays: number; subject: string; body: string };
-export type LeadSequenceFields = { name: string; source: SequenceSource; active: boolean; steps: SequenceStep[] };
+/** stopWhenContacted (on unless switched off): a lead an agent has contacted, or moved on, gets no more automatic emails. */
+export type LeadSequenceFields = { name: string; source: SequenceSource; active: boolean; stopWhenContacted: boolean; steps: SequenceStep[] };
 export const MAX_SEQUENCE_STEPS = 5;
 export const MAX_DELAY_DAYS = 60;
 
@@ -43,7 +44,7 @@ export function parseSequence(raw: unknown): { ok: true; value: LeadSequenceFiel
     if (!body || body.length > 4000) return { ok: false, error: `Email ${i + 1} needs a message (up to 4,000 characters).` };
     steps.push({ delayDays, subject, body });
   }
-  return { ok: true, value: { name, source: r.source as SequenceSource, active: r.active === true, steps } };
+  return { ok: true, value: { name, source: r.source as SequenceSource, active: r.active === true, stopWhenContacted: r.stopWhenContacted !== false, steps } };
 }
 
 /** The first step not yet sent, if its day has come; null when nothing is due. One at a time, in order. */

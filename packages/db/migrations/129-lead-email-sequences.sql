@@ -21,6 +21,8 @@ create table if not exists lead_email_sequences (
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
+-- Launch review (16 Dec 2026): by default a lead an agent has contacted gets no more automatic emails.
+alter table lead_email_sequences add column if not exists stop_when_contacted boolean not null default true;
 create index if not exists lead_email_sequences_by_org on lead_email_sequences (organization_id);
 
 create table if not exists lead_sequence_sends (

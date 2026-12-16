@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { can, leadViewer, parseLeadForm, parseLeadStatusChange, parseReportSchedule, parseSequence, type StaffAccess } from "@nexus/shared";
+import { can, leadActor, leadViewer, parseLeadForm, parseLeadStatusChange, parseReportSchedule, parseSequence, type StaffAccess } from "@nexus/shared";
 import {
   assignLead,
   capturedLeads,
@@ -48,6 +48,7 @@ async function accessOf(c: Context, org: { id: string }): Promise<StaffAccess> {
   return { employeeId, admin: false, ...(await staffAccess(org.id, employeeId)) };
 }
 const viewerOf = async (c: Context, org: { id: string }): Promise<Viewer> => leadViewer(await accessOf(c, org));
+const changerOf = async (c: Context, org: { id: string }): Promise<Viewer> => leadActor(await accessOf(c, org));
 const runsSettings = async (c: Context, org: { id: string }) => can(await accessOf(c, org), "manage_lead_settings");
 const actorOf = (scope: SessionScope): Actor | null =>
   scope.role === "operator" ? (scope.adminId ? { adminId: scope.adminId } : null) : scope.employeeId ? { employeeId: scope.employeeId } : null;
@@ -90,7 +91,7 @@ leadsRoute.post("/:slug/captured-leads/:id/take", async (c) => {
 leadsRoute.post("/:slug/captured-leads/:id/contacted", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  return (await markLeadContacted(org.id, await viewerOf(c, org), c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Lead not found" }, 404);
+  return (await markLeadContacted(org.id, await changerOf(c, org), c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Lead not found" }, 404);
 });
 
 // REM statuses (16 Dec 2026): the holder or an admin moves a lead, marks it
@@ -100,7 +101,7 @@ leadsRoute.post("/:slug/captured-leads/:id/status", async (c) => {
   if (!org) return c.json({ error: "Organization not found" }, 404);
   const parsed = parseLeadStatusChange(await body(c));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  return (await setLeadStatus(org.id, await viewerOf(c, org), c.req.param("id"), parsed.value))
+  return (await setLeadStatus(org.id, await changerOf(c, org), c.req.param("id"), parsed.value))
     ? c.json({ ok: true })
     : c.json({ error: "Lead not found" }, 404);
 });
@@ -212,6 +213,9 @@ leadsRoute.put("/:slug/lead-sequences/:id", async (c) => {
   const parsed = parseSequence(await c.req.json().catch(() => null));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const sequence = await saveSequence(org.id, id, parsed.value);
+  if (sequence === "steps_locked") {
+    return c.json({ error: "This sequence has already sent emails, so emails cannot be added or removed. Reword or re-time them, or make a new sequence." }, 409);
+  }
   return sequence ? c.json({ sequence }) : c.json({ error: NO_SEQUENCE }, 404);
 });
 

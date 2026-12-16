@@ -19,6 +19,7 @@ const toSequence = (r: Record<string, unknown>): LeadSequence => ({
   name: String(r.name),
   source: r.source as SequenceSource,
   active: r.active === true,
+  stopWhenContacted: r.stop_when_contacted !== false,
   steps: r.steps as SequenceStep[],
   activeSince: iso(r.active_since),
   sent: Number(r.sent ?? 0),
@@ -40,27 +41,37 @@ export async function listSequences(organizationId: string): Promise<LeadSequenc
   });
 }
 
-/** Adds (id null) or changes a sequence. Switching it on starts the clock: only leads from then on get it. */
-export async function saveSequence(organizationId: string, id: string | null, fields: LeadSequenceFields): Promise<LeadSequence | null> {
+/**
+ * Adds (id null) or changes a sequence. Switching it on starts the clock: only
+ * leads from then on get it. Once it has sent, its emails can be reworded and
+ * re-timed but not added or removed ("steps_locked"): sends are kept by
+ * position, so a new email in the middle would resend an old one.
+ */
+export async function saveSequence(organizationId: string, id: string | null, fields: LeadSequenceFields): Promise<LeadSequence | null | "steps_locked"> {
   return withTenant(organizationId, async () => {
     const steps = JSON.stringify(fields.steps);
     const { rows } = id
       ? await getPool().query(
-          `update lead_email_sequences
+          `update lead_email_sequences s
               set name = $3, source = $4, steps = $5::jsonb, updated_at = now(),
-                  active_since = case when $6 and not active then now() else active_since end,
-                  active = $6
-            where organization_id = $1 and id = $2
+                  active_since = case when $6 and not s.active then now() else s.active_since end,
+                  active = $6, stop_when_contacted = $7
+            where s.organization_id = $1 and s.id = $2
+              and (jsonb_array_length(s.steps) = jsonb_array_length($5::jsonb)
+                   or not exists (select 1 from lead_sequence_sends x where x.sequence_id = s.id))
           returning *`,
-          [organizationId, id, fields.name, fields.source, steps, fields.active]
+          [organizationId, id, fields.name, fields.source, steps, fields.active, fields.stopWhenContacted !== false]
         )
       : await getPool().query(
-          `insert into lead_email_sequences (organization_id, name, source, steps, active, active_since)
-           values ($1, $2, $3, $4::jsonb, $5, case when $5 then now() end)
+          `insert into lead_email_sequences (organization_id, name, source, steps, active, active_since, stop_when_contacted)
+           values ($1, $2, $3, $4::jsonb, $5, case when $5 then now() end, $6)
            returning *`,
-          [organizationId, fields.name, fields.source, steps, fields.active]
+          [organizationId, fields.name, fields.source, steps, fields.active, fields.stopWhenContacted !== false]
         );
-    return rows[0] ? toSequence(rows[0]) : null;
+    if (rows[0]) return toSequence(rows[0]);
+    if (!id) return null;
+    const there = await getPool().query(`select 1 from lead_email_sequences where organization_id = $1 and id = $2`, [organizationId, id]);
+    return (there.rowCount ?? 0) > 0 ? "steps_locked" : null;
   });
 }
 
@@ -88,31 +99,60 @@ export type SequenceWork = {
 };
 
 /**
- * Every lead that still has a step to go, across businesses: an active
- * sequence, a lead that came in after it was switched on, with an email, not
- * unsubscribed, not finished, from the sequence's source. Oldest leads first.
+ * The leads with a follow-up due now, across businesses, the longest-waiting
+ * first (launch review, 16 Dec 2026). A lead qualifies under an active
+ * sequence it came in after, with an email, not unsubscribed, not finished,
+ * from the sequence's source - and, when the sequence says so, not yet
+ * contacted. Each lead follows one sequence (the one it has started, else the
+ * one for its source, else the one for everyone); each person one lead (their
+ * first enquiry), and never again once another of their enquiries has had a
+ * follow-up from the business. Only due steps come back, so leads further on
+ * in their sequence never crowd out a new lead's first email.
  */
-export async function sequenceWork(limit = 200): Promise<SequenceWork[]> {
-  return acrossEveryBusiness("email sequences: which leads still have a follow-up to go", async () => {
+export async function sequenceWork(limit = 500): Promise<SequenceWork[]> {
+  return acrossEveryBusiness("email sequences: which leads have a follow-up due", async () => {
     const { rows } = await getPool().query(
-      `select s.organization_id, o.name as business, s.id as sequence_id, s.steps,
-              l.id as lead_id, l.name as lead_name, l.email, l.created_at, l.assigned_employee_id,
-              e.full_name as agent_name, coalesce(u.title, u.reference) as listing, l.unsubscribe_token,
+      `with eligible as (
+         select distinct on (l.id)
+                s.organization_id, o.name as business, s.id as sequence_id, s.steps,
+                l.id as lead_id, l.name as lead_name, l.email, l.created_at, l.assigned_employee_id, l.unit_id,
+                l.unsubscribe_token,
+                (select count(*) from lead_sequence_sends x where x.sequence_id = s.id and x.lead_id = l.id)::int as sent_count
+           from lead_email_sequences s
+           join organizations o on o.id = s.organization_id and o.is_active
+           join captured_leads l on l.organization_id = s.organization_id
+          where s.active and s.active_since is not null
+            and l.created_at >= s.active_since
+            and l.email is not null and l.email <> ''
+            and l.email_opted_out_at is null
+            and l.status <> all($2::text[])
+            and (not s.stop_when_contacted or (l.status = 'uncontacted' and l.contacted_at is null))
+            and (s.source = 'all' or (s.source = 'bayut' and ${PORTAL}) or (s.source = 'form' and not ${PORTAL}))
+            and not exists (
+              select 1 from lead_sequence_sends x join captured_leads l2 on l2.id = x.lead_id
+               where x.organization_id = l.organization_id and x.lead_id <> l.id and lower(l2.email) = lower(l.email))
+          order by l.id,
+                   exists (select 1 from lead_sequence_sends x where x.sequence_id = s.id and x.lead_id = l.id) desc,
+                   (s.source = 'all'), s.created_at
+       ),
+       one_per_person as (
+         select distinct on (e.organization_id, lower(e.email)) e.*
+           from eligible e
+          order by e.organization_id, lower(e.email), e.created_at, e.lead_id
+       ),
+       due as (
+         select p.*, p.created_at + make_interval(days => (p.steps -> p.sent_count ->> 'delayDays')::int) as due_at
+           from one_per_person p
+          where p.sent_count < jsonb_array_length(p.steps)
+       )
+       select d.*, e.full_name as agent_name, coalesce(u.title, u.reference) as listing,
               coalesce((select array_agg(x.step order by x.step) from lead_sequence_sends x
-                         where x.sequence_id = s.id and x.lead_id = l.id), '{}') as sent_steps
-         from lead_email_sequences s
-         join organizations o on o.id = s.organization_id
-         join captured_leads l on l.organization_id = s.organization_id
-         left join employees e on e.id = l.assigned_employee_id
-         left join property_units u on u.id = l.unit_id
-        where s.active and s.active_since is not null
-          and l.created_at >= s.active_since
-          and l.email is not null and l.email <> ''
-          and l.email_opted_out_at is null
-          and l.status <> all($2::text[])
-          and (s.source = 'all' or (s.source = 'bayut' and ${PORTAL}) or (s.source = 'form' and not ${PORTAL}))
-          and (select count(*) from lead_sequence_sends x where x.sequence_id = s.id and x.lead_id = l.id) < jsonb_array_length(s.steps)
-        order by l.created_at
+                         where x.sequence_id = d.sequence_id and x.lead_id = d.lead_id), '{}') as sent_steps
+         from due d
+         left join employees e on e.id = d.assigned_employee_id
+         left join property_units u on u.id = d.unit_id
+        where d.due_at <= now()
+        order by d.due_at, d.lead_id
         limit $1`,
       [limit, FINISHED]
     );

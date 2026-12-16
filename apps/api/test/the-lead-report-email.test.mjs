@@ -132,3 +132,13 @@ test("the hourly job sees every business that sends, with its timezone; a send i
   assert.ok(got.lastSentAt);
   assert.equal(got.lastError, null);
 });
+
+test("a switched-off business gets no report email", db, async () => {
+  await lib.setReportSchedule(ORG, { frequency: "daily", recipients: ["boss@sfs.ae"] });
+  await owner.query(`update organizations set is_active = false where id = $1`, [ORG]);
+  try {
+    assert.equal((await lib.reportSchedulesOn()).filter((s) => s.organizationId === ORG).length, 0);
+  } finally {
+    await owner.query(`update organizations set is_active = true where id = $1`, [ORG]);
+  }
+});

@@ -41,11 +41,20 @@ test("a new follow-up starts off, with three ready-written emails to change", ()
   assert.equal(STARTER_STEPS.length, 3);
   assert.deepEqual(STARTER_STEPS.map((s) => s.delayDays), [0, 2, 7]);
   const html = editor({});
-  assert.doesNotMatch(html, /type="checkbox"[^>]*checked/);
+  assert.doesNotMatch(html, /type="checkbox" checked=""[^>]*\/?>\s*Send it to new leads/);
   assert.equal((html.match(/aria-label="Subject of email \d"/g) ?? []).length, 3);
   assert.match(html, /\{name\}/);
   assert.match(html, /Only leads that come in after you switch it on get it/);
   assert.match(html, />Add an email</);
+});
+
+test("a follow-up stops once an agent has contacted the lead - ticked for a new one, kept as saved for an old one", () => {
+  const fresh = editor();
+  assert.match(fresh, /Stop once an agent has contacted the lead/);
+  assert.match(fresh, /<input type="checkbox" checked=""[^>]*\/?>\s*Stop once/);
+  const old = editor({ initial: { id: "s1", name: "Nurture", source: "all", active: true, stopWhenContacted: false, steps: [{ delayDays: 0, subject: "Hi", body: "Hello" }], activeSince: null, sent: 3, failed: 0 } });
+  assert.doesNotMatch(old, /<input type="checkbox" checked=""[^>]*\/?>\s*Stop once/);
+  assert.match(old, /already sent/, "a sequence that has sent says its emails can be reworded, not added or removed");
 });
 
 test("five emails is the most: no Add button then; an existing one can be deleted", () => {
