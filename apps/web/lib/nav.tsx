@@ -461,6 +461,20 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/off-plan",
+    label: "Off-plan",
+    needsWorkflow: true,
+    // REM-style off-plan projects (16 Dec 2026): the business's own list with
+    // payment plans; everyone filters it and sends projects, an admin keeps it.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M5 20.5V9l7-4.5 7 4.5v11.5" />
+        <path d="M9 20.5v-4h6v4M9 11h.01M15 11h.01M12 8.5v0" />
+        <path d="M3 20.5h18" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/desk",
     label: "Desk",
     staffOnly: true,
@@ -521,7 +535,7 @@ export const NAV: NavItem[] = [
 // ("on the How we answer screen"), and a renamed door would break that promise.
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/calendar", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/agreements", "/deck/bayut", "/deck/desk"] },
+  { title: "Work", hrefs: ["/deck/tasks", "/deck/calendar", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/agreements", "/deck/bayut", "/deck/off-plan", "/deck/desk"] },
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/clients", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },

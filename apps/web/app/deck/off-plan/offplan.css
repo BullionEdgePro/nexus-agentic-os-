@@ -1,0 +1,41 @@
+/* Off-plan projects (16 Dec 2026): REM's navy, sky and gold. */
+.deck-root .op-grid { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.deck-root .op-card { display: grid; gap: 8px; padding: 16px; border-radius: 16px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hairline), 0 6px 18px rgba(5, 40, 68, 0.06); }
+.deck-root .op-card h3 { margin: 0; font-size: 17px; color: var(--ink); }
+.deck-root .op-card.op-sold_out, .deck-root .op-card.op-completed { opacity: 0.72; }
+.deck-root .op-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.deck-root .op-status { padding: 2px 10px; border-radius: 999px; font-weight: 600; background: #0A66C2; color: #fff; }
+.deck-root .op-launching .op-status { background: #C9A96E; color: #052844; }
+.deck-root .op-sold_out .op-status { background: #BE123C; color: #fff; }
+.deck-root .op-completed .op-status { background: var(--pebble); color: var(--ink); }
+.deck-root .op-handover { color: var(--slate); font-weight: 600; }
+.deck-root .op-meta { margin: 0; font-size: 13px; color: var(--slate); }
+.deck-root .op-facts { display: flex; gap: 18px; }
+.deck-root .op-facts span { display: grid; gap: 1px; }
+.deck-root .op-facts small { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--slate); }
+.deck-root .op-facts strong { font-size: 15px; color: #052844; }
+.deck-root .op-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--pebble); }
+.deck-root .op-seg-booking { background: #C9A96E; }
+.deck-root .op-seg-construction { background: #0A4879; }
+.deck-root .op-seg-handover { background: #0A66C2; }
+.deck-root .op-seg-postHandover { background: #1C9EEB; }
+.deck-root .op-plan { margin: 0; font-size: 12.5px; color: var(--ink); }
+.deck-root .op-notes { margin: 0; font-size: 12.5px; color: var(--slate); white-space: pre-wrap; }
+.deck-root .op-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.deck-root .op-danger { color: #BE123C; }
+.deck-root .kit-pill.op-save { background: #0A66C2; color: #fff; }
+.deck-root .op-selects { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.deck-root .op-input { max-width: none; }
+.deck-root .op-selects .op-input { width: auto; min-width: 170px; }
+.deck-root .op-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
+.deck-root .op-editor { display: grid; gap: 12px; }
+.deck-root .op-editor h3 { margin: 0; }
+.deck-root .op-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.deck-root .op-field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--slate); }
+.deck-root .op-planset { border: 0; margin: 0; padding: 12px; border-radius: 12px; background: var(--marble); box-shadow: inset 0 0 0 1px var(--hairline); }
+.deck-root .op-planset legend { font-weight: 700; color: var(--ink); padding: 0 4px; }
+.deck-root .op-total { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #BE123C; }
+.deck-root .op-total.ok { color: #0A66C2; }
+.deck-root .op-msg { margin: 0; color: #BE123C; font-size: 13px; }
+[data-theme="dark"] .deck-root .op-facts strong { color: #1C9EEB; }
+[data-theme="dark"] .deck-root .op-card { box-shadow: inset 0 0 0 1px var(--hairline); }

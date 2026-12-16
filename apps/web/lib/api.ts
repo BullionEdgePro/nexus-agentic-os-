@@ -45,6 +45,8 @@ import type {
   LeadSequenceFields,
   PermissionSetFields,
   TeamFields,
+  OffPlanFields,
+  OffPlanProject,
 } from "@nexus/shared";
 
 export type { ConversationNote, InboxSettings, TimelineItem } from "@nexus/shared";
@@ -3171,6 +3173,19 @@ export function setAppointmentLabel(slug: BusinessSlug, bookingId: string, label
 }
 
 /** Leads (16 Dec 2026): the leads lead forms brought in. */
+/** REM-style off-plan projects (16 Dec 2026): everyone reads, an admin keeps the list. */
+export function getOffPlanProjects(slug: BusinessSlug): Promise<{ projects: OffPlanProject[]; canEdit: boolean }> {
+  return request(`/api/organizations/${slug}/offplan-projects`);
+}
+export function saveOffPlanProject(slug: BusinessSlug, id: string | null, fields: OffPlanFields): Promise<{ project: OffPlanProject }> {
+  return request(id ? `/api/organizations/${slug}/offplan-projects/${encodeURIComponent(id)}` : `/api/organizations/${slug}/offplan-projects`, {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(fields),
+  });
+}
+export function deleteOffPlanProject(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/offplan-projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
 /** REM's teams and permission sets (16 Dec 2026): the owner or a business admin keeps them on Team. */
 export type StaffTeamView = TeamFields & { id: string };
 export type PermissionSetView = PermissionSetFields & { id: string; staffIds: string[] };
