@@ -509,3 +509,24 @@
 .wf-proposal-what { font-size: 13.5px; font-weight: 600; }
 .wf-proposal-seen { grid-column: 1; font-size: 12.5px; color: var(--slate); }
 .wf-proposal-list .kit-pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+
+/* The listing finder (16 Dec 2026): filters, photo cards and areas. */
+.wf-finder-filters { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin: 10px 0; }
+.wf-finder-field { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--slate); }
+.wf-finder-field input, .wf-finder-field select { min-width: 120px; max-width: 170px; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--pebble); background: var(--paper); color: var(--ink); font: inherit; font-size: 13.5px; }
+.wf-finder-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 6px 0 12px; }
+.wf-finder-count { font-weight: 700; margin-right: auto; }
+.wf-finder-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.wf-finder-card { display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--paper); border: 1px solid var(--pebble); }
+.wf-finder-card img, .wf-finder-nophoto { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--pebble); display: block; }
+.wf-finder-card-text { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px; }
+.wf-finder-card-text .kit-pill { align-self: flex-start; margin-top: 4px; }
+.wf-finder-areas { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wf-finder-areas li { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--pebble); }
+.wf-finder-area { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.wf-finder-area span { font-size: 12.5px; color: var(--slate); }
+.wf-finder-area:disabled { cursor: default; }
+@media (max-width: 520px) {
+  .wf-finder-field { flex: 1 1 calc(50% - 6px); }
+  .wf-finder-field input, .wf-finder-field select { max-width: none; width: 100%; min-width: 0; }
+}

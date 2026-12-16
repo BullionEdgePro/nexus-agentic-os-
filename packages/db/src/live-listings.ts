@@ -93,6 +93,7 @@ export async function liveListings(
       purpose: r.purpose,
       priceAed: num(r.price_aed),
       place: place || null,
+      community: r.community?.trim() || null,
       agentName: r.agent_name,
       permitNumber: r.permit_number,
       onBayut: box ? portals.bayut === "active" : r.nexus_bayut,
