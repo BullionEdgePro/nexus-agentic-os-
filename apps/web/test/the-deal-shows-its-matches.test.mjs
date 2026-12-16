@@ -107,3 +107,17 @@ test("View as staff shows the matches without Offer buttons; at most six until S
   assert.equal((html.match(/class="wf-match"/g) ?? []).length, 6);
   assert.match(html, /Show all 8/);
 });
+
+test("listing plus: a match new this week or cheaper this week says so; photos are asked for without a referrer", () => {
+  const card = deal({ budgetAed: 100000, wantBedroomsMin: 2, wantCommunities: ["JVC"] });
+  const html = render(
+    props(card, {
+      board: board([unit({ id: "u1", title: "My JVC flat", fresh: "new" })]),
+      liveListings: [live({ fresh: "price_drop" }), live({ unitId: "L2", title: "Quiet 2-bed in JVC" })],
+    })
+  );
+  assert.match(html, /My JVC flat<span class="wf-match-fresh new">New<\/span>/);
+  assert.match(html, /Bright 2-bed in JVC<span class="wf-match-fresh drop">Price dropped<\/span>/);
+  assert.doesNotMatch(html, /Quiet 2-bed in JVC<span class="wf-match-fresh/);
+  assert.match(html, /referrerPolicy="no-referrer"|referrerpolicy="no-referrer"/);
+});

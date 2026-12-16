@@ -7,6 +7,9 @@
  * own reference (which names the unit number). `canOpen` says whether the card
  * opens for this viewer: the one who lists it, or an admin.
  */
+/** A listing new this week, or cheaper this week (16 Dec 2026, listing plus). */
+export type ListingFresh = "new" | "price_drop" | null;
+
 export type LiveListing = {
   unitId: string;
   canOpen: boolean;
@@ -26,6 +29,7 @@ export type LiveListing = {
   /** The community alone, for the finder's area filter (16 Dec 2026). */
   community: string | null;
   agentName: string | null;
+  fresh?: ListingFresh;
   permitNumber: string | null;
   onBayut: boolean;
   onDubizzle: boolean;

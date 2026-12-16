@@ -66,10 +66,16 @@ export function MatchesSection({
               const c = m.candidate;
               return (
                 <li key={c.unitId} className="wf-match">
-                  {c.cover ? <img className="wf-match-photo" src={c.cover} alt="" loading="lazy" /> : <span className="wf-match-photo none" aria-hidden="true" />}
+                  {c.cover ? (
+                    // Bayut's photo addresses are asked for without saying which page asked (QA, 16 Dec 2026).
+                    <img className="wf-match-photo" src={c.cover} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                  ) : (
+                    <span className="wf-match-photo none" aria-hidden="true" />
+                  )}
                   <div className="wf-match-text">
                     <p className="wf-match-title" dir="auto">
                       {c.title ?? c.place ?? "A unit"}
+                      {c.fresh ? <span className={`wf-match-fresh ${c.fresh === "new" ? "new" : "drop"}`}>{c.fresh === "new" ? "New" : "Price dropped"}</span> : null}
                       <span className={`wf-match-fit ${m.fit}`}>{m.fit === "fits" ? "Fits" : "Stretch"}</span>
                     </p>
                     <p className="wf-match-why" dir="auto">

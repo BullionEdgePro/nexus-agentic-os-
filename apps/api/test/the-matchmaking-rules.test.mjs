@@ -123,6 +123,7 @@ test("candidates: the viewer's board units and every live listing, each unit onc
   assert.deepEqual(c[0], {
     unitId: "u1", purpose: "rent", priceAed: 120_000, propertyType: "apartment", bedrooms: 1, place: "Tower A, JVC",
     title: "Nice flat", cover: "/photo/u1/p1", agentName: "Aqib", canOpen: true, updatedAt: "2026-12-11T00:00:00.000Z",
+    fresh: null, // listing plus (16 Dec 2026): new or cheaper this week
   });
   assert.equal(c[1].canOpen, false);
   assert.equal(c[1].cover, "https://img/1.jpg");

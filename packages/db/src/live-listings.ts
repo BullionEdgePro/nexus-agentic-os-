@@ -35,6 +35,7 @@ type Row = {
   nexus_dubizzle: boolean;
   cover_photo_id: string | null;
   updated_at: Date;
+  fresh: "new" | "price_drop" | null;
 };
 
 const num = (v: string | null) => (v === null ? null : Number(v));
@@ -67,7 +68,8 @@ export async function liveListings(
             exists (select 1 from unit_portals up where up.unit_id = u.id and up.portal = 'dubizzle' and up.remote_state = 'live') as nexus_dubizzle,
             case when exists (select 1 from unit_portals up where up.unit_id = u.id and up.wanted)
                  then (select p.id from unit_photos p where p.unit_id = u.id order by p.position limit 1) end as cover_photo_id,
-            u.updated_at
+            u.updated_at,
+            case when u.price_dropped_at > now() - interval '7 days' and u.price_aed < u.price_before_drop_aed then 'price_drop' when u.created_at > now() - interval '7 days' then 'new' end as fresh
        from property_units u
        left join employees ag on ag.id = u.agent_employee_id
       where u.organization_id = $1 and u.closed_at is null
@@ -100,6 +102,7 @@ export async function liveListings(
       onDubizzle: box ? portals.dubizzle === "active" : r.nexus_dubizzle,
       cover: box ? (photos[0] ?? null) : r.cover_photo_id ? opts.photoUrl(r.cover_photo_id) : null,
       updatedAt: r.updated_at.toISOString(),
+      fresh: r.fresh,
     } satisfies LiveListing;
   });
 }

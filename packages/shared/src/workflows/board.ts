@@ -62,6 +62,8 @@ export type BoardUnit = {
   /** The Arabic Bayut also shows (16 Dec 2026, listing plus). */
   titleAr?: string | null;
   descriptionAr?: string | null;
+  /** New this week, or cheaper this week: shown in a deal's Matches (16 Dec 2026). */
+  fresh?: "new" | "price_drop" | null;
   sizeSqft: number | null;
   bathrooms: number | null;
   furnishing: "furnished" | "semi_furnished" | "unfurnished" | null;

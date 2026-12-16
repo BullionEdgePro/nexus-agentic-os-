@@ -3,6 +3,7 @@ import { withJobHeartbeat } from "@nexus/db";
 import { bayutClient } from "../lib/bayut.js";
 import { runBayutCycle, runBayutUnit } from "../services/bayut-sync.js";
 import { runBayutEnquiries } from "../services/bayut-enquiries.js";
+import { runMatchAlerts } from "../services/match-alerts.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -28,6 +29,13 @@ export async function processBayutSyncJob(job: Job<{ organizationId?: string; un
       if (enquiries.leads > 0) logger.info(enquiries, "Bayut enquiries became leads");
     } catch (err) {
       logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Could not read Bayut enquiries — tried again next cycle");
+    }
+    // And the listings that just went live or got cheaper, told to the agents whose buyers they fit.
+    try {
+      const told = await runMatchAlerts();
+      if (told > 0) logger.info({ told }, "Match alerts sent");
+    } catch (err) {
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Could not send match alerts — tried again next cycle");
     }
   });
 }

@@ -36,6 +36,8 @@ export type MatchCandidate = {
   /** The card opens for this viewer (theirs, or an admin). */
   canOpen: boolean;
   updatedAt: string;
+  /** New this week, or cheaper this week (16 Dec 2026, listing plus). */
+  fresh?: "new" | "price_drop" | null;
 };
 
 export type UnitMatch = {
@@ -172,6 +174,7 @@ export function matchCandidates(units: BoardUnit[], live: LiveListing[], photoUr
       agentName: u.agent?.name ?? null,
       canOpen: true,
       updatedAt: u.updatedAt,
+      fresh: u.fresh ?? null,
     });
   }
   for (const l of live) {
@@ -189,6 +192,7 @@ export function matchCandidates(units: BoardUnit[], live: LiveListing[], photoUr
       agentName: l.agentName,
       canOpen: l.canOpen,
       updatedAt: l.updatedAt,
+      fresh: l.fresh ?? null,
     });
   }
   return out;
