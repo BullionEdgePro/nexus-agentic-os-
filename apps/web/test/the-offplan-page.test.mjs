@@ -55,5 +55,5 @@ test("the page is in the menu, loads the list and filters it", () => {
   const page = readFileSync(new URL("../app/deck/off-plan/page.tsx", import.meta.url), "utf8");
   assert.match(page, /getOffPlanProjects\(slug\)/);
   assert.match(page, /offPlanShown\(/);
-  assert.match(page, /aria-label="Payment plan"/);
+  assert.match(page, /aria-label=\{tr\("Payment plan"\)\}/);
 });

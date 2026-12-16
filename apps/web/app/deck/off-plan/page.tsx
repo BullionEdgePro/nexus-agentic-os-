@@ -8,6 +8,8 @@ import { TENANTS } from "@/lib/tenants";
 import { deleteOffPlanProject, getOffPlanProjects, readableError, saveOffPlanProject } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
 import { OffPlanCards, OffPlanEditor } from "./offplan-view";
+import { useLang } from "@/lib/use-lang";
+import { translate } from "@/lib/lang";
 import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
@@ -27,6 +29,8 @@ const START: OffPlanFilter = { q: "", area: "all", plan: "any", handoverBy: null
 
 export default function OffPlanPage() {
   const { isOperator, known, mySlug } = useVisibleBusinesses();
+  const lang = useLang();
+  const tr = (text: string) => translate(text, lang);
   const [picked, setPicked] = useState<BusinessSlug | null>(null);
   const slug = (!known ? null : isOperator ? (picked ?? (BUSINESSES_WITH_WORKFLOW[0] as BusinessSlug | undefined) ?? null) : (mySlug as BusinessSlug | null)) as BusinessSlug | null;
   const [projects, setProjects] = useState<OffPlanProject[] | null>(null);
@@ -60,10 +64,10 @@ export default function OffPlanPage() {
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root wf-page">
         <header className="act-head wf-title">
-          <h1>Off-plan{slug ? ` · ${nameOf(slug)}` : ""}</h1>
+          <h1>{tr("Off-plan")}{slug ? ` · ${nameOf(slug)}` : ""}</h1>
           {canEdit && !editing ? (
             <button type="button" className="kit-pill op-save" onClick={() => (setMessage(""), setEditing("new"))}>
-              Add a project
+              {tr("Add a project")}
             </button>
           ) : null}
         </header>
@@ -97,12 +101,12 @@ export default function OffPlanPage() {
                 <input
                   type="search"
                   className="ld-search"
-                  placeholder="Search by project, developer, area or bedrooms"
+                  placeholder={tr("Search by project, developer, area or bedrooms")}
                   aria-label="Search off-plan projects"
                   value={filter.q}
                   onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))}
                 />
-                <div className="kit-pills" role="group" aria-label="Payment plan">
+                <div className="kit-pills" role="group" aria-label={tr("Payment plan")}>
                   {(
                     [
                       ["any", "Any plan"],
@@ -111,13 +115,13 @@ export default function OffPlanPage() {
                     ] as const
                   ).map(([k, w]) => (
                     <button key={k} type="button" className="kit-pill quiet" aria-pressed={filter.plan === k} onClick={() => setFilter((f) => ({ ...f, plan: k }))}>
-                      {w}
+                      {tr(w)}
                     </button>
                   ))}
                 </div>
                 <div className="op-selects">
                   <select className="ld-search op-input" aria-label="Area" value={filter.area} onChange={(e) => setFilter((f) => ({ ...f, area: e.target.value }))}>
-                    <option value="all">Every area</option>
+                    <option value="all">{tr("Every area")}</option>
                     {areas.map((a) => (
                       <option key={a} value={a}>
                         {a}
@@ -130,10 +134,10 @@ export default function OffPlanPage() {
                     value={filter.handoverBy ?? ""}
                     onChange={(e) => setFilter((f) => ({ ...f, handoverBy: e.target.value ? Number(e.target.value) : null }))}
                   >
-                    <option value="">Any handover</option>
+                    <option value="">{tr("Any handover")}</option>
                     {years.map((y) => (
                       <option key={y} value={y}>
-                        Handover by {y}
+                        {lang === "ar" ? `التسليم حتى ${y}` : `Handover by ${y}`}
                       </option>
                     ))}
                   </select>
@@ -141,7 +145,7 @@ export default function OffPlanPage() {
                     className="ld-search op-input"
                     inputMode="numeric"
                     aria-label="Budget up to, in AED"
-                    placeholder="Budget up to (AED)"
+                    placeholder={tr("Budget up to (AED)")}
                     value={filter.maxPriceAed ?? ""}
                     onChange={(e) => {
                       const n = Number(e.target.value.replace(/[,\s]/g, ""));
@@ -150,12 +154,12 @@ export default function OffPlanPage() {
                   />
                   <label className="op-check">
                     <input type="checkbox" checked={filter.hideSoldOut} onChange={(e) => setFilter((f) => ({ ...f, hideSoldOut: e.target.checked }))} />
-                    Hide sold out
+                    {tr("Hide sold out")}
                   </label>
                 </div>
               </div>
               <h2 className="wf-live-title">
-                {shown.length} of {projects.length} project{projects.length === 1 ? "" : "s"}
+                {lang === "ar" ? `${shown.length} من ${projects.length} مشروع` : `${shown.length} of ${projects.length} project${projects.length === 1 ? "" : "s"}`}
               </h2>
               <OffPlanCards
                 projects={shown}

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { THEME_BOOT } from "@/lib/theme";
+import { LANG_BOOT } from "@/lib/lang";
 import { ServiceWorkerRegister } from "./sw-register";
 
 // `/` is the public front page now, so this title is what shows in search
@@ -54,6 +55,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         {/* Before first paint — a dark console must never flash white. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        {/* Arabic screens (16 Dec 2026): lang and dir before paint, so Arabic never flashes left to right. */}
+        <script dangerouslySetInnerHTML={{ __html: LANG_BOOT }} />
       </head>
       <body className="h-screen bg-sky-50 text-slate-900">
         <ServiceWorkerRegister />

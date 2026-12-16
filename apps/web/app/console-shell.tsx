@@ -1,6 +1,9 @@
 "use client";
 
 import { ThemeToggle } from "./theme-toggle";
+import { LangToggle } from "./lang-toggle";
+import { useLang } from "@/lib/use-lang";
+import { translate } from "@/lib/lang";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ViewAsStaff } from "./view-as-staff";
@@ -93,6 +96,9 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
   // yours" teaches that the product is broken rather than that the screen is
   // somebody else's.
   const labelFor = (item: (typeof NAV)[number]) => (role === "employee" && item.staffLabel) || item.label;
+  // Arabic screens (16 Dec 2026): the menu speaks the chosen language.
+  const lang = useLang();
+  const tr = (text: string) => translate(text, lang);
 
   const visible = visibleNav(role, mySlug);
 
@@ -118,7 +124,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
     <a
       key={item.href}
       href={item.href}
-      title={labelFor(item)}
+      title={tr(labelFor(item))}
       className={item.href === current ? "on" : undefined}
       // The current page is announced, not merely coloured. A rail whose
       // only "you are here" is a background swap says nothing to anyone
@@ -127,7 +133,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
     >
       {/* A glass tile in its section's colour, like an app on a home screen. */}
       <span className="rail-icon" data-tone={toneOf(item.href)}>{item.icon}</span>
-      <span className="rail-label">{labelFor(item)}</span>
+      <span className="rail-label">{tr(labelFor(item))}</span>
       {item.href === "/deck/team-chat" ? <TeamChatBadge /> : null}
       {item.href === "/deck/operators" && role === "employee" ? <AttentionBadge slug={mySlug} /> : null}
     </a>
@@ -168,7 +174,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
           which reach the links themselves. */}
       {s.title ? (
         <span className="rail-group" aria-hidden="true">
-          {s.title}
+          {tr(s.title)}
         </span>
       ) : null}
       {s.items.map(link)}
@@ -184,7 +190,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
           type="button"
           className="rail-more"
           aria-expanded={moreOpen}
-          title={moreOpen ? "Fewer" : "More"}
+          title={tr(moreOpen ? "Fewer" : "More")}
           onClick={toggleMore}
         >
           <span className="rail-icon" data-tone="other">
@@ -192,7 +198,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
               <path className="rail-more-chev" d="m7 10 5 5 5-5" />
             </svg>
           </span>
-          <span className="rail-label">{moreOpen ? "Fewer" : "More"}</span>
+          <span className="rail-label">{tr(moreOpen ? "Fewer" : "More")}</span>
         </button>
       ) : null}
       {moreOpen ? sections.more.map(section) : null}
@@ -218,18 +224,20 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
             <span className="rail-foot-name">{foot.name}</span>
             <span className="rail-foot-role">{foot.role}</span>
           </span>
+          {/* English / العربية on the name's row: the switches' row has no room for it. */}
+          <LangToggle />
         </span>
         {/* Light or dark, and sound on or off, beside the way out. */}
         <div className="rail-foot-controls">
           <ThemeToggle compact />
           <SoundToggle />
-          <a href="/api/auth/logout" title="Sign out" onClick={signOutHere}>
+          <a href="/api/auth/logout" title={tr("Sign out")} onClick={signOutHere}>
             <span className="rail-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
               </svg>
             </span>
-            <span className="rail-label">Sign out</span>
+            <span className="rail-label">{tr("Sign out")}</span>
           </a>
         </div>
       </div>
@@ -243,6 +251,7 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
  */
 function RailCollapse() {
   const [mode, setMode] = useState<RailMode>("full");
+  const lang = useLang();
 
   useEffect(() => setMode(readRailMode(() => localStorage.getItem(RAIL_KEY))), []);
 
@@ -261,14 +270,15 @@ function RailCollapse() {
   }
 
   const shrunk = mode === "icons";
+  const word = translate(shrunk ? "Expand sidebar" : "Shrink sidebar", lang);
   return (
     <button
       type="button"
       className="rail-collapse"
       onClick={toggle}
       aria-pressed={shrunk}
-      aria-label={shrunk ? "Expand sidebar" : "Shrink sidebar"}
-      title={shrunk ? "Expand sidebar" : "Shrink sidebar"}
+      aria-label={word}
+      title={word}
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
@@ -407,9 +417,10 @@ export function ConsoleShell({
   // The inbox is a full-screen workspace with its own header: the admin's top
   // bar would push its composer below the fold, so it is left off there.
   const pathname = usePathname() ?? "";
+  const lang = useLang();
   return (
     <div className={`deck-root shell ${fontVariables}`}>
-      <nav className="rail shell-rail" aria-label="Sections">
+      <nav className="rail shell-rail" aria-label={translate("Sections", lang)}>
         {/* The mark, then the destinations. An icon-only strip made everyone
             hover each square to find out what it was — the label IS the
             navigation, the glyph is only there to make a familiar one findable
@@ -440,7 +451,7 @@ export function ConsoleShell({
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.2-3.2" />
           </svg>
-          <span className="rail-search-label">Search</span>
+          <span className="rail-search-label">{translate("Search", lang)}</span>
           <kbd className="rail-search-kbd" aria-hidden="true">⌘K</kbd>
         </button>
         <RailPill />
@@ -472,6 +483,7 @@ export function ConsoleShell({
             <PhoneMenu items={visibleNav("operator", null)} />
             <ViewAsStaff />
             <ThemeToggle compact />
+            <LangToggle />
             <SoundToggle />
           </div>
         ) : null}
@@ -484,6 +496,7 @@ export function ConsoleShell({
                 (audit, 4 Nov 2026): a phone had no way to sign out at all. */}
             <PhoneMenu items={visibleNav("employee", me?.organizationSlug ?? null)} />
             <ThemeToggle compact />
+            <LangToggle />
             <SoundToggle />
           </div>
         ) : null}
