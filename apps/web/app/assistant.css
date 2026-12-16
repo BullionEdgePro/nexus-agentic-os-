@@ -239,8 +239,3 @@
   background: rgba(255, 255, 255, .22);
   overflow-wrap: anywhere;
 }
-
-/* Arabic screens (16 Dec 2026): right to left, the dock is on the right, so
-   Ask and its panel sit on the left. */
-html[dir="rtl"] .as-open, html[dir="rtl"] .as { right: auto; left: 22px; }
-@media (max-width: 560px) { html[dir="rtl"] .as-open { right: auto; left: 14px; } html[dir="rtl"] .as { right: 8px; left: 8px; } }

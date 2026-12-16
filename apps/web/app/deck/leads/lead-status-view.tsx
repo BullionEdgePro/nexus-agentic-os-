@@ -1,7 +1,5 @@
 "use client";
 
-import { useLang } from "@/lib/use-lang";
-import { translate } from "@/lib/lang";
 import { useState } from "react";
 import {
   LEAD_STATUSES,
@@ -72,10 +70,9 @@ export function StatusWall({
   onPick?: (s: StatusPick) => void;
   hrefFor?: (s: StatusPick) => string;
 }) {
-  const lang = useLang();
   const tiles: Array<{ key: StatusPick; label: string; colour: string | null; t: LeadTotal }> = [
-    { key: "all", label: translate("All", lang), colour: null, t: totals.all },
-    ...LEAD_STATUSES.map((s) => ({ key: s.key as StatusPick, label: translate(s.label, lang), colour: s.colour, t: totals.byStatus[s.key] })),
+    { key: "all", label: "All", colour: null, t: totals.all },
+    ...LEAD_STATUSES.map((s) => ({ key: s.key as StatusPick, label: s.label, colour: s.colour, t: totals.byStatus[s.key] })),
   ];
   return (
     <div className="ld-tiles" role="group" aria-label="Leads by status">
@@ -131,16 +128,15 @@ export function StatusControls({
   onStatus?: (change: LeadStatusChange) => void;
 }) {
   const def = leadStatus(lead.status);
-  const lang = useLang();
   const [amount, setAmount] = useState(lead.amountAed != null ? lead.amountAed.toLocaleString("en-US") : "");
   if (!canEdit || !onStatus) {
     return (
       <span className="ld-status">
         <span className="ld-pill" style={{ background: def.colour }}>
-          {translate(def.label, lang)}
+          {def.label}
         </span>
         {lead.subStatus ? <span className="ld-pill quiet">{lead.subStatus}</span> : null}
-        {lead.temperature ? <span className={`ld-temp on ${lead.temperature}`}>{translate(TEMP_WORDS[lead.temperature], lang)}</span> : null}
+        {lead.temperature ? <span className={`ld-temp on ${lead.temperature}`}>{TEMP_WORDS[lead.temperature]}</span> : null}
         {lead.amountAed != null ? <span className="ld-amount-read">{lead.amountAed.toLocaleString("en-US")} AED</span> : null}
       </span>
     );
@@ -163,7 +159,7 @@ export function StatusControls({
       >
         {LEAD_STATUSES.map((s) => (
           <option key={s.key} value={s.key}>
-            {translate(s.label, lang)}
+            {s.label}
           </option>
         ))}
       </select>
@@ -221,7 +217,6 @@ const dayLabel = (day: string) =>
  * leads each agent received and passed on.
  */
 export function LeadReports({ report, admin }: { report: LeadReport; admin: boolean }) {
-  const lang = useLang();
   const total = report.byStatus.reduce((a, s) => a + s.leads, 0);
   const rows = report.byStatus.filter((s) => s.leads > 0);
   const most = Math.max(1, ...report.agents.map((a) => Math.max(a.received, a.passedOn)));
@@ -254,7 +249,7 @@ export function LeadReports({ report, admin }: { report: LeadReport; admin: bool
                   <tr key={s.status}>
                     <td>
                       <span className="ld-dot" style={{ background: def.colour }} aria-hidden="true" />
-                      {translate(def.label, lang)}
+                      {def.label}
                     </td>
                     <td>{s.leads.toLocaleString("en-GB")}</td>
                     <td>{Math.round((s.leads / Math.max(1, total)) * 100)}%</td>

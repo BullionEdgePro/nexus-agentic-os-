@@ -10,23 +10,11 @@ import {
   type OffPlanProject,
   type OffPlanStatus,
 } from "@nexus/shared";
-import { useLang } from "@/lib/use-lang";
-import { translate } from "@/lib/lang";
 
 /**
  * The Off-plan page's parts (16 Dec 2026): project cards with the payment plan
  * as a bar, and an admin's editor. REM's look; the data is the business's own.
  */
-
-/** The plan in Arabic, for the Arabic screens. */
-export function planWordsAr(plan: OffPlanProject["plan"]): string {
-  const parts: string[] = [];
-  if (plan.booking) parts.push(`${plan.booking}% عند الحجز`);
-  if (plan.construction) parts.push(`${plan.construction}% أثناء البناء`);
-  if (plan.handover) parts.push(`${plan.handover}% عند التسليم`);
-  if (plan.postHandover) parts.push(`${plan.postHandover}% بعد التسليم على ${plan.postHandoverMonths} شهرًا`);
-  return parts.join(" · ");
-}
 
 const aed = (n: number) => `AED ${n.toLocaleString("en-US")}`;
 const statusWord = (s: OffPlanStatus) => OFFPLAN_STATUSES.find((x) => x.key === s)?.label ?? s;
@@ -44,8 +32,6 @@ export function OffPlanCards(props: {
   onEdit: (p: OffPlanProject) => void;
   onDelete: (p: OffPlanProject) => void;
 }) {
-  const lang = useLang();
-  const tr = (text: string) => translate(text, lang);
   if (props.projects.length === 0) {
     return (
       <p className="wf-board-empty">
@@ -58,8 +44,8 @@ export function OffPlanCards(props: {
       {props.projects.map((p) => (
         <li key={p.id} className={`op-card op-${p.status}`}>
           <div className="op-top">
-            <span className="op-status">{tr(statusWord(p.status))}</span>
-            <span className="op-handover">{tr("Handover")} {handoverLabel(p.handover)}</span>
+            <span className="op-status">{statusWord(p.status)}</span>
+            <span className="op-handover">Handover {handoverLabel(p.handover)}</span>
           </div>
           <h3 dir="auto">{p.name}</h3>
           <p className="op-meta" dir="auto">
@@ -67,13 +53,13 @@ export function OffPlanCards(props: {
           </p>
           <div className="op-facts">
             <span>
-              <small>{tr("From")}</small>
-              <strong dir="ltr">{p.startingPriceAed !== null ? aed(p.startingPriceAed) : tr("Price on request")}</strong>
+              <small>From</small>
+              <strong>{p.startingPriceAed !== null ? aed(p.startingPriceAed) : "Price on request"}</strong>
             </span>
             {p.bedrooms ? (
               <span>
-                <small>{tr("Bedrooms")}</small>
-                <strong dir="auto">{p.bedrooms}</strong>
+                <small>Bedrooms</small>
+                <strong>{p.bedrooms}</strong>
               </span>
             ) : null}
           </div>
@@ -82,7 +68,7 @@ export function OffPlanCards(props: {
               <span key={k} className={`op-seg op-seg-${k}`} style={{ width: `${p.plan[k]}%` }} title={`${w} ${p.plan[k]}%`} />
             ))}
           </div>
-          <p className="op-plan">{lang === "ar" ? planWordsAr(p.plan) : planLabel(p.plan)}</p>
+          <p className="op-plan">{planLabel(p.plan)}</p>
           {p.notes ? (
             <p className="op-notes" dir="auto">
               {p.notes}
@@ -90,20 +76,20 @@ export function OffPlanCards(props: {
           ) : null}
           <div className="op-actions">
             <a className="kit-pill" href={`https://wa.me/?text=${encodeURIComponent(offPlanShareText(p, props.business))}`} target="_blank" rel="noopener noreferrer">
-              {tr("Send on WhatsApp")}
+              Send on WhatsApp
             </a>
             {p.brochureUrl ? (
               <a className="kit-pill quiet" href={p.brochureUrl} target="_blank" rel="noopener noreferrer">
-                {tr("Brochure")}
+                Brochure
               </a>
             ) : null}
             {props.canEdit ? (
               <>
                 <button type="button" className="kit-pill quiet" onClick={() => props.onEdit(p)}>
-                  {tr("Edit")}
+                  Edit
                 </button>
                 <button type="button" className="kit-pill quiet op-danger" onClick={() => props.onDelete(p)}>
-                  {tr("Delete")}
+                  Delete
                 </button>
               </>
             ) : null}

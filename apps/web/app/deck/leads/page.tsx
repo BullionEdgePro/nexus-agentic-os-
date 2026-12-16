@@ -32,8 +32,6 @@ import { LeadFormsEditor, LeadList, type TeamPick } from "./leads-view";
 import { LeadReports, StatusWall, leadsShown, type LeadFilter, type StatusPick } from "./lead-status-view";
 import { ReportEmailCard } from "./report-email-card";
 import { FollowUpsCard } from "./follow-ups-card";
-import { useLang } from "@/lib/use-lang";
-import { translate } from "@/lib/lang";
 import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
@@ -52,9 +50,6 @@ const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? s
 
 export default function LeadsPage() {
   const { isOperator, known, businessAdmin, myEmployeeId, mySlug } = useVisibleBusinesses();
-  // Arabic screens (16 Dec 2026).
-  const lang = useLang();
-  const tr = (text: string) => translate(text, lang);
   // An admin's pick (from the address or the tabs); staff always their own business (QA W2).
   const [picked, setPicked] = useState<BusinessSlug | null>(null);
   const slug = (!known ? null : isOperator ? (picked ?? (BUSINESSES_WITH_WORKFLOW[0] as BusinessSlug | undefined) ?? null) : (mySlug as BusinessSlug | null)) as BusinessSlug | null;
@@ -130,7 +125,7 @@ export default function LeadsPage() {
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root wf-page">
         <header className="act-head wf-title">
-          <h1>{tr("Leads")}{slug ? ` · ${nameOf(slug)}` : ""}</h1>
+          <h1>Leads{slug ? ` · ${nameOf(slug)}` : ""}</h1>
         </header>
         {isOperator && slug ? <BusinessTabs value={slug} includeAll={false} onChange={(b) => b && setSlug(b)} /> : null}
         {problem ? <p className="wf-board-portal-warn">{problem}</p> : null}
@@ -144,7 +139,7 @@ export default function LeadsPage() {
                 <input
                   type="search"
                   className="ld-search"
-                  placeholder={tr("Search leads by name, phone, email or listing")}
+                  placeholder="Search leads by name, phone, email or listing"
                   aria-label="Search leads"
                   value={filter.q}
                   onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))}
@@ -158,7 +153,7 @@ export default function LeadsPage() {
                     ] as const
                   ).map(([k, w]) => (
                     <button key={k} type="button" className="kit-pill quiet" aria-pressed={filter.source === k} onClick={() => setFilter((f) => ({ ...f, source: k }))}>
-                      {tr(w)}
+                      {w}
                     </button>
                   ))}
                 </div>
@@ -172,12 +167,12 @@ export default function LeadsPage() {
                     ] as const
                   ).map(([k, w]) => (
                     <button key={k} type="button" className="kit-pill quiet" aria-pressed={filter.temperature === k} onClick={() => setFilter((f) => ({ ...f, temperature: k }))}>
-                      {tr(w)}
+                      {w}
                     </button>
                   ))}
                 </div>
               </div>
-              <h2 className="wf-live-title">{tr("New leads first")}</h2>
+              <h2 className="wf-live-title">New leads first</h2>
               <LeadList
                 leads={leadsShown(leads, filter)}
                 viewerId={myEmployeeId ?? null}
@@ -193,7 +188,7 @@ export default function LeadsPage() {
             </section>
             {report ? (
               <section className="wf-window-part">
-                <h2 className="wf-live-title">{tr("Leads reports")}</h2>
+                <h2 className="wf-live-title">Leads reports</h2>
                 <LeadReports report={report} admin={admin || isOperator || businessAdmin || rights.team} />
                 {runsSettings ? (
                   <ReportEmailCard
@@ -262,7 +257,7 @@ export default function LeadsPage() {
             ) : null}
             {runsSettings ? (
               <section className="wf-window-part">
-                <h2 className="wf-live-title">{tr("Lead forms")}</h2>
+                <h2 className="wf-live-title">Lead forms</h2>
                 <p className="wf-board-empty">
                   Each form has its own link and QR code, and takes leads from Zapier, Google Ads or your website at its webhook address.
                 </p>

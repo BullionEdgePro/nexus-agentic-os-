@@ -5,8 +5,6 @@ import { useState } from "react";
 import QRCode from "qrcode";
 import { LEAD_FINISHED, LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode, type LeadStatusChange } from "@nexus/shared";
 import { StatusControls } from "./lead-status-view";
-import { useLang } from "@/lib/use-lang";
-import { translate } from "@/lib/lang";
 
 /**
  * The Leads page's parts (16 Dec 2026): the leads list and an admin's lead
@@ -36,8 +34,6 @@ export function LeadList(props: {
   /** REM statuses (16 Dec 2026): move a lead, mark it hot / warm / cold, set its AED. */
   onStatus?: (id: string, change: LeadStatusChange) => void;
 }) {
-  const lang = useLang();
-  const tr = (text: string) => translate(text, lang);
   if (props.leads.length === 0) {
     return <p className="wf-board-empty">No leads yet. They arrive here from your lead forms, QR codes and website.</p>;
   }
@@ -97,19 +93,19 @@ export function LeadList(props: {
               ) : null}
               {l.canTake ? (
                 <button type="button" className="kit-pill" onClick={() => props.onTake(l.id)}>
-                  {tr("Take it")}
+                  Take it
                 </button>
               ) : null}
               {!l.contactedAt && l.status === "uncontacted" && handles && l.assignedTo ? (
                 <button type="button" className="kit-pill" onClick={() => props.onContacted(l.id)}>
-                  {tr("Contacted")}
+                  Contacted
                 </button>
               ) : null}
               {canGive && !l.contactedAt ? (
                 <label className="ld-give">
-                  <span>{tr("Give to")}</span>
+                  <span>Give to</span>
                   <select value="" onChange={(e) => e.target.value && props.onAssign(l.id, e.target.value)}>
-                    <option value="">{tr("Choose…")}</option>
+                    <option value="">Choose…</option>
                     {props.team.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.fullName}
