@@ -45,16 +45,16 @@ export default function GlobalError({
           display: "grid",
           placeItems: "center",
           padding: "48px 24px",
-          background: "#f3efe8",
-          color: "#16140f",
+          background: "#F4F7FB",
+          color: "#052844",
           font: "16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif",
         }}
       >
         <main
           style={{
             maxWidth: "58ch",
-            background: "#fffefb",
-            border: "1px solid #e6dfd3",
+            background: "#FFFFFF",
+            border: "1px solid #E5E7EB",
             borderRadius: 16,
             padding: 32,
           }}
@@ -62,11 +62,11 @@ export default function GlobalError({
           <h1 style={{ margin: "0 0 14px", fontSize: 26, lineHeight: 1.25 }}>
             The console could not start.
           </h1>
-          <p style={{ margin: "0 0 12px", color: "#5b5549" }}>
+          <p style={{ margin: "0 0 12px", color: "#475569" }}>
             This is not a problem with your data or with the agent — customers are still being
             answered. It is the console itself failing to load.
           </p>
-          <p style={{ margin: "0 0 22px", color: "#5b5549" }}>
+          <p style={{ margin: "0 0 22px", color: "#475569" }}>
             Reloading sometimes clears it. If it does not, this needs somebody with access to the
             platform.
           </p>
@@ -77,18 +77,18 @@ export default function GlobalError({
               font: "600 14px/1 system-ui, sans-serif",
               padding: "11px 16px",
               borderRadius: 8,
-              border: "1px solid #16140f",
-              background: "#16140f",
-              color: "#f3efe8",
+              border: "1px solid #052844",
+              background: "#052844",
+              color: "#F4F7FB",
               cursor: "pointer",
             }}
           >
             Reload the console
           </button>
           {error.digest ? (
-            <p style={{ marginTop: 22, fontSize: 12.5, color: "#5b5549" }}>
+            <p style={{ marginTop: 22, fontSize: 12.5, color: "#475569" }}>
               Quote{" "}
-              <code style={{ background: "#ece6db", borderRadius: 4, padding: "2px 6px" }}>
+              <code style={{ background: "#EEF3F9", borderRadius: 4, padding: "2px 6px" }}>
                 {error.digest}
               </code>{" "}
               when reporting this.

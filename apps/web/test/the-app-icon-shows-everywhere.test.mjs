@@ -63,11 +63,11 @@ test("the iPhone gets a full square (it rounds the corners itself); tabs get the
   assert.equal(hasAlpha("../public/icons/icon-192.png"), true);
 });
 
-test("the installed app wears Cream, not the old blue", () => {
+test("the installed app wears REM navy, not Cream or the old blue", () => {
   const manifest = read("../app/manifest.ts");
-  assert.match(manifest, /theme_color: "#16140F"/);
-  assert.match(manifest, /background_color: "#F3EFE8"/);
+  assert.match(manifest, /theme_color: "#052844"/);
+  assert.match(manifest, /background_color: "#F4F7FB"/);
   const offline = read("../public/offline.html");
-  assert.match(offline, /<meta name="theme-color" content="#16140F">/);
+  assert.match(offline, /<meta name="theme-color" content="#052844">/);
   assert.doesNotMatch(offline, /#0873c9|#f3f8fd/i);
 });

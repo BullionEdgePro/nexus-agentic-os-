@@ -57,7 +57,7 @@ html {
 /* Frosted backdrops are a look, not a motion: they apply everywhere. */
 .nx-pop-backdrop,
 .nx-sheet-backdrop {
-  background: rgba(22, 20, 15, .28);
+  background: rgba(5, 40, 68, .28);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
@@ -271,7 +271,7 @@ html {
       border-radius: inherit;
       pointer-events: none;
       opacity: 0;
-      background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(232, 194, 74, .16), transparent 65%);
+      background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(201, 169, 110, .16), transparent 65%);
       transition: opacity .25s ease-out;
     }
     .shell-main :is(.kit-card, .wf-vitals-card):hover::before { opacity: 1; }

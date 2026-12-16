@@ -40,7 +40,7 @@ export const metadata: Metadata = {
 // viewportFit "cover" lets the phone inbox use the full screen; the layouts pad
 // with env(safe-area-inset-*) themselves.
 export const viewport: Viewport = {
-  themeColor: "#16140F",
+  themeColor: "#052844",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

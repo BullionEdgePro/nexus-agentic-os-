@@ -30,101 +30,106 @@
    ============================================================ */
 
 .deck-root {
-  /* --- ground and surfaces (Cream, 1 Nov 2026) ------------ */
-  --marble: #F3EFE8;          /* canvas — warm cream */
-  --paper: #FFFEFB;           /* cards and elevated panels — warm white */
-  --pebble: #ECE6DB;          /* inset fills, badges, hover washes */
-  --charcoal: #16140F;        /* inverse surfaces and the dock — warm near-black */
-  --charcoal-card: #24211B;
+  /* --- REM look (16 Dec 2026) ------------------------------
+     The owner: "copy everything on rem crm system including color, font".
+     The colours are read from REM CRM's own stylesheet (crm.remapp.ae):
+     navy #052844 is its main colour, #1C9EEB its bright blue, #F4F7FB its
+     page, #C9A96E its gold, #E11D48 its alert red. The token NAMES stay
+     (--marble, --sky, --signal...) so every screen that reads them changes
+     with them. See reports/rem-crm-research-16-dec-2026/rem-full-audit.md. */
+
+  /* --- ground and surfaces --------------------------------- */
+  --marble: #F4F7FB;          /* canvas — REM's pale blue-grey page */
+  --paper: #FFFFFF;           /* cards and panels — white */
+  --pebble: #EEF3F9;          /* inset fills, badges, hover washes */
+  --charcoal: #052844;        /* inverse surfaces and the dock — REM navy */
+  --charcoal-card: #0A3558;
 
   /* --- ink ------------------------------------------------ */
-  --ink: #16140F;
-  --ink-soft: rgba(22, 20, 15, 0.78);
-  --slate: #5B5549;           /* secondary copy — 5.95:1 on pebble */
-  --mist: #6B6357;            /* tertiary copy — 4.77:1 on pebble, the worst ground */
-  --faint: #C9C0B1;           /* genuinely disabled/inactive ONLY — never content */
+  --ink: #0B1F33;
+  --ink-soft: rgba(11, 31, 51, 0.78);
+  --slate: #475569;           /* secondary copy — 7.0:1 on pebble */
+  --mist: #5B6B7F;            /* tertiary copy — 5.0:1 on pebble */
+  --faint: #CBD5E1;           /* genuinely disabled/inactive ONLY — never content */
   --muted: var(--slate);
 
   /* --- lines ---------------------------------------------- */
-  --hairline: #E6DFD3;
-  --hairline-strong: #D6CDBE;
-  --hairline-on-dark: rgba(243, 239, 232, 0.16);
+  --hairline: #E5E7EB;
+  --hairline-strong: #CBD5E1;
+  --hairline-on-dark: rgba(244, 247, 251, 0.16);
 
-  /* --- the accent: forest, where the brand blue used to be --
-     The names stay (--sky, --signal) so every screen that reads them
-     changes with them. --sky is for fills, graphics and selected rows;
-     --signal is the black of the pills and buttons; --signal-text is
-     the forest green links are written in. */
-  --sky: #2F5D50;
-  --sky-deep: #24493F;
-  --sky-soft: #E7EFEA;        /* our own chat bubbles, the selected row */
-  --sky-wash: rgba(47, 93, 80, 0.08);
-  --sky-glow: rgba(47, 93, 80, 0.16);
-  --sky-grad: linear-gradient(135deg, #2F5D50 0%, #24493F 100%);
-  --btn-grad: linear-gradient(180deg, #24211B 0%, #16140F 100%);
+  /* --- the accent: REM's bright blue ------------------------
+     --sky is for fills, graphics and selected rows; --signal is the navy
+     of the buttons and tabs; --signal-text is the blue links are written in. */
+  --sky: #1C9EEB;
+  --sky-deep: #0A66C2;
+  --sky-soft: #E3F2FD;        /* our own chat bubbles, the selected row */
+  --sky-wash: rgba(28, 158, 235, 0.08);
+  --sky-glow: rgba(28, 158, 235, 0.18);
+  --sky-grad: linear-gradient(135deg, #1C9EEB 0%, #0A66C2 100%);
+  --btn-grad: linear-gradient(180deg, #0A4879 0%, #052844 100%);
   --aurora: linear-gradient(transparent, transparent);
 
   /* --- the working accent ---------------------------------- */
-  --signal: #16140F;          /* black pill buttons — cream text at 16:1 */
-  --signal-soft: rgba(22, 20, 15, 0.06);
-  --signal-deep: #24493F;     /* informational text on pebble fills */
-  --signal-text: #2F5D50;     /* links and inline accents — 6.0:1 on pebble */
-  /* Text ON a button or a gradient: cream on the black pill. */
-  --on-accent: #F3EFE8;
+  --signal: #052844;          /* navy buttons — white text at 14:1 */
+  --signal-soft: rgba(5, 40, 68, 0.06);
+  --signal-deep: #0A4879;     /* informational text on pebble fills */
+  --signal-text: #0A66C2;     /* links and inline accents — 5.3:1 on pebble */
+  /* Text ON a button or a gradient: white on navy. */
+  --on-accent: #FFFFFF;
 
   /* --- text on the inverse (dock) surfaces ----------------- */
-  --ink-on-dark: #F3EFE8;
-  --mist-on-dark: #B5B2AB;
-  --signal-on-dark: #E8C24A;
+  --ink-on-dark: #F4F7FB;
+  --mist-on-dark: #A9BCD0;
+  --signal-on-dark: #C9A96E;
 
-  /* --- status: the video's four card colours ---------------
-     Stages, business tags and chart series. Each fill has the one text
-     colour that reads on it. */
-  --st-mustard: #E8C24A;
-  --on-mustard: #16140F;
-  --st-forest: #2F5D50;
+  /* --- status: stage, tag and chart colours -----------------
+     Each fill has the one text colour that reads on it. Names kept. */
+  --st-mustard: #C9A96E;      /* REM gold */
+  --on-mustard: #052844;
+  --st-forest: #0A66C2;       /* REM blue */
   --on-forest: #FFFFFF;
-  --st-terra: #B4532C;
+  --st-terra: #E11D48;        /* REM rose */
   --on-terra: #FFFFFF;
-  --st-ink: #16140F;
-  --on-ink: #F3EFE8;
+  --st-ink: #052844;          /* REM navy */
+  --on-ink: #FFFFFF;
 
   /* --- severity, which outranks the accent ---------------- */
-  --good: #2B6B4A;
-  --warn: #875400;
-  --crit: #B42318;
-  --good-soft: rgba(43, 107, 74, 0.10);
-  --warn-soft: rgba(135, 84, 0, 0.10);
-  --crit-soft: rgba(180, 35, 24, 0.09);
+  --good: #166534;
+  --warn: #B45309;
+  --crit: #BE123C;
+  --good-soft: rgba(22, 101, 52, 0.10);
+  --warn-soft: rgba(180, 83, 9, 0.10);
+  --crit-soft: rgba(190, 18, 60, 0.09);
 
-  /* --- shape ---------------------------------------------- */
-  --r: 22px;                  /* cards */
-  --r-sm: 12px;               /* inputs */
-  --r-lg: 28px;               /* feature panels */
+  /* --- shape: REM's tighter corners ------------------------ */
+  --r: 14px;                  /* cards */
+  --r-sm: 8px;                /* inputs */
+  --r-lg: 18px;               /* feature panels */
   --r-xs: 6px;
-  --r-pill: 9999px;           /* buttons and tabs */
+  --r-pill: 9999px;           /* chips, dots, round things */
+  --r-btn: 10px;              /* buttons: REM's rounded rectangles, not pills */
 
   /* --- elevation ------------------------------------------ */
-  /* Warm and close: a card sits on cream, it does not float above it. */
-  --lift: rgba(60, 45, 20, 0.05) 0 1px 2px 0,
-          rgba(60, 45, 20, 0.07) 0 14px 30px -14px;
-  --lift-sm: rgba(60, 45, 20, 0.05) 0 1px 2px 0,
-             rgba(60, 45, 20, 0.05) 0 8px 18px -10px;
+  --lift: rgba(15, 40, 70, 0.05) 0 1px 2px 0,
+          rgba(15, 40, 70, 0.08) 0 12px 28px -14px;
+  --lift-sm: rgba(15, 40, 70, 0.05) 0 1px 2px 0,
+             rgba(15, 40, 70, 0.06) 0 8px 18px -10px;
 
   /* --- motion --------------------------------------------- */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  /* --- type ----------------------------------------------- */
-  --display: var(--font-display), "Manrope", var(--sans);
+  /* --- type: Inter, with Noto Sans Arabic for Arabic -------- */
+  --display: var(--font-display), "Inter", var(--font-arabic), var(--sans);
   --mono: var(--font-mono), "IBM Plex Mono", ui-monospace, Menlo, monospace;
-  --sans: var(--font-body), "Manrope", system-ui, -apple-system, sans-serif;
+  --sans: var(--font-body), "Inter", var(--font-arabic), "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
   /* The landing page's headlines only — see lib/fonts.ts. */
   --serif: var(--font-serif), "Instrument Serif", Georgia, "Times New Roman", serif;
 
   position: relative;
   min-height: 100dvh;
-  background: radial-gradient(1200px 600px at 85% -10%, rgba(232, 194, 74, 0.10), transparent 60%), var(--marble);
+  background: radial-gradient(1200px 600px at 85% -10%, rgba(28, 158, 235, 0.08), transparent 60%), var(--marble);
   color: var(--ink);
   font-family: var(--sans);
   font-size: 15px;
@@ -781,8 +786,8 @@
 }
 @keyframes nx-pulse-ring {
   0%   { box-shadow: 0 0 0 0 var(--sky-glow); }
-  70%  { box-shadow: 0 0 0 7px rgba(47, 93, 80, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(47, 93, 80, 0); }
+  70%  { box-shadow: 0 0 0 7px rgba(10, 102, 194, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(10, 102, 194, 0); }
 }
 @keyframes nx-spin { to { transform: rotate(360deg); } }
 @keyframes nx-sheen {
@@ -790,14 +795,14 @@
   to   { transform: translateX(220%) skewX(-18deg); }
 }
 
-/* --- buttons: sky gradient, a sheen that crosses on hover ---------- */
+/* --- buttons: REM navy (bright blue at night), a sheen on hover --- */
 .deck-root .btn {
   font-family: var(--sans);
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: .01em;
   text-transform: none;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-btn);
   border: 1px solid transparent;
   background: var(--btn-grad);
   color: var(--on-accent);
@@ -1069,52 +1074,52 @@
 html[data-theme="dark"] .deck-root:not(.pl-root) {
   color-scheme: dark;
 
-  /* Warm Night (1 Nov 2026): the same cream workshop after dark. */
-  --marble: #14120E;
-  --paper: #1D1A15;
-  --pebble: #27231C;
-  --charcoal: #0D0C09;
-  --charcoal-card: #1D1A15;
+  /* Navy Night (16 Dec 2026): REM's navy after dark. */
+  --marble: #061A2E;
+  --paper: #0B2540;
+  --pebble: #12304F;
+  --charcoal: #04121F;
+  --charcoal-card: #0B2540;
 
-  --ink: #F3EFE8;
-  --ink-soft: rgba(243, 239, 232, 0.8);
-  --slate: #C9C1B3;
-  --mist: #A69E90;
-  --faint: #554E43;
+  --ink: #F4F7FB;
+  --ink-soft: rgba(244, 247, 251, 0.8);
+  --slate: #B6C4D4;
+  --mist: #8FA3B8;
+  --faint: #3A5675;
   --muted: var(--slate);
 
-  --hairline: #2E2A22;
-  --hairline-strong: #3D372D;
-  --hairline-on-dark: rgba(243, 239, 232, 0.14);
+  --hairline: #1B3A5C;
+  --hairline-strong: #274B70;
+  --hairline-on-dark: rgba(244, 247, 251, 0.14);
 
-  --sky: #6FA892;
-  --sky-deep: #8CC4AE;
-  --sky-soft: rgba(111, 168, 146, 0.16);
-  --sky-wash: rgba(111, 168, 146, 0.14);
-  --sky-glow: rgba(111, 168, 146, 0.3);
-  --sky-grad: linear-gradient(135deg, #6FA892 0%, #4F8A74 100%);
-  --btn-grad: linear-gradient(180deg, #F3EFE8 0%, #E6DFD3 100%);
+  --sky: #38B6FF;
+  --sky-deep: #7CCBFF;
+  --sky-soft: rgba(56, 182, 255, 0.16);
+  --sky-wash: rgba(56, 182, 255, 0.14);
+  --sky-glow: rgba(56, 182, 255, 0.3);
+  --sky-grad: linear-gradient(135deg, #38B6FF 0%, #1C9EEB 100%);
+  --btn-grad: linear-gradient(180deg, #5CC4FF 0%, #1C9EEB 100%);
   --aurora: linear-gradient(transparent, transparent);
 
-  /* The pill turns cream at night, with near-black words on it. */
-  --signal: #F3EFE8;
-  --signal-soft: rgba(243, 239, 232, 0.08);
-  --signal-deep: #8CC4AE;
-  --signal-text: #8CC4AE;
-  --on-accent: #14120E;
+  /* At night the navy button turns REM's bright blue, with navy words on it. */
+  --signal: #38B6FF;
+  --signal-soft: rgba(244, 247, 251, 0.08);
+  --signal-deep: #7CCBFF;
+  --signal-text: #7CCBFF;
+  --on-accent: #04121F;
 
-  --ink-on-dark: #F3EFE8;
-  --mist-on-dark: #B3AFAA;
-  --signal-on-dark: #EBC75A;
+  --ink-on-dark: #F4F7FB;
+  --mist-on-dark: #A9BCD0;
+  --signal-on-dark: #D8BC85;
 
-  --st-mustard: #EBC75A;
-  --on-mustard: #14120E;
-  --st-forest: #6FA892;
-  --on-forest: #14120E;
-  --st-terra: #E0835A;
-  --on-terra: #14120E;
-  --st-ink: #F3EFE8;
-  --on-ink: #14120E;
+  --st-mustard: #D8BC85;
+  --on-mustard: #061A2E;
+  --st-forest: #38B6FF;
+  --on-forest: #061A2E;
+  --st-terra: #FB7185;
+  --on-terra: #061A2E;
+  --st-ink: #F4F7FB;
+  --on-ink: #061A2E;
 
   --good: #7CC79E;
   --warn: #E9B65C;
@@ -1123,18 +1128,18 @@ html[data-theme="dark"] .deck-root:not(.pl-root) {
   --warn-soft: rgba(233, 182, 92, 0.14);
   --crit-soft: rgba(255, 138, 122, 0.14);
 
-  --lift: rgba(13, 12, 9, 0.35) 0 2px 4px 0,
-          rgba(13, 12, 9, 0.35) 0 16px 32px -14px;
-  --lift-sm: rgba(13, 12, 9, 0.3) 0 1px 3px 0,
-             rgba(13, 12, 9, 0.3) 0 8px 18px -10px;
+  --lift: rgba(2, 10, 20, 0.35) 0 2px 4px 0,
+          rgba(2, 10, 20, 0.35) 0 16px 32px -14px;
+  --lift-sm: rgba(2, 10, 20, 0.3) 0 1px 3px 0,
+             rgba(2, 10, 20, 0.3) 0 8px 18px -10px;
 }
 
 /* The six customer faces, warmed for Warm Night. */
 html[data-theme="dark"] .ibx {
   --av1-bg: #3A3118;
-  --av1-fg: #EBC75A;
+  --av1-fg: #D8BC85;
   --av2-bg: #1E3029;
-  --av2-fg: #8CC4AE;
+  --av2-fg: #7CCBFF;
   --av3-bg: #3B2418;
   --av3-fg: #F0A07A;
   --av4-bg: #2C2438;
@@ -1146,14 +1151,14 @@ html[data-theme="dark"] .ibx {
 }
 
 /* Surfaces that were drawn as translucent white over the light ground. */
-html[data-theme="dark"] .ibx-event { background: rgba(29, 26, 21, 0.85); }
+html[data-theme="dark"] .ibx-event { background: rgba(11, 37, 64, 0.85); }
 html[data-theme="dark"] .day-focus-tile,
-html[data-theme="dark"] .day-clear { background: rgba(29, 26, 21, 0.85); }
+html[data-theme="dark"] .day-clear { background: rgba(11, 37, 64, 0.85); }
 html[data-theme="dark"] .day-hero::after { opacity: 0.18; }
 html[data-theme="dark"] .ibx-thread {
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='none' stroke='%238CC4AE' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 20h28v18H30l-7 6v-6h-7z'/%3E%3Cpath d='M121 34c-3-6-12-4-10 3l10 9 10-9c2-7-7-9-10-3z'/%3E%3Cpath d='M52 104l3.5 7 7.5 1-5.5 5.5 1.5 7.5-7-3.5-7 3.5 1.5-7.5L41 112l7.5-1z'/%3E%3Cpath d='M134 132v-20l16-3.5v18'/%3E%3Cellipse cx='130' cy='132' rx='4.5' ry='3.5'/%3E%3Cellipse cx='146' cy='126.5' rx='4.5' ry='3.5'/%3E%3Cpath d='M78 70l26-10-8 26-5-10z'/%3E%3Ccircle cx='160' cy='70' r='9'/%3E%3Cpath d='M155 72a6 6 0 0 0 10 0'/%3E%3Cpath d='M18 150h22v14H18zM18 150l11 8 11-8'/%3E%3Cpath d='M96 160l4-8 4 8m-6-3h4'/%3E%3C/g%3E%3C/svg%3E"),
-    radial-gradient(80% 60% at 50% 0%, rgba(111, 168, 146, .08), transparent 70%);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='none' stroke='%237CCBFF' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 20h28v18H30l-7 6v-6h-7z'/%3E%3Cpath d='M121 34c-3-6-12-4-10 3l10 9 10-9c2-7-7-9-10-3z'/%3E%3Cpath d='M52 104l3.5 7 7.5 1-5.5 5.5 1.5 7.5-7-3.5-7 3.5 1.5-7.5L41 112l7.5-1z'/%3E%3Cpath d='M134 132v-20l16-3.5v18'/%3E%3Cellipse cx='130' cy='132' rx='4.5' ry='3.5'/%3E%3Cellipse cx='146' cy='126.5' rx='4.5' ry='3.5'/%3E%3Cpath d='M78 70l26-10-8 26-5-10z'/%3E%3Ccircle cx='160' cy='70' r='9'/%3E%3Cpath d='M155 72a6 6 0 0 0 10 0'/%3E%3Cpath d='M18 150h22v14H18zM18 150l11 8 11-8'/%3E%3Cpath d='M96 160l4-8 4 8m-6-3h4'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(80% 60% at 50% 0%, rgba(56, 182, 255, .08), transparent 70%);
 }
 @keyframes nx-twinkle {
   0%, 100% { opacity: .9; }
@@ -1162,19 +1167,19 @@ html[data-theme="dark"] .ibx-thread {
 
 /* The help panel lives beside the deck, on its own :root tokens. */
 html[data-theme="dark"] {
-  --as-ink: #F3EFE8;
-  --as-slate: #C9C1B3;
-  --as-paper: #1D1A15;
-  --as-marble: #14120E;
-  --as-pebble: #27231C;
-  --as-hairline: #2E2A22;
-  --as-signal: #8CC4AE;
-  --as-navy: #F3EFE8;
-  --as-on-navy: #14120E;
-  --as-on-navy-soft: #5B5549;
-  --as-on-signal: #14120E;
+  --as-ink: #F4F7FB;
+  --as-slate: #B6C4D4;
+  --as-paper: #0B2540;
+  --as-marble: #061A2E;
+  --as-pebble: #12304F;
+  --as-hairline: #1B3A5C;
+  --as-signal: #7CCBFF;
+  --as-navy: #F4F7FB;
+  --as-on-navy: #061A2E;
+  --as-on-navy-soft: #475569;
+  --as-on-signal: #061A2E;
 }
-html[data-theme="dark"] body { background: #14120E; }
+html[data-theme="dark"] body { background: #061A2E; }
 
 /* ---------- the switch between them ---------- */
 /* A circle of the new sky spreading from the switch (View Transitions),
@@ -1227,7 +1232,7 @@ html.nx-theme-fade .deck-root * {
   border-radius: var(--r-pill);
   overflow: hidden;
   background: linear-gradient(180deg, #8fd6ff, #4fb4f5);
-  box-shadow: inset 0 1px 3px rgba(60, 45, 20, .22);
+  box-shadow: inset 0 1px 3px rgba(15, 40, 70, .22);
   transition: background .45s ease;
 }
 .nx-theme.is-dark .nx-theme-track { background: linear-gradient(180deg, #0b1d38, #1b3a66); }

@@ -846,7 +846,7 @@
   height: 16px;
   border-radius: 50%;
   background: var(--paper);
-  box-shadow: 0 1px 3px rgba(60, 45, 20, .22);
+  box-shadow: 0 1px 3px rgba(15, 40, 70, .22);
   transition: transform .22s var(--ease-spring);
 }
 .rules-switch input:checked + .rules-knob { background: var(--btn-grad); }

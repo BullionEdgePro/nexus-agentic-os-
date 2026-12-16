@@ -1,33 +1,31 @@
-import { Manrope, IBM_Plex_Mono, Instrument_Serif } from "next/font/google";
+import { Inter, Noto_Sans_Arabic, IBM_Plex_Mono, Instrument_Serif } from "next/font/google";
 
 /**
- * Two faces, not three.
+ * Inter, as REM CRM uses (16 Dec 2026).
  *
- * The previous set was Bricolage Grotesque for headlines and IBM Plex Sans for
- * body — a characterful grotesque over a technical-documentation sans, chosen
- * for a theme built to look like a draughtsman's plate.
- *
- * The Instrument Face theme is built on a geometric humanist sans with wide
- * apertures and even stroke contrast, which one family covers across the whole
- * weight range: 800 carries the nameplate, 700 the headings, 600 the buttons
- * and subheads, 500 the card titles, 400 the running copy. A second display
- * face on top of that would be decoration rather than hierarchy.
- *
- * Manrope is the substitution the reference itself names for Gilroy, and it is
- * the closer of the two candidates: Inter is a UI grotesque with a much smaller
- * x-height difference between weights, so its bold does not carry a heading the
- * way a geometric face does.
+ * The owner asked for Nexus to take REM CRM's look, "including color, font".
+ * REM's app (crm.remapp.ae) loads Inter 300-700 for everything and Noto Sans
+ * Arabic for Arabic, so Nexus does the same: one family across the weights,
+ * 800 for the nameplate, 700 headings, 600 buttons, 500 card titles, 400 copy.
+ * (Manrope, the face before this, is gone.)
  */
-export const fontDisplay = Manrope({
+export const fontDisplay = Inter({
   subsets: ["latin"],
   variable: "--font-display",
   weight: ["600", "700", "800"],
 });
 
-export const fontBody = Manrope({
+export const fontBody = Inter({
   subsets: ["latin"],
   variable: "--font-body",
   weight: ["400", "500", "600"],
+});
+
+/** Noto Sans Arabic: Arabic titles, descriptions and names (REM pairs it with Inter). */
+export const fontArabic = Noto_Sans_Arabic({
+  subsets: ["arabic"],
+  variable: "--font-arabic",
+  weight: ["400", "500", "600", "700"],
 });
 
 /**
@@ -61,4 +59,4 @@ export const fontSerif = Instrument_Serif({
   style: ["normal", "italic"],
 });
 
-export const fontVariables = `${fontDisplay.variable} ${fontBody.variable} ${fontMono.variable} ${fontSerif.variable}`;
+export const fontVariables = `${fontDisplay.variable} ${fontBody.variable} ${fontArabic.variable} ${fontMono.variable} ${fontSerif.variable}`;

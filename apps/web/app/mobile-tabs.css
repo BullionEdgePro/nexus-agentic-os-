@@ -15,7 +15,7 @@
     padding: 6px;
     background: var(--charcoal);
     border-radius: 22px;
-    box-shadow: 0 18px 40px -18px rgba(22, 20, 15, 0.45);
+    box-shadow: 0 18px 40px -18px rgba(5, 40, 68, 0.45);
   }
   .mtabs a {
     position: relative;
@@ -26,11 +26,11 @@
     justify-content: center;
     gap: 3px;
     border-radius: 16px;
-    color: rgba(243, 239, 232, 0.72);
+    color: rgba(244, 247, 251, 0.72);
     text-decoration: none;
     font-size: 11.5px;
   }
-  .mtabs a.on { color: #16140F; background: #F3EFE8; font-weight: 700; }
+  .mtabs a.on { color: #052844; background: #F4F7FB; font-weight: 700; }
   /* The same glass tiles as the dock (console-shell.css holds the colours). */
   .mtabs .rail-icon {
     position: relative;
@@ -41,7 +41,7 @@
     border-radius: 10px;
     color: var(--tile-ink);
     background: linear-gradient(180deg, var(--tile-a) 0%, var(--tile-b) 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 10px -4px rgba(13, 12, 9, 0.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 10px -4px rgba(2, 10, 20, 0.6);
     overflow: hidden;
   }
   .mtabs .rail-icon::after {

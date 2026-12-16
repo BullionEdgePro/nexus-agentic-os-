@@ -20,7 +20,7 @@
   --av1-bg: #F6E7B8;
   --av1-fg: #6B4E00;
   --av2-bg: #E3EDE7;
-  --av2-fg: #2F5D50;
+  --av2-fg: #0A66C2;
   --av3-bg: #F4DDD2;
   --av3-fg: #8E3E1F;
   --av4-bg: #E9E2F2;
@@ -686,7 +686,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--paper);
-  box-shadow: 0 1px 3px rgba(60, 45, 20, .22);
+  box-shadow: 0 1px 3px rgba(15, 40, 70, .22);
   transition: transform .22s var(--ease-spring);
 }
 .ibx-handoff input:checked + .ibx-switch { background: var(--warn); }
@@ -797,7 +797,7 @@ body:has(.ibx.has-thread) .as-open { bottom: max(22px, var(--ibx-composer-space,
   line-height: 1.45;
   color: var(--ink);
   overflow-wrap: anywhere;
-  box-shadow: 0 1px 1.5px rgba(60, 45, 20, .08);
+  box-shadow: 0 1px 1.5px rgba(15, 40, 70, .08);
   animation: nx-pop .28s var(--ease-out) both;
 }
 .ibx-bubble.in { align-self: flex-start; background: var(--paper); border-top-left-radius: 4px; }
@@ -1929,7 +1929,7 @@ body:has(.ibx.has-thread) .as-open { bottom: max(22px, var(--ibx-composer-space,
 }
 
 /* The shortcut sheet ("?"). */
-.ibx-keys-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(22, 20, 15, .28); display: grid; place-items: center; padding: 16px; }
+.ibx-keys-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(5, 40, 68, .28); display: grid; place-items: center; padding: 16px; }
 .ibx-keys { width: min(380px, 100%); background: var(--paper); border-radius: 18px; box-shadow: var(--lift); padding: 18px 20px; color: var(--ink); }
 .ibx-keys-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .ibx-keys-head h2 { margin: 0; font-size: 16px; }

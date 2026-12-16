@@ -87,3 +87,28 @@ test("listing plus: a Bayut enquiry shows its listing and how it came; the Bayut
   assert.ok(editor.includes("come in by themselves"), "says where they come from");
   for (const s of ["https://app/lead/b", "https://api/lead-forms/b", "QR code", "Copy link"]) assert.ok(!editor.includes(s), `should not show ${s}`);
 });
+
+test("REM-style status tiles: a coloured tile per state with its count, and a tap filters the list", async () => {
+  const { leadTiles, leadsOnTile, LeadTiles } = await import("@/app/deck/leads/leads-view");
+  const leads = [
+    lead({}), // with Aisha, not contacted
+    lead({ id: "l2", assignedTo: null, mode: "open", canTake: true, source: "Bayut" }),
+    lead({ id: "l3", contactedAt: "2026-12-16T09:00:00Z", source: "dubizzle" }),
+    lead({ id: "l4", assignedTo: null, mode: "manual" }),
+  ];
+  const tiles = leadTiles(leads);
+  const count = (k) => tiles.find((t) => t.key === k).count;
+  assert.deepEqual(tiles.map((t) => t.key), ["all", "waiting", "with-agent", "contacted", "portals", "forms"]);
+  assert.equal(count("all"), 4);
+  assert.equal(count("waiting"), 2);
+  assert.equal(count("with-agent"), 1);
+  assert.equal(count("contacted"), 1);
+  assert.equal(count("portals"), 2);
+  assert.equal(count("forms"), 2);
+  assert.deepEqual(leadsOnTile(leads, "waiting").map((l) => l.id), ["l2", "l4"]);
+  assert.deepEqual(leadsOnTile(leads, "portals").map((l) => l.id), ["l2", "l3"]);
+  const html = renderToStaticMarkup(createElement(LeadTiles, { leads, value: "all", onPick: () => {} }));
+  for (const s of ["All", "Waiting", "With an agent", "Contacted", "Bayut / dubizzle", "Forms and website"]) assert.ok(html.includes(s), `missing ${s}`);
+  assert.match(html, /aria-pressed="true"[^>]*>[\s\S]*?All/);
+  assert.equal((html.match(/class="ld-tile /g) || []).length, 6);
+});

@@ -24,7 +24,7 @@
   --lp-line: color-mix(in srgb, var(--ink) 20%, transparent);
   --lp-pulse: var(--st-mustard);
   --lp-pulse-glow: color-mix(in srgb, var(--st-terra) 45%, transparent);
-  --lp-shadow: rgba(60, 45, 20, 0.22);
+  --lp-shadow: rgba(15, 40, 70, 0.22);
   background: var(--marble);
   /* clip, not hidden: hidden made this its own scroll box, and the sticky
      top bar stuck inside a box that never scrolls. */
@@ -37,7 +37,7 @@ html[data-theme="dark"] .deck-root.lp {
   --lp-glow-c: color-mix(in srgb, var(--st-forest) 10%, transparent);
   --lp-line: color-mix(in srgb, var(--ink) 16%, transparent);
   --lp-pulse-glow: color-mix(in srgb, var(--st-mustard) 60%, transparent);
-  --lp-shadow: rgba(13, 12, 9, 0.6);
+  --lp-shadow: rgba(2, 10, 20, 0.6);
 }
 .lp h1,
 .lp h2,
@@ -287,7 +287,7 @@ html[data-theme="dark"] .lp-sky::after { opacity: .7; animation: lp-twinkle 7s e
   font-size: 12px;
   line-height: 1.4;
   color: var(--ink);
-  box-shadow: 0 1px 1.5px rgba(60, 45, 20, .08);
+  box-shadow: 0 1px 1.5px rgba(15, 40, 70, .08);
 }
 .lp-msg.in { align-self: flex-start; background: var(--paper); border-top-left-radius: 3px; }
 .lp-msg.out { align-self: flex-end; background: var(--lp-tint); border-top-right-radius: 3px; }

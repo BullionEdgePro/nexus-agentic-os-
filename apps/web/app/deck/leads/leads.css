@@ -17,3 +17,30 @@
 .deck-root .ld-qr { width: 100%; }
 .deck-root .ld-qr svg { width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px; }
 .deck-root .ld-edit { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+
+/* Status tiles (16 Dec 2026), as REM CRM shows its lead statuses: bold colour
+   blocks with a white dot, the name in caps and a big count. */
+.deck-root .ld-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 12px; margin: 4px 0 18px; }
+.deck-root .ld-tile {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 14px; min-height: 84px; padding: 12px 14px;
+  border: 0; border-radius: 14px; color: #fff; text-align: left; cursor: pointer; font: inherit;
+  box-shadow: 0 8px 18px -12px rgba(5, 40, 68, 0.55); transition: transform .15s var(--ease-out), box-shadow .15s var(--ease-out), outline-color .15s;
+  outline: 3px solid transparent; outline-offset: 2px;
+}
+.deck-root .ld-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 22px -12px rgba(5, 40, 68, 0.6); }
+.deck-root .ld-tile[aria-pressed="true"] { outline-color: var(--sky); }
+.deck-root .ld-tile-label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.deck-root .ld-tile-dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; background: rgba(255, 255, 255, .35); flex: none; }
+.deck-root .ld-tile[aria-pressed="true"] .ld-tile-dot { background: currentColor; }
+.deck-root .ld-tile-count { font-size: 24px; font-weight: 700; line-height: 1; }
+.deck-root .ld-tile-all { background: linear-gradient(135deg, #5B63E6, #4338CA); }
+.deck-root .ld-tile-waiting { background: linear-gradient(135deg, #FFA07A, #F07F5A); color: #3B1206; }
+.deck-root .ld-tile-with-agent { background: linear-gradient(135deg, #2563EB, #1D4ED8); }
+.deck-root .ld-tile-contacted { background: linear-gradient(135deg, #15803D, #166534); }
+.deck-root .ld-tile-portals { background: linear-gradient(135deg, #0A4879, #052844); }
+.deck-root .ld-tile-forms { background: linear-gradient(135deg, #0F766E, #115E59); }
+@media (max-width: 560px) {
+  .deck-root .ld-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .deck-root .ld-tile { min-height: 74px; }
+}
+@media (prefers-reduced-motion: reduce) { .deck-root .ld-tile { transition: none; } }

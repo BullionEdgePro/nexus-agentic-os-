@@ -18,6 +18,66 @@ const CHANNEL_WORDS = { email: "by email", whatsapp: "by WhatsApp", phone: "by p
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" });
 
+/**
+ * The status tiles across the top of Leads (16 Dec 2026), as REM CRM shows its
+ * lead statuses: one bold colour per state with its count; a tap shows only
+ * those leads, a second tap on the same tile (or All) shows them all again.
+ */
+export type LeadTileKey = "all" | "waiting" | "with-agent" | "contacted" | "portals" | "forms";
+const TILE_WORDS: Record<LeadTileKey, string> = {
+  all: "All",
+  waiting: "Waiting",
+  "with-agent": "With an agent",
+  contacted: "Contacted",
+  portals: "Bayut / dubizzle",
+  forms: "Forms and website",
+};
+const TILE_KEYS = Object.keys(TILE_WORDS) as LeadTileKey[];
+const fromPortal = (l: CapturedLead) => /bayut|dubizzle|property ?finder/i.test(l.source);
+
+export function leadsOnTile(leads: CapturedLead[], key: LeadTileKey): CapturedLead[] {
+  switch (key) {
+    case "waiting":
+      return leads.filter((l) => !l.assignedTo && !l.contactedAt);
+    case "with-agent":
+      return leads.filter((l) => l.assignedTo && !l.contactedAt);
+    case "contacted":
+      return leads.filter((l) => l.contactedAt);
+    case "portals":
+      return leads.filter(fromPortal);
+    case "forms":
+      return leads.filter((l) => !fromPortal(l));
+    default:
+      return leads;
+  }
+}
+
+export function leadTiles(leads: CapturedLead[]): { key: LeadTileKey; label: string; count: number }[] {
+  return TILE_KEYS.map((key) => ({ key, label: TILE_WORDS[key], count: leadsOnTile(leads, key).length }));
+}
+
+export function LeadTiles({ leads, value, onPick }: { leads: CapturedLead[]; value: LeadTileKey; onPick: (k: LeadTileKey) => void }) {
+  return (
+    <div className="ld-tiles" role="group" aria-label="Leads by status">
+      {leadTiles(leads).map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          className={`ld-tile ld-tile-${t.key}`}
+          aria-pressed={value === t.key}
+          onClick={() => onPick(value === t.key ? "all" : t.key)}
+        >
+          <span className="ld-tile-label">
+            <span className="ld-tile-dot" aria-hidden="true" />
+            {t.label}
+          </span>
+          <span className="ld-tile-count">{t.count.toLocaleString("en-GB")}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function LeadList(props: {
   leads: CapturedLead[];
   viewerId: string | null;

@@ -6,17 +6,17 @@
 :root {
   /* Cream (1 Nov 2026), matching the deck tokens. --as-navy is the
      panel's button and header: the dock's near-black. */
-  --as-ink: #16140F;
-  --as-slate: #5B5549;
-  --as-paper: #FFFEFB;
-  --as-marble: #F3EFE8;
-  --as-pebble: #ECE6DB;
-  --as-hairline: #E6DFD3;
-  --as-signal: #2F5D50;
-  --as-navy: #16140F;
+  --as-ink: #052844;
+  --as-slate: #475569;
+  --as-paper: #FFFFFF;
+  --as-marble: #F4F7FB;
+  --as-pebble: #EEF3F9;
+  --as-hairline: #E5E7EB;
+  --as-signal: #0A66C2;
+  --as-navy: #052844;
   --as-crit: #B42318;
-  --as-on-navy: #F3EFE8;
-  --as-on-navy-soft: #B5B2AB;
+  --as-on-navy: #F4F7FB;
+  --as-on-navy-soft: #A9BCD0;
   --as-on-signal: #FFFFFF;
 }
 
@@ -37,7 +37,7 @@
   border-radius: 999px;
   padding: 11px 18px 11px 15px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(60, 45, 20, .22);
+  box-shadow: 0 4px 14px rgba(15, 40, 70, .22);
 }
 .as-open svg { width: 17px; height: 17px; }
 .as-open:hover { background: color-mix(in srgb, var(--as-navy) 86%, var(--as-on-navy)); }
@@ -57,7 +57,7 @@
   border: 1px solid var(--as-hairline);
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 10px 34px rgba(60, 45, 20, .18);
+  box-shadow: 0 10px 34px rgba(15, 40, 70, .18);
 }
 
 .as-head {

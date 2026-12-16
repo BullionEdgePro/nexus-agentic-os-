@@ -17,7 +17,7 @@ import {
   type LeadFormWithLinks,
 } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
-import { LeadFormsEditor, LeadList, type TeamPick } from "./leads-view";
+import { LeadFormsEditor, LeadList, LeadTiles, leadsOnTile, type LeadTileKey, type TeamPick } from "./leads-view";
 import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
@@ -41,6 +41,7 @@ export default function LeadsPage() {
   const slug = (!known ? null : isOperator ? (picked ?? (BUSINESSES_WITH_WORKFLOW[0] as BusinessSlug | undefined) ?? null) : (mySlug as BusinessSlug | null)) as BusinessSlug | null;
   const setSlug = setPicked;
   const [leads, setLeads] = useState<CapturedLead[] | null>(null);
+  const [tile, setTile] = useState<LeadTileKey>("all");
   const [admin, setAdmin] = useState(false);
   const [forms, setForms] = useState<LeadFormWithLinks[]>([]);
   const [team, setTeam] = useState<TeamPick[]>([]);
@@ -91,9 +92,10 @@ export default function LeadsPage() {
         ) : (
           <>
             <section className="wf-window-part">
+              <LeadTiles leads={leads} value={tile} onPick={setTile} />
               <h2 className="wf-live-title">New leads first</h2>
               <LeadList
-                leads={leads}
+                leads={leadsOnTile(leads, tile)}
                 viewerId={myEmployeeId ?? null}
                 admin={admin || isOperator || businessAdmin}
                 team={team}
