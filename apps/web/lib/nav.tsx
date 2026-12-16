@@ -433,6 +433,18 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/agreements",
+    label: "Agreements",
+    needsWorkflow: true,
+    // Form A, B and F and the business's own forms, sent from a deal for e-signing (16 Dec 2026).
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M7 3.5h7l4 4v13H7z" />
+        <path d="M14 3.5v4h4M9.5 16.5c1.2-1.6 2.2-1.6 3 0s1.8 1.6 3 0" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/bayut",
     label: "Bayut / dubizzle",
     needsWorkflow: true,
@@ -509,7 +521,7 @@ export const NAV: NavItem[] = [
 // ("on the How we answer screen"), and a renamed door would break that promise.
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/calendar", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/bayut", "/deck/desk"] },
+  { title: "Work", hrefs: ["/deck/tasks", "/deck/calendar", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/agreements", "/deck/bayut", "/deck/desk"] },
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/clients", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },

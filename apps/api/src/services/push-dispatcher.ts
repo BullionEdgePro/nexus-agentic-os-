@@ -172,6 +172,15 @@ export async function notifyNewLead(employeeId: string, text: string): Promise<v
   await deliver(subs, () => payload);
 }
 
+/** An agreement everyone has signed: the agent who sent it hears at once. */
+export async function notifyAgreementSigned(employeeId: string, text: string): Promise<void> {
+  if (!pushConfigured()) return;
+  const subjects = [`e:${employeeId}`];
+  const subs = devicesFor(await listPushSubscriptionsForSubjects(subjects), [{ subjects, requiresMode: "mine" }]);
+  const payload = { ...buildPlatformPayload(text), url: "/deck/board" };
+  await deliver(subs, () => payload);
+}
+
 /** Start listening. Returns a stop function; without VAPID keys it does nothing and says so once. */
 export function startPushDispatcher(): () => void {
   if (!pushConfigured()) {

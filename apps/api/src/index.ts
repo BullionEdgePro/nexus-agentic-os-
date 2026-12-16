@@ -33,6 +33,8 @@ import { proposalsPublicRoute } from "./routes/proposals-public.js";
 import { leadFormsPublicRoute } from "./routes/lead-forms-public.js";
 import { leadsRoute } from "./routes/leads.js";
 import { calendarRoute } from "./routes/calendar.js";
+import { agreementsRoute } from "./routes/agreements.js";
+import { agreementsPublicRoute } from "./routes/agreements-public.js";
 import { automationsRoute } from "./routes/automations.js";
 import { tasksRoute, conversationTasksRoute } from "./routes/tasks.js";
 import { quickRepliesRoute } from "./routes/quick-replies.js";
@@ -65,6 +67,7 @@ import { readQueueHealth } from "./queue/queue-health.js";
 import { tenantContext, webhookContext } from "./middleware/tenant-context.js";
 import { teamUploadGate } from "./lib/team-upload.js";
 import { boardPhotoGate } from "./lib/board-photo-upload.js";
+import { documentUploadGate } from "./lib/document-upload.js";
 
 const app = new Hono();
 
@@ -90,6 +93,7 @@ app.use("/proposals/*", cors({ origin: env.webOrigins }));
 // A lead form (16 Dec 2026) is posted to from the business's own website, Zapier
 // and Google Ads: any origin, and no cookie goes with it -- the form's token is the key.
 app.use("/lead-forms/*", cors({ origin: "*" }));
+app.use("/agreements/*", cors({ origin: env.webOrigins }));
 
 // Every /api/* route serves tenant data — conversations, contacts, metrics —
 // so authentication is applied at the router, not per-route. A new endpoint is
@@ -105,6 +109,8 @@ app.use("/api/organizations/:slug/*", requireTenantScope);
 // A unit's photo is read BEFORE the tenant transaction below opens, so a slow
 // upload never holds a connection inside a transaction (portal listings, 7 Nov 2026).
 app.use("/api/organizations/:slug/*", boardPhotoGate);
+// A customer's or a unit's document, read before the transaction for the same reason (16 Dec 2026).
+app.use("/api/organizations/:slug/*", documentUploadGate);
 // THE BUSINESS'S OWN ROWS, enforced by the database too (3 Nov 2026). Mounted
 // here, where `:slug` is visible -- on `/api/*` below it never is, so every API
 // request used to run across all businesses. This one opens the business's
@@ -337,6 +343,7 @@ app.route("/portal-photos", portalPhotoRoute);
 app.route("/pocket-shares", pocketPublicRoute);
 app.route("/proposals", proposalsPublicRoute);
 app.route("/lead-forms", leadFormsPublicRoute);
+app.route("/agreements", agreementsPublicRoute);
 app.route("/api/organizations", organizationsRoute);
 // Same mount point: knowledge is addressed per organization
 // (/api/organizations/:slug/knowledge), and Hono composes the two routers.
@@ -369,6 +376,7 @@ app.route("/api/organizations", workflowAuditRoute);
 app.route("/api/organizations", workflowBoardRoute);
 app.route("/api/organizations", leadsRoute);
 app.route("/api/organizations", calendarRoute);
+app.route("/api/organizations", agreementsRoute);
 app.route("/api/organizations", clientDeskRoute);
 // What this business says in its own words (045). Mounted here for the same
 // reason as knowledge and procedures — it is the business's own material, its

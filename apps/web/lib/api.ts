@@ -1,5 +1,10 @@
 import type {
+  Agreement,
+  AgreementTemplate,
   AttentionList,
+  CustomerDocument,
+  DocumentKind,
+  TemplateField,
   AuditDays,
   Board,
   BoardDeal,
@@ -4533,4 +4538,66 @@ export function removeTeamChatMessage(id: string): Promise<{ message: TeamChatMe
 
 export function getTeamUnread(): Promise<{ unread: number; mentioned: number }> {
   return request("/api/team-chat/unread");
+}
+
+// ---------------------------------------------------------------- documents and agreements (16 Dec 2026)
+
+export type DocumentOwnerKind = "contact" | "unit";
+const docsPath = (slug: BusinessSlug, owner: DocumentOwnerKind, ownerId: string) =>
+  `/api/organizations/${slug}/documents/${owner}/${encodeURIComponent(ownerId)}`;
+
+export function getDocuments(slug: BusinessSlug, owner: DocumentOwnerKind, ownerId: string): Promise<{ documents: CustomerDocument[] }> {
+  return request(docsPath(slug, owner, ownerId));
+}
+
+export function uploadDocument(slug: BusinessSlug, owner: DocumentOwnerKind, ownerId: string, kind: DocumentKind, file: File): Promise<{ document: CustomerDocument }> {
+  const form = new FormData();
+  form.set("kind", kind);
+  form.set("file", file, file.name);
+  return request(docsPath(slug, owner, ownerId), { method: "POST", body: form });
+}
+
+/** A document's download address: the link carries the session cookie, because the app and the API share a site. */
+export function documentUrl(slug: BusinessSlug, documentId: string): string {
+  return `${API_URL}/api/organizations/${slug}/documents/${encodeURIComponent(documentId)}`;
+}
+
+export function removeDocument(slug: BusinessSlug, documentId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+}
+
+export function getAgreementTemplates(slug: BusinessSlug): Promise<{ templates: AgreementTemplate[]; admin: boolean }> {
+  return request(`/api/organizations/${slug}/agreement-templates`);
+}
+
+export type TemplateDraft = { name: string; fields: TemplateField[]; signerRoles: string[]; terms: string; active: boolean };
+export function saveAgreementTemplate(slug: BusinessSlug, templateId: string | null, t: TemplateDraft): Promise<{ template: AgreementTemplate }> {
+  return templateId
+    ? request(`/api/organizations/${slug}/agreement-templates/${encodeURIComponent(templateId)}`, { method: "PATCH", body: JSON.stringify(t) })
+    : request(`/api/organizations/${slug}/agreement-templates`, { method: "POST", body: JSON.stringify(t) });
+}
+
+export function getDealAgreements(slug: BusinessSlug, dealId: string): Promise<{ agreements: Agreement[] }> {
+  return request(`/api/organizations/${slug}/deals/${encodeURIComponent(dealId)}/agreements`);
+}
+
+export function startAgreement(slug: BusinessSlug, dealId: string, templateId: string): Promise<{ agreement: Agreement }> {
+  return request(`/api/organizations/${slug}/deals/${encodeURIComponent(dealId)}/agreements`, { method: "POST", body: JSON.stringify({ templateId }) });
+}
+
+export type SignerDraft = { role: string; name: string; phone: string | null; email: string | null };
+export function updateAgreement(
+  slug: BusinessSlug,
+  agreementId: string,
+  change: { values?: Record<string, string>; signers?: SignerDraft[] }
+): Promise<{ agreement: Agreement }> {
+  return request(`/api/organizations/${slug}/agreements/${encodeURIComponent(agreementId)}`, { method: "PATCH", body: JSON.stringify(change) });
+}
+
+export function sendAgreement(slug: BusinessSlug, agreementId: string): Promise<{ agreement: Agreement }> {
+  return request(`/api/organizations/${slug}/agreements/${encodeURIComponent(agreementId)}/send`, { method: "POST" });
+}
+
+export function voidAgreement(slug: BusinessSlug, agreementId: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/agreements/${encodeURIComponent(agreementId)}/void`, { method: "POST" });
 }

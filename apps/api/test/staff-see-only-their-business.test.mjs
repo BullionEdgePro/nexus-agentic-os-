@@ -121,6 +121,7 @@ const TAB_API = {
   "/deck/bayut": "/api/organizations/",
   "/deck/leads": "/api/organizations/",
   "/deck/calendar": "/api/organizations/",
+  "/deck/agreements": "/api/organizations/",
   // Clients, the property owners (7 Dec 2026): /api/organizations/:slug/workflow-board/clients,
   // admins and staff of a business with a workflow (their own owners).
   "/deck/clients": "/api/organizations/",

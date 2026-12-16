@@ -33,6 +33,9 @@ import { ListingCheckList, ListingHelper } from "./listing-helper";
 import { listingCheck } from "@/lib/workflow/listing-check";
 import { MatchesSection } from "./matches-section";
 import { SendProposal } from "./send-proposal";
+import { AgreementsSection } from "./agreements-section";
+import { DocumentsSection } from "./documents-section";
+import { TENANTS } from "@/lib/tenants";
 
 /**
  * A card's window on the workflow board (3 Nov 2026): what its step needs, its
@@ -594,6 +597,9 @@ export function CardDetail({
           <>
             <MatchesSection deal={card} units={board.units} live={liveListings ?? []} photoSrc={unitPhotoSrc} canOffer={canEdit} onOffer={onLink} />
             {slug ? <SendProposal slug={slug} dealId={card.id} offeredCount={card.unitIds.length} canSend={canEdit} /> : null}
+            {/* Documents and agreements (16 Dec 2026): the customer's papers, and Form A / B / F sent for e-signing. */}
+            {slug ? <AgreementsSection slug={slug} dealId={card.id} canEdit={canEdit} businessName={TENANTS.find((t) => t.slug === slug)?.name} /> : null}
+            {slug ? <DocumentsSection slug={slug} owner="contact" ownerId={card.contact.id} canAdd={canEdit} /> : null}
           </>
         ) : offeredTo.length > 0 ? (
           <section className="wf-window-part">
@@ -609,6 +615,7 @@ export function CardDetail({
           </section>
         ) : null}
 
+        {card.kind === "unit" && slug ? <DocumentsSection slug={slug} owner="unit" ownerId={card.id} canAdd={canEdit} /> : null}
         {card.kind === "unit" && card.bayutImport ? (
           <FromBayutSection unit={card} canEdit={canEdit} timezone={timezone} onTakeOff={onTakeOffBayut} onPutBack={onPutBackBayut} />
         ) : null}

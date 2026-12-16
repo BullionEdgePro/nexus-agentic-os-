@@ -78,6 +78,10 @@ const REACHED_ELSEWHERE = {
   "POST /proposals/:token/view": "the proposal page's view beacon, sent by its script once open",
   "GET /proposals/:token/photos/:unitId/:file": "the proposal page's <img> addresses",
   "POST /proposals/:token/interest/:unitId": "the proposal page's \"I'm interested\" button on each unit",
+  "GET /agreements/sign/:token": "read by the signing page (app/sign/[token]) on the server, for a signer with no session",
+  "POST /agreements/sign/:token": "the signing page's Sign button",
+  "GET /agreements/copy/:token": "read by the signed copy page (app/agreement/[token]) on the server",
+  "GET /agreements/:token/signatures/:signerId": "the signed copy's signature <img> addresses",
   "GET /lead-forms/:token": "read by the lead form page (app/lead/[token]) on the server, for a visitor with no session",
   "POST /lead-forms/:token": "the lead form page's Send button, and the webhook address Zapier, Google Ads or a website posts to",
 };
