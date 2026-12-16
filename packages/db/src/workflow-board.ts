@@ -878,6 +878,8 @@ export async function createDeal(
     if (!(await bookContact(organizationId, viewer, fields.contactId))) return "no-contact";
     const [employeeId, adminId] = actorIds(actor);
     if (fields.agentEmployeeId && !(await isStaff(organizationId, fields.agentEmployeeId))) return { refused: NOT_STAFF };
+    const range = rangeRefusal(fields);
+    if (range) return { refused: range };
     const { contactId, purpose, step = "D4", ...rest } = fields;
     const { sql, args } = setClause(rest, DEAL_COLUMNS, 7);
     const columns = sql.map((s) => s.split(" = ")[0]);
@@ -994,7 +996,8 @@ export async function linkUnit(
     if (deal.closed) return "closed";
     // A unit the viewer lists, or any open listing live on Bayut or dubizzle:
     // everyone at the business sees those (8 Dec 2026), so anyone may offer one (matchmaking, 16 Dec 2026).
-    const unit = /^[0-9a-f-]{36}$/i.test(unitId) ? await readUnit(organizationId, viewer, unitId) : null;
+    if (!/^[0-9a-f-]{36}$/i.test(unitId)) return null;
+    const unit = await readUnit(organizationId, viewer, unitId);
     if (!unit) {
       const { rows } = await getPool().query(
         `select 1 from property_units u where u.organization_id = $1 and u.id = $2 and u.closed_at is null and ${LIVE_ON_A_PORTAL}`,

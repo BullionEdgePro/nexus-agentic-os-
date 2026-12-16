@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { workflowFor, type Board, type BoardCard, type BusinessSlug, type CardMove, type WorkflowAudit } from "@nexus/shared";
+import { workflowFor, type Board, type BoardCard, type BusinessSlug, type CardMove, type LiveListing, type WorkflowAudit } from "@nexus/shared";
 import {
   closeBoardCard,
   createBoardDeal,
@@ -10,6 +10,7 @@ import {
   getContacts,
   getMe,
   getTeam,
+  getLiveListings,
   getWorkflowBoard,
   linkBoardUnit,
   moveBoardCard,
@@ -223,6 +224,21 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
 
   const cards: BoardCard[] = board ? [...board.units, ...board.deals] : [];
   const current = opened ? cards.find((c) => c.id === opened.id) ?? null : null;
+
+  // Every listing live on Bayut or dubizzle, for a deal's Matches (16 Dec 2026): read each
+  // time a deal window opens. Out of reach (no portal connection) is no live listings.
+  const [liveListings, setLiveListings] = useState<LiveListing[] | null>(null);
+  const openDealId = current?.kind === "deal" ? current.id : null;
+  useEffect(() => {
+    if (!openDealId) return;
+    let cancelled = false;
+    getLiveListings(slug)
+      .then((r) => !cancelled && setLiveListings(r.listings))
+      .catch(() => !cancelled && setLiveListings([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [openDealId, slug]);
   const stepName = (id: string) => workflow.steps.find((s) => s.id === id)?.name ?? id;
 
   /** Runs a change from the card window, then shows the board as saved; true when it went through. */
@@ -452,6 +468,8 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
           onUnlink={(unitId) => void fromWindow(current, () => unlinkBoardUnit(slug, current.id, unitId), "Unit removed.")}
           canEdit={canEdit}
           photoSrc={(photoId) => unitPhotoUrl(slug, current.id, photoId)}
+          liveListings={liveListings}
+          unitPhotoSrc={(unitId, photoId) => unitPhotoUrl(slug, unitId, photoId)}
           onAddPhotos={(files) => void addPhotos(current, files)}
           onMovePhoto={(photoId, by) => movePhoto(current, photoId, by)}
           onRemovePhoto={(photoId) => void fromWindow(current, () => removeUnitPhoto(slug, current.id, photoId), "Photo removed.")}

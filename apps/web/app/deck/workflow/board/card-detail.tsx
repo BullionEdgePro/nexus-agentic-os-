@@ -16,6 +16,7 @@ import {
   type CardMove,
   type Portal,
   type PortalTarget,
+  type LiveListing,
   type Workflow,
 } from "@nexus/shared";
 import type { BayutLocation, DealInput, ListingFacts, UnitInput } from "@/lib/api";
@@ -30,6 +31,7 @@ import { BayutLocationPicker } from "./bayut-location";
 import { FromBayutSection } from "./from-bayut-section";
 import { ListingCheckList, ListingHelper } from "./listing-helper";
 import { listingCheck } from "@/lib/workflow/listing-check";
+import { MatchesSection } from "./matches-section";
 
 /**
  * A card's window on the workflow board (3 Nov 2026): what its step needs, its
@@ -65,7 +67,7 @@ const CLOSES: Record<BoardCard["kind"], [string, string][]> = {
   ],
 };
 
-type FieldType = "text" | "money" | "count" | "date" | "flag" | "type" | "area" | "longtext" | "furnishing";
+type FieldType = "text" | "money" | "count" | "date" | "flag" | "type" | "area" | "longtext" | "furnishing" | "list" | "types";
 
 const FURNISHING_WORDS: [string, string][] = [
   ["furnished", "Furnished"],
@@ -102,7 +104,13 @@ const UNIT_FIELDS: Field[] = [
 ];
 
 const DEAL_FIELDS: Field[] = [
-  { key: "budgetAed", label: "Budget, AED", type: "money", group: "Money" },
+  // What they want (matchmaking, 16 Dec 2026): what Matches looks for.
+  { key: "budgetMinAed", label: "Budget from, AED", type: "money", group: "What they want" },
+  { key: "budgetAed", label: "Budget up to, AED", type: "money", group: "What they want" },
+  { key: "wantBedroomsMin", label: "Bedrooms from", type: "count", group: "What they want" },
+  { key: "wantBedroomsMax", label: "Bedrooms to", type: "count", group: "What they want" },
+  { key: "wantCommunities", label: "Communities (comma between)", type: "list", group: "What they want" },
+  { key: "wantPropertyTypes", label: "Types", type: "types", group: "What they want" },
   { key: "offerAed", label: "Offer, AED", type: "money", group: "Money" },
   { key: "dealValueAed", label: "Deal value, AED", type: "money", group: "Money" },
   { key: "commissionAed", label: "Commission, AED", type: "money", group: "Money" },
@@ -153,10 +161,26 @@ export function draftOf(card: BoardCard): Draft {
   const draft: Draft = { notes: card.notes ?? "" };
   for (const f of fieldsFor(card)) {
     const v = values[f.key];
-    draft[f.key] = f.type === "flag" ? Boolean(v) : v === null || v === undefined ? "" : String(v);
+    draft[f.key] =
+      f.type === "flag"
+        ? Boolean(v)
+        : f.type === "list"
+          ? ((v as string[] | undefined) ?? []).join(", ")
+          : f.type === "types"
+            ? ((v as string[] | undefined) ?? []).join(",")
+            : v === null || v === undefined
+              ? ""
+              : String(v);
   }
   return draft;
 }
+
+/** "JVC, , Dubai Hills" → ["JVC", "Dubai Hills"]: trimmed, blanks dropped. */
+const listOf = (raw: string | boolean) =>
+  String(raw)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 /**
  * What a save sends: only the fields this person touched, and of those only
@@ -177,6 +201,11 @@ export function unsavedChanges(
     if (!touched.has(f.key)) continue;
     const raw = draft[f.key];
     let next: unknown;
+    if (f.type === "list" || f.type === "types") {
+      next = listOf(raw);
+      if (JSON.stringify(next) !== JSON.stringify(values[f.key] ?? [])) changes[f.key] = next;
+      continue;
+    }
     if (f.type === "flag") next = raw;
     else if (f.type === "money") {
       next = toAed(String(raw));
@@ -247,6 +276,8 @@ export function CardDetail({
   agents = null,
   onCheckListing,
   slug,
+  liveListings = null,
+  unitPhotoSrc = () => "",
 }: {
   workflow: Workflow;
   card: BoardCard;
@@ -292,6 +323,10 @@ export function CardDetail({
   onCheckListing?: () => Promise<string[]>;
   /** The business, for "Write it for me" in the Listing section. */
   slug?: BusinessSlug;
+  /** Every listing live on Bayut or dubizzle, for a deal's Matches (16 Dec 2026); null until read. */
+  liveListings?: LiveListing[] | null;
+  /** Where an <img> loads a board unit's photo, for a match's picture. */
+  unitPhotoSrc?: (unitId: string, photoId: string) => string;
 }) {
   const fields = fieldsFor(card);
   const [draft, setDraft] = useState<Draft>(() => draftOf(card));
@@ -367,6 +402,21 @@ export function CardDetail({
         </div>
       );
     }
+    if (f.type === "types") {
+      // The property types they would take: ticks, saved as a list.
+      const chosen = listOf(value);
+      const toggle = (t: string, on: boolean) => set((on ? [...chosen, t] : chosen.filter((c) => c !== t)).join(","));
+      return (
+        <fieldset key={f.key} className="wf-board-field wf-board-field-wide wf-board-types">
+          <legend>{f.label}</legend>
+          {PROPERTY_TYPES.map((t) => (
+            <label key={t} className="wf-board-flag">
+              <input type="checkbox" checked={chosen.includes(t)} value={t} onChange={(e) => toggle(t, e.target.checked)} /> {t[0]!.toUpperCase() + t.slice(1)}
+            </label>
+          ))}
+        </fieldset>
+      );
+    }
     if (f.type === "furnishing") {
       return (
         <div key={f.key} className="wf-board-field">
@@ -409,8 +459,11 @@ export function CardDetail({
 
   const offered = card.kind === "deal" ? board.units.filter((u) => card.unitIds.includes(u.id)) : [];
   const offerable = card.kind === "deal" ? board.units.filter((u) => !card.unitIds.includes(u.id)) : [];
+  // A colleague's live listing offered from Matches (16 Dec 2026): named, since everyone sees those.
+  const offeredLive =
+    card.kind === "deal" ? (liveListings ?? []).filter((l) => card.unitIds.includes(l.unitId) && !board.units.some((u) => u.id === l.unitId)) : [];
   // Staff see only the units they list: the deal still counts the others (5 Dec 2026).
-  const hiddenOffered = card.kind === "deal" ? offeredElsewhere(card.unitIds, board.units) : 0;
+  const hiddenOffered = card.kind === "deal" ? offeredElsewhere(card.unitIds, board.units) - offeredLive.length : 0;
   const offeredTo = card.kind === "unit" ? board.deals.filter((d) => card.dealIds.includes(d.id)) : [];
 
   return (
@@ -494,12 +547,23 @@ export function CardDetail({
         {card.kind === "deal" ? (
           <section className="wf-window-part">
             <h3>Units offered</h3>
-            {offered.length > 0 ? (
+            {offered.length + offeredLive.length > 0 ? (
               <ul className="wf-board-links">
                 {offered.map((u) => (
                   <li key={u.id}>
                     <span dir="auto">{u.reference}</span>
                     <button type="button" className="kit-pill quiet" onClick={() => onUnlink(u.id)}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+                {offeredLive.map((l) => (
+                  <li key={l.unitId}>
+                    <span dir="auto">
+                      {l.title ?? l.place ?? "A live listing"}
+                      {l.agentName ? ` · ${l.agentName}` : ""}
+                    </span>
+                    <button type="button" className="kit-pill quiet" onClick={() => onUnlink(l.unitId)}>
                       Remove
                     </button>
                   </li>
@@ -524,6 +588,9 @@ export function CardDetail({
               </select>
             ) : null}
           </section>
+        ) : null}
+        {card.kind === "deal" ? (
+          <MatchesSection deal={card} units={board.units} live={liveListings ?? []} photoSrc={unitPhotoSrc} canOffer={canEdit} onOffer={onLink} />
         ) : offeredTo.length > 0 ? (
           <section className="wf-window-part">
             <h3>Offered to</h3>

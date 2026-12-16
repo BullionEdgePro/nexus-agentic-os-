@@ -118,11 +118,11 @@ test("candidates: the viewer's board units and every live listing, each unit onc
     bathrooms: 5, sizeSqft: 3000, purpose: "sale", priceAed: 5_000_000, place: "Malta, DAMAC Lagoons", agentName: "Rinal",
     permitNumber: "1", onBayut: true, onDubizzle: true, cover: "https://img/1.jpg", updatedAt: "2026-12-09T00:00:00.000Z", ...over,
   });
-  const c = matchCandidates([boardUnit, unclassified], [live("u1", { canOpen: true }), live("u2")], (id) => `/photo/${id}`);
+  const c = matchCandidates([boardUnit, unclassified], [live("u1", { canOpen: true }), live("u2")], (unitId, id) => `/photo/${unitId}/${id}`);
   assert.deepEqual(c.map((x) => x.unitId), ["u1", "u2"]);
   assert.deepEqual(c[0], {
     unitId: "u1", purpose: "rent", priceAed: 120_000, propertyType: "apartment", bedrooms: 1, place: "Tower A, JVC",
-    title: "Nice flat", cover: "/photo/p1", agentName: "Aqib", canOpen: true, updatedAt: "2026-12-11T00:00:00.000Z",
+    title: "Nice flat", cover: "/photo/u1/p1", agentName: "Aqib", canOpen: true, updatedAt: "2026-12-11T00:00:00.000Z",
   });
   assert.equal(c[1].canOpen, false);
   assert.equal(c[1].cover, "https://img/1.jpg");

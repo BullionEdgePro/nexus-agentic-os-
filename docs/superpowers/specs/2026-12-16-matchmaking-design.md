@@ -28,3 +28,12 @@ Migration 120 `120-what-a-buyer-wants.sql` on property_deals: `budget_min_aed nu
 
 ## Screen (deal window)
 "What they want" group above Money: Budget from / to, Communities (comma list), Types (chips), Bedrooms from / to. "Matches" section under it: up to 6 rows, "Show all N"; row = cover, title or place, chips, price line with fit, "listed by X" when not the viewer's, Offer. Offered units leave Matches and appear in Units offered.
+
+## Calls made while building (16 Dec 2026)
+- The deal's existing Budget moved from Money into What they want as "Budget up to, AED" (same field, `budget_aed`): one budget, not two.
+- Types are ticks (one per property type) rather than chips: the window's other yes/no fields are ticks too.
+- Matches follow what the deal has saved, not what is typed and unsaved: an unfinished number never blanks the list. The empty text says "Fill in What they want and Save".
+- Live listings are read each time a deal window opens; if they cannot be read (no portal connection) Matches uses the board units alone.
+- An offered colleague's live listing shows by name under Units offered and can be removed; it no longer counts as "listed by another agent".
+- The range rule (from ≤ to) lives in shared (`rangeRefusal`), used by the API for one save and by the database layer merged with the saved deal; the database also holds a check constraint.
+- `matchCandidates` takes `photoUrl(unitId, photoId)`: a photo address needs the unit.

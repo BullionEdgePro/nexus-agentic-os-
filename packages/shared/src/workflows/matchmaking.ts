@@ -153,7 +153,7 @@ export function matchUnits(w: DealWants, candidates: MatchCandidate[]): UnitMatc
  * every live listing not already among them. `photoUrl` makes a board unit's
  * first photo an address the screen can show.
  */
-export function matchCandidates(units: BoardUnit[], live: LiveListing[], photoUrl: (photoId: string) => string): MatchCandidate[] {
+export function matchCandidates(units: BoardUnit[], live: LiveListing[], photoUrl: (unitId: string, photoId: string) => string): MatchCandidate[] {
   const out: MatchCandidate[] = [];
   const seen = new Set<string>();
   for (const u of units) {
@@ -168,7 +168,7 @@ export function matchCandidates(units: BoardUnit[], live: LiveListing[], photoUr
       bedrooms: u.bedrooms,
       place: place || null,
       title: u.title,
-      cover: u.photos[0] ? photoUrl(u.photos[0].id) : null,
+      cover: u.photos[0] ? photoUrl(u.id, u.photos[0].id) : null,
       agentName: u.agent?.name ?? null,
       canOpen: true,
       updatedAt: u.updatedAt,

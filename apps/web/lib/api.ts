@@ -2721,6 +2721,12 @@ export type DealInput = Partial<{
   commissionAed: number | null;
   agentEmployeeId: string | null;
   notes: string | null;
+  // What they want (matchmaking, 16 Dec 2026).
+  budgetMinAed: number | null;
+  wantCommunities: string[];
+  wantPropertyTypes: string[];
+  wantBedroomsMin: number | null;
+  wantBedroomsMax: number | null;
 }>;
 export type CardKind = "units" | "deals";
 

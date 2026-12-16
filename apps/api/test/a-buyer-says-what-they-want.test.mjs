@@ -151,3 +151,14 @@ test("staff may offer a colleague's listing live on Bayut or dubizzle, not one t
   assert.deepEqual((await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, fromBayut)).unitIds, [liveOne, fromBayut]);
   assert.equal(await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, draftOne), null, "not live: out of reach, as before");
 });
+
+test("a made-up unit id is not found, never a server error", db, async () => {
+  const deal = await lib.createDeal(ORG, ACTOR, STAFF, { contactId: await contact(), purpose: "rent" });
+  assert.equal(await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, "not-a-unit"), null);
+});
+
+test("a deal created with a range the wrong way round is refused in words", db, async () => {
+  assert.deepEqual(await lib.createDeal(ORG, ACTOR, STAFF, { contactId: await contact(), purpose: "rent", wantBedroomsMin: 4, wantBedroomsMax: 2 }), {
+    refused: "Bedrooms from is more than bedrooms to.",
+  });
+});
