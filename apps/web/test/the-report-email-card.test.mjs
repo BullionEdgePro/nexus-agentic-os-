@@ -33,7 +33,7 @@ test("a saved schedule shows its addresses and the last send; a failure shows it
 
 test("the Leads page shows the card to admins only, under the reports", () => {
   const page = readFileSync(new URL("../app/deck/leads/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /\{admin \|\| isOperator \|\| businessAdmin \? \(\s*<ReportEmailCard/);
+  assert.match(page, /\{runsSettings \? \(\s*<ReportEmailCard/);
 });
 
 test("a Send now failure that is also the saved reason is said once, not twice", () => {

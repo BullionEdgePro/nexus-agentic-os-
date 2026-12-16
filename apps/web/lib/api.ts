@@ -43,6 +43,8 @@ import type {
   TimelineItem,
   WorkflowAudit,
   LeadSequenceFields,
+  PermissionSetFields,
+  TeamFields,
 } from "@nexus/shared";
 
 export type { ConversationNote, InboxSettings, TimelineItem } from "@nexus/shared";
@@ -3169,7 +3171,39 @@ export function setAppointmentLabel(slug: BusinessSlug, bookingId: string, label
 }
 
 /** Leads (16 Dec 2026): the leads lead forms brought in. */
-export function getLeads(slug: BusinessSlug): Promise<{ leads: CapturedLead[]; admin: boolean }> {
+/** REM's teams and permission sets (16 Dec 2026): the owner or a business admin keeps them on Team. */
+export type StaffTeamView = TeamFields & { id: string };
+export type PermissionSetView = PermissionSetFields & { id: string; staffIds: string[] };
+export function getStaffTeams(slug: BusinessSlug): Promise<{ teams: StaffTeamView[] }> {
+  return request(`/api/organizations/${slug}/staff-teams`);
+}
+export function saveStaffTeam(slug: BusinessSlug, id: string | null, fields: TeamFields): Promise<{ team: StaffTeamView }> {
+  return request(id ? `/api/organizations/${slug}/staff-teams/${encodeURIComponent(id)}` : `/api/organizations/${slug}/staff-teams`, {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(fields),
+  });
+}
+export function deleteStaffTeam(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/staff-teams/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export function getPermissionSets(slug: BusinessSlug): Promise<{ sets: PermissionSetView[] }> {
+  return request(`/api/organizations/${slug}/permission-sets`);
+}
+export function savePermissionSet(slug: BusinessSlug, id: string | null, fields: PermissionSetFields): Promise<{ set: PermissionSetView }> {
+  return request(id ? `/api/organizations/${slug}/permission-sets/${encodeURIComponent(id)}` : `/api/organizations/${slug}/permission-sets`, {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(fields),
+  });
+}
+export function deletePermissionSet(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/permission-sets/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export function giveStaffPermissionSet(slug: BusinessSlug, employeeId: string, setId: string | null): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/staff/${encodeURIComponent(employeeId)}/permission-set`, { method: "PUT", body: JSON.stringify({ setId }) });
+}
+/** rights: REM teams and permission sets (16 Dec 2026) — what this viewer may do beyond their own leads. */
+export type LeadRights = { assign: boolean; settings: boolean; team: boolean };
+export function getLeads(slug: BusinessSlug): Promise<{ leads: CapturedLead[]; admin: boolean; rights?: LeadRights }> {
   return request(`/api/organizations/${slug}/captured-leads`);
 }
 export function takeLead(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {

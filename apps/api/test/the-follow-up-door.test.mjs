@@ -31,6 +31,8 @@ mock.module("@nexus/db", {
     setLeadStatus: nope("setLeadStatus"),
     takeLead: nope("takeLead"),
     updateLeadForm: nope("updateLeadForm"),
+    staffAccess: async () => ({ permissions: [], ledTeamMemberIds: [] }),
+    leadVisible: nope("leadVisible"),
   },
 });
 mock.module(new URL("../src/services/lead-report-mail.ts", import.meta.url).href, {

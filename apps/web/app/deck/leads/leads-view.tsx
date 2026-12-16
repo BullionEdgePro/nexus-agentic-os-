@@ -23,6 +23,10 @@ export function LeadList(props: {
   leads: CapturedLead[];
   viewerId: string | null;
   admin: boolean;
+  /** REM teams (16 Dec 2026): this viewer leads a team, so the colleagues' leads they see are their team's. */
+  teamLead?: boolean;
+  /** REM permission sets: "Hand leads to others". */
+  canAssign?: boolean;
   team: TeamPick[];
   onTake: (id: string) => void;
   onContacted: (id: string) => void;
@@ -37,6 +41,9 @@ export function LeadList(props: {
     <ul className="ld-list">
       {props.leads.map((l) => {
         const mine = l.assignedTo?.id === props.viewerId;
+        // A held lead a team leader sees and is not theirs is their team's (the list holds nothing else).
+        const handles = mine || props.admin || (props.teamLead === true && !!l.assignedTo);
+        const canGive = props.admin || (props.canAssign === true && !!l.assignedTo && (mine || props.teamLead === true));
         const wa = whatsappLink(l.phone, `Hi ${l.name.split(" ")[0]}, thank you for your message`);
         return (
           <li key={l.id} className={`ld-lead${LEAD_FINISHED.has(l.status) ? " done" : ""}`}>
@@ -60,7 +67,7 @@ export function LeadList(props: {
               <StatusControls
                 key={`${l.id}-${l.amountAed ?? ""}`}
                 lead={l}
-                canEdit={mine || props.admin}
+                canEdit={handles}
                 onStatus={props.onStatus ? (change) => props.onStatus!(l.id, change) : undefined}
               />
               <span className="ld-meta">
@@ -89,12 +96,12 @@ export function LeadList(props: {
                   Take it
                 </button>
               ) : null}
-              {!l.contactedAt && l.status === "uncontacted" && (mine || props.admin) && l.assignedTo ? (
+              {!l.contactedAt && l.status === "uncontacted" && handles && l.assignedTo ? (
                 <button type="button" className="kit-pill" onClick={() => props.onContacted(l.id)}>
                   Contacted
                 </button>
               ) : null}
-              {props.admin && !l.contactedAt ? (
+              {canGive && !l.contactedAt ? (
                 <label className="ld-give">
                   <span>Give to</span>
                   <select value="" onChange={(e) => e.target.value && props.onAssign(l.id, e.target.value)}>

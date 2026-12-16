@@ -321,11 +321,12 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, limi
         where l.organization_id = $1
           and ($2::boolean
                or l.assigned_employee_id = $3::uuid
+               or l.assigned_employee_id = any($5::uuid[])
                or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids)))
                or (l.assigned_employee_id is null and f.mode in ('rotation', 'one') and $3::uuid is not null))
         order by (l.contacted_at is null) desc, l.created_at desc
         limit $4`,
-      [organizationId, viewer.seesAll, viewer.employeeId, limit]
+      [organizationId, viewer.seesAll, viewer.employeeId, limit, viewer.team ?? []]
     );
     return rows.map((r) => ({
       id: String(r.id),
@@ -406,6 +407,19 @@ export async function assignLead(organizationId: string, leadId: string, employe
   return withTenant(organizationId, () => give(organizationId, leadId, employeeId, false));
 }
 
+/** Whether a lead is one this viewer can see as held (theirs, their team's, or any for an admin). REM rights, 16 Dec 2026. */
+export async function leadVisible(organizationId: string, viewer: Viewer, leadId: string): Promise<boolean> {
+  if (!UUID.test(leadId)) return false;
+  return withTenant(organizationId, async () => {
+    const { rowCount } = await getPool().query(
+      `select 1 from captured_leads
+        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid or assigned_employee_id = any($5::uuid[]))`,
+      [organizationId, leadId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
 /** "Contacted": the one holding the lead, or an admin. */
 export async function markLeadContacted(organizationId: string, viewer: Viewer, leadId: string): Promise<boolean> {
   if (!UUID.test(leadId)) return false;
@@ -417,8 +431,8 @@ export async function markLeadContacted(organizationId: string, viewer: Viewer, 
           set contacted_at = coalesce(contacted_at, now()),
               status_changed_at = case when status = 'uncontacted' then now() else status_changed_at end,
               status = case when status = 'uncontacted' then 'contacted' else status end
-        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid)`,
-      [organizationId, leadId, viewer.seesAll, viewer.employeeId]
+        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid or assigned_employee_id = any($5::uuid[]))`,
+      [organizationId, leadId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
     );
     return (rowCount ?? 0) > 0;
   });
@@ -433,7 +447,7 @@ export async function markLeadContacted(organizationId: string, viewer: Viewer, 
 export async function setLeadStatus(organizationId: string, viewer: Viewer, leadId: string, change: LeadStatusChange): Promise<boolean> {
   if (!UUID.test(leadId)) return false;
   const sets: string[] = [];
-  const args: unknown[] = [organizationId, leadId, viewer.seesAll, viewer.employeeId];
+  const args: unknown[] = [organizationId, leadId, viewer.seesAll, viewer.employeeId, viewer.team ?? []];
   const arg = (v: unknown) => {
     args.push(v);
     return `$${args.length}`;
@@ -453,7 +467,7 @@ export async function setLeadStatus(organizationId: string, viewer: Viewer, lead
   return withTenant(organizationId, async () => {
     const { rowCount } = await getPool().query(
       `update captured_leads set ${sets.join(", ")}
-        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid)`,
+        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid or assigned_employee_id = any($5::uuid[]))`,
       args
     );
     return (rowCount ?? 0) > 0;
@@ -471,8 +485,8 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
   const span = Math.min(Math.max(Math.trunc(days) || 30, 7), 180);
   return withTenant(organizationId, async () => {
     const pool = getPool();
-    const mine = `($2::boolean or l.assigned_employee_id = $3::uuid)`;
-    const args = [organizationId, viewer.seesAll, viewer.employeeId];
+    const mine = `($2::boolean or l.assigned_employee_id = $3::uuid or l.assigned_employee_id = any($4::uuid[]))`;
+    const args = [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []];
     const status = await pool.query(
       `select l.status, count(*)::int as leads, coalesce(sum(coalesce(l.amount_aed, u.price_aed)), 0) as amount,
               coalesce(avg(extract(epoch from now() - l.status_changed_at) / 3600), 0) as hours
@@ -488,7 +502,7 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
     });
     const series = await pool.query(
       `with o as (select coalesce(timezone, 'Asia/Dubai') as tz from organizations where id = $1),
-            d as (select generate_series(((now() at time zone (select tz from o))::date - ($4::int - 1)), (now() at time zone (select tz from o))::date, interval '1 day')::date as day)
+            d as (select generate_series(((now() at time zone (select tz from o))::date - ($5::int - 1)), (now() at time zone (select tz from o))::date, interval '1 day')::date as day)
        select to_char(d.day, 'YYYY-MM-DD') as day,
               (select count(*)::int from captured_leads l where l.organization_id = $1 and ${mine}
                   and (l.created_at at time zone (select tz from o))::date = d.day) as new_leads,
@@ -497,7 +511,8 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
          from d order by d.day`,
       [...args, span]
     );
-    const agents = viewer.seesAll
+    // A team leader sees the figures for their own team (REM teams, 16 Dec 2026).
+    const agents = viewer.seesAll || (viewer.team ?? []).length > 0
       ? (
           await pool.query(
             `select e.id, e.full_name,
@@ -508,9 +523,10 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
                left join captured_leads l on l.organization_id = e.organization_id
                     and (e.id = any(l.tried_employee_ids) or l.assigned_employee_id = e.id)
               where e.organization_id = $1 and e.is_active
+                and ($2::boolean or e.id = $3::uuid or e.id = any($4::uuid[]))
               group by e.id, e.full_name
               order by received desc, e.full_name`,
-            [organizationId]
+            [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
           )
         ).rows.map((r) => ({ id: String(r.id), name: r.full_name as string, received: r.received, passedOn: r.passed_on, closed: r.closed }))
       : [];

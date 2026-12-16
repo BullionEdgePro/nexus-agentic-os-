@@ -25,6 +25,7 @@ import {
   type LeadFormWithLinks,
   type LeadReportSchedule,
   type LeadFollowUp,
+  type LeadRights,
 } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
 import { LeadFormsEditor, LeadList, type TeamPick } from "./leads-view";
@@ -66,6 +67,8 @@ export default function LeadsPage() {
   const [followBusy, setFollowBusy] = useState(false);
   const [followMessage, setFollowMessage] = useState("");
   const [admin, setAdmin] = useState(false);
+  // REM teams and permission sets (16 Dec 2026): read from the leads list on every load.
+  const [rights, setRights] = useState<LeadRights>({ assign: false, settings: false, team: false });
   const [forms, setForms] = useState<LeadFormWithLinks[]>([]);
   const [team, setTeam] = useState<TeamPick[]>([]);
   const [problem, setProblem] = useState("");
@@ -79,22 +82,27 @@ export default function LeadsPage() {
     if (status && LEAD_STATUSES.some((s) => s.key === status)) setFilter((f) => ({ ...f, status: status as StatusPick }));
   }, []);
 
+  const runsSettings = admin || isOperator || businessAdmin || rights.settings;
+
   const load = useCallback(async () => {
     if (!slug) return;
     try {
       const [l, r] = await Promise.all([getLeads(slug), getLeadReport(slug, 30).catch(() => null)]);
       setLeads(l.leads);
       setAdmin(l.admin);
+      setRights(l.rights ?? { assign: false, settings: false, team: false });
       setReport(r ? r.report : null);
-      if (l.admin) {
+      if (l.admin || l.rights?.settings) {
         getLeadReportSchedule(slug)
           .then((m) => setMailSchedule(m.schedule))
           .catch(() => setMailSchedule(null));
         getLeadSequences(slug)
           .then((r) => setFollowUps(r.sequences))
           .catch((err) => setFollowMessage(readableError(err)));
-        const [f, t] = await Promise.all([getLeadForms(slug), getTeam(slug)]);
-        setForms(f.forms);
+        setForms((await getLeadForms(slug)).forms);
+      }
+      if (l.admin || l.rights?.settings || l.rights?.assign) {
+        const t = await getTeam(slug);
         setTeam(t.employees.filter((e) => e.isActive).map((e) => ({ id: e.id, fullName: e.fullName })));
       }
       setProblem("");
@@ -169,6 +177,8 @@ export default function LeadsPage() {
                 leads={leadsShown(leads, filter)}
                 viewerId={myEmployeeId ?? null}
                 admin={admin || isOperator || businessAdmin}
+                teamLead={rights.team}
+                canAssign={rights.assign}
                 team={team}
                 onTake={(id) => void act(takeLead(slug, id))}
                 onContacted={(id) => void act(markLeadContacted(slug, id))}
@@ -179,8 +189,8 @@ export default function LeadsPage() {
             {report ? (
               <section className="wf-window-part">
                 <h2 className="wf-live-title">Leads reports</h2>
-                <LeadReports report={report} admin={admin || isOperator || businessAdmin} />
-                {admin || isOperator || businessAdmin ? (
+                <LeadReports report={report} admin={admin || isOperator || businessAdmin || rights.team} />
+                {runsSettings ? (
                   <ReportEmailCard
                     key={JSON.stringify(mailSchedule)}
                     schedule={mailSchedule ?? { frequency: "off", recipients: [], lastSentAt: null, lastError: null }}
@@ -211,7 +221,7 @@ export default function LeadsPage() {
                     }}
                   />
                 ) : null}
-                {admin || isOperator || businessAdmin ? (
+                {runsSettings ? (
                   <FollowUpsCard
                     sequences={followUps}
                     busy={followBusy}
@@ -245,7 +255,7 @@ export default function LeadsPage() {
                 ) : null}
               </section>
             ) : null}
-            {admin ? (
+            {runsSettings ? (
               <section className="wf-window-part">
                 <h2 className="wf-live-title">Lead forms</h2>
                 <p className="wf-board-empty">

@@ -58,6 +58,6 @@ test("five emails is the most: no Add button then; an existing one can be delete
 
 test("the Leads page shows the card to admins only, under the report email", () => {
   const page = readFileSync(new URL("../app/deck/leads/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /\{admin \|\| isOperator \|\| businessAdmin \? \(\s*<FollowUpsCard/);
+  assert.match(page, /\{runsSettings \? \(\s*<FollowUpsCard/);
   assert.ok(page.indexOf("<ReportEmailCard") < page.indexOf("<FollowUpsCard"));
 });

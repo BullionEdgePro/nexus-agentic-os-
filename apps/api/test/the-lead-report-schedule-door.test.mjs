@@ -26,6 +26,8 @@ mock.module("@nexus/db", {
     setLeadStatus: nope("setLeadStatus"),
     takeLead: nope("takeLead"),
     updateLeadForm: nope("updateLeadForm"),
+    staffAccess: async () => ({ permissions: [], ledTeamMemberIds: [] }),
+    leadVisible: nope("leadVisible"),
     deleteSequence: nope("deleteSequence"),
     listSequences: nope("listSequences"),
     saveSequence: nope("saveSequence"),

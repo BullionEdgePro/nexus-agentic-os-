@@ -42,7 +42,8 @@ import { LIVE_ON_A_PORTAL } from "./live-listings.js";
  */
 
 /** Who is looking: an operator sees all; "View as staff" has no employeeId. */
-export type Viewer = { employeeId: string | null; seesAll: boolean };
+/** team: REM teams (16 Dec 2026) — the staff whose leads a team leader also sees; leads only. */
+export type Viewer = { employeeId: string | null; seesAll: boolean; team?: string[] };
 /** Who is acting: always exactly one person. */
 export type Actor = { employeeId: string } | { adminId: string };
 

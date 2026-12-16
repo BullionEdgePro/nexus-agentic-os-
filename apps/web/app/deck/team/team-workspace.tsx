@@ -35,6 +35,7 @@ import { fontVariables } from "@/lib/fonts";
 import { RotaEditor } from "./rota-editor";
 import { WhatsAppSetupPanel } from "./whatsapp-setup";
 import { CalendarLink } from "./calendar-link";
+import { TeamsAndRightsPanel } from "./teams-and-rights";
 import "../deck.css";
 import "./team.css";
 
@@ -491,6 +492,8 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
           )}
         </section>
       )}
+
+      {isOperator ? <TeamsAndRightsPanel key={business} slug={business} staff={team.filter((m) => m.isActive !== false).map((m) => ({ id: m.id, fullName: m.fullName }))} /> : null}
 
       <div className="team-grid">
         {isOperator && (

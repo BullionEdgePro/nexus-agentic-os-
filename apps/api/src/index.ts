@@ -32,6 +32,7 @@ import { pocketPublicRoute } from "./routes/pocket-public.js";
 import { proposalsPublicRoute } from "./routes/proposals-public.js";
 import { leadFormsPublicRoute } from "./routes/lead-forms-public.js";
 import { leadsRoute } from "./routes/leads.js";
+import { staffAccessRoute } from "./routes/staff-access.js";
 import { calendarRoute } from "./routes/calendar.js";
 import { agreementsRoute } from "./routes/agreements.js";
 import { agreementsPublicRoute } from "./routes/agreements-public.js";
@@ -375,6 +376,7 @@ app.route("/api/organizations", workflowAuditRoute);
 // steps, in the same scope. See routes/workflow-board.ts.
 app.route("/api/organizations", workflowBoardRoute);
 app.route("/api/organizations", leadsRoute);
+app.route("/api/organizations", staffAccessRoute);
 app.route("/api/organizations", calendarRoute);
 app.route("/api/organizations", agreementsRoute);
 app.route("/api/organizations", clientDeskRoute);

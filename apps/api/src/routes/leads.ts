@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { parseLeadForm, parseLeadStatusChange, parseReportSchedule, parseSequence } from "@nexus/shared";
+import { can, leadViewer, parseLeadForm, parseLeadStatusChange, parseReportSchedule, parseSequence, type StaffAccess } from "@nexus/shared";
 import {
   assignLead,
   capturedLeads,
@@ -8,12 +8,14 @@ import {
   findOrganizationBySlug,
   leadForms,
   leadReport,
+  leadVisible,
   listSequences,
   markLeadContacted,
   reportSchedule,
   saveSequence,
   setLeadStatus,
   setReportSchedule,
+  staffAccess,
   takeLead,
   updateLeadForm,
   type Actor,
@@ -32,8 +34,21 @@ export const leadsRoute = new Hono();
 
 const scopeOf = (c: Context) => (c.get("scope") as SessionScope | undefined) ?? { sub: "unknown", role: "employee" as const };
 const isAdmin = (scope: SessionScope) => scope.role === "operator" || seesWholeBusiness(scope);
-const viewerOf = (scope: SessionScope): Viewer =>
-  scope.role === "operator" ? { employeeId: null, seesAll: true } : { employeeId: scope.employeeId ?? null, seesAll: seesWholeBusiness(scope) };
+/**
+ * What this caller may do here (REM teams and permission sets, 16 Dec 2026):
+ * the owner and a business admin everything; other staff their permission
+ * set's rights, and the leads of the team they lead. Read on each request, so
+ * a change an admin makes applies at once.
+ */
+async function accessOf(c: Context, org: { id: string }): Promise<StaffAccess> {
+  const scope = scopeOf(c);
+  if (isAdmin(scope)) return { employeeId: scope.role === "operator" ? null : scope.employeeId ?? null, admin: true, permissions: [], ledTeamMemberIds: [] };
+  const employeeId = scope.employeeId ?? null;
+  if (!employeeId || scope.organizationId !== org.id) return { employeeId, admin: false, permissions: [], ledTeamMemberIds: [] };
+  return { employeeId, admin: false, ...(await staffAccess(org.id, employeeId)) };
+}
+const viewerOf = async (c: Context, org: { id: string }): Promise<Viewer> => leadViewer(await accessOf(c, org));
+const runsSettings = async (c: Context, org: { id: string }) => can(await accessOf(c, org), "manage_lead_settings");
 const actorOf = (scope: SessionScope): Actor | null =>
   scope.role === "operator" ? (scope.adminId ? { adminId: scope.adminId } : null) : scope.employeeId ? { employeeId: scope.employeeId } : null;
 
@@ -56,13 +71,18 @@ const formLinks = (token: string) => ({
 leadsRoute.get("/:slug/captured-leads", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  return c.json({ leads: await capturedLeads(org.id, viewerOf(scopeOf(c))), admin: isAdmin(scopeOf(c)) });
+  const access = await accessOf(c, org);
+  return c.json({
+    leads: await capturedLeads(org.id, leadViewer(access)),
+    admin: access.admin,
+    rights: { assign: can(access, "assign_leads"), settings: can(access, "manage_lead_settings"), team: !access.admin && access.ledTeamMemberIds.length > 0 },
+  });
 });
 
 leadsRoute.post("/:slug/captured-leads/:id/take", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  return (await takeLead(org.id, viewerOf(scopeOf(c)), c.req.param("id")))
+  return (await takeLead(org.id, await viewerOf(c, org), c.req.param("id")))
     ? c.json({ ok: true })
     : c.json({ error: "Someone already took this lead." }, 409);
 });
@@ -70,7 +90,7 @@ leadsRoute.post("/:slug/captured-leads/:id/take", async (c) => {
 leadsRoute.post("/:slug/captured-leads/:id/contacted", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  return (await markLeadContacted(org.id, viewerOf(scopeOf(c)), c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Lead not found" }, 404);
+  return (await markLeadContacted(org.id, await viewerOf(c, org), c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Lead not found" }, 404);
 });
 
 // REM statuses (16 Dec 2026): the holder or an admin moves a lead, marks it
@@ -80,7 +100,7 @@ leadsRoute.post("/:slug/captured-leads/:id/status", async (c) => {
   if (!org) return c.json({ error: "Organization not found" }, 404);
   const parsed = parseLeadStatusChange(await body(c));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  return (await setLeadStatus(org.id, viewerOf(scopeOf(c)), c.req.param("id"), parsed.value))
+  return (await setLeadStatus(org.id, await viewerOf(c, org), c.req.param("id"), parsed.value))
     ? c.json({ ok: true })
     : c.json({ error: "Lead not found" }, 404);
 });
@@ -90,22 +110,27 @@ leadsRoute.get("/:slug/lead-report", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   const days = Number(c.req.query("days") ?? 30);
-  return c.json({ report: await leadReport(org.id, viewerOf(scopeOf(c)), days), admin: isAdmin(scopeOf(c)) });
+  const viewer = await viewerOf(c, org);
+  // "admin" here means the report names agents: an admin, or a team leader for their team.
+  return c.json({ report: await leadReport(org.id, viewer, days), admin: viewer.seesAll || (viewer.team ?? []).length > 0 });
 });
 
 leadsRoute.post("/:slug/captured-leads/:id/assign", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  const access = await accessOf(c, org);
+  if (!can(access, "assign_leads")) return c.json({ error: ADMINS_ONLY }, 403);
   const employeeId = (await body(c)).employeeId;
   if (typeof employeeId !== "string") return c.json({ error: "employeeId is required." }, 400);
+  // Someone with the right hands on only leads they can see themselves.
+  if (!access.admin && !(await leadVisible(org.id, leadViewer(access), c.req.param("id")))) return c.json({ error: "Lead or person not found" }, 404);
   return (await assignLead(org.id, c.req.param("id"), employeeId)) ? c.json({ ok: true }) : c.json({ error: "Lead or person not found" }, 404);
 });
 
 leadsRoute.get("/:slug/lead-forms", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   return c.json({ forms: (await leadForms(org.id)).map((f) => ({ ...f, ...formLinks(f.token) })) });
 });
 
@@ -114,7 +139,7 @@ leadsRoute.post("/:slug/lead-forms", async (c) => {
   if (!org) return c.json({ error: "Organization not found" }, 404);
   const scope = scopeOf(c);
   const actor = actorOf(scope);
-  if (!isAdmin(scope) || !actor) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org)) || !actor) return c.json({ error: ADMINS_ONLY }, 403);
   const parsed = parseLeadForm(await body(c));
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
   const form = await createLeadForm(org.id, actor, parsed.form);
@@ -124,7 +149,7 @@ leadsRoute.post("/:slug/lead-forms", async (c) => {
 leadsRoute.patch("/:slug/lead-forms/:id", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   const parsed = parseLeadForm(await body(c));
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
   const form = await updateLeadForm(org.id, c.req.param("id"), parsed.form);
@@ -136,14 +161,14 @@ leadsRoute.patch("/:slug/lead-forms/:id", async (c) => {
 leadsRoute.get("/:slug/lead-report-schedule", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   return c.json({ schedule: await reportSchedule(org.id) });
 });
 
 leadsRoute.put("/:slug/lead-report-schedule", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   const parsed = parseReportSchedule(await c.req.json().catch(() => null));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   await setReportSchedule(org.id, parsed.value);
@@ -153,7 +178,7 @@ leadsRoute.put("/:slug/lead-report-schedule", async (c) => {
 leadsRoute.post("/:slug/lead-report-schedule/send-now", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   const result = await sendLeadReportNow({ id: org.id, name: org.name, slug: org.slug });
   return "error" in result ? c.json(result, 409) : c.json(result);
 });
@@ -165,14 +190,14 @@ const NO_SEQUENCE = "Follow-up not found";
 leadsRoute.get("/:slug/lead-sequences", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   return c.json({ sequences: await listSequences(org.id) });
 });
 
 leadsRoute.post("/:slug/lead-sequences", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   const parsed = parseSequence(await c.req.json().catch(() => null));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return c.json({ sequence: await saveSequence(org.id, null, parsed.value) }, 201);
@@ -181,7 +206,7 @@ leadsRoute.post("/:slug/lead-sequences", async (c) => {
 leadsRoute.put("/:slug/lead-sequences/:id", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   const id = c.req.param("id");
   if (!SEQUENCE_ID.test(id)) return c.json({ error: NO_SEQUENCE }, 404);
   const parsed = parseSequence(await c.req.json().catch(() => null));
@@ -193,7 +218,7 @@ leadsRoute.put("/:slug/lead-sequences/:id", async (c) => {
 leadsRoute.delete("/:slug/lead-sequences/:id", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
   const id = c.req.param("id");
   if (!SEQUENCE_ID.test(id) || !(await deleteSequence(org.id, id))) return c.json({ error: NO_SEQUENCE }, 404);
   return c.json({ ok: true });

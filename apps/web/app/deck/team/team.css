@@ -1070,3 +1070,33 @@
   font-size: 0.8rem;
   color: var(--good);
 }
+
+/* REM's teams and permission sets (16 Dec 2026). */
+.deck-root .tr-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin: 16px 0; }
+.deck-root .tr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.deck-root .tr-head h2 { margin: 0; }
+.deck-root .tr-note { margin: 4px 0 0; font-size: 13px; color: var(--slate); }
+.deck-root .tr-empty { margin: 12px 0 0; font-size: 13.5px; color: var(--slate); }
+.deck-root .tr-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.deck-root .tr-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--marble); box-shadow: inset 0 0 0 1px var(--hairline); }
+.deck-root .tr-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.deck-root .tr-main strong { color: var(--ink); }
+.deck-root .tr-meta { font-size: 12.5px; color: var(--slate); }
+.deck-root .tr-chips { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.deck-root .tr-chip { padding: 2px 9px; border-radius: 999px; font-size: 12px; background: var(--pebble); color: var(--ink); }
+.deck-root .tr-chip.lead { background: #0A4879; color: #fff; font-weight: 600; }
+.deck-root .tr-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.deck-root .tr-danger { color: #BE123C; }
+.deck-root .tr-edit { display: grid; gap: 12px; margin-top: 12px; }
+.deck-root .tr-field { display: grid; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--slate); border: 0; padding: 0; margin: 0; }
+.deck-root .tr-field legend { padding: 0; margin-bottom: 6px; }
+.deck-root .tr-input, .deck-root .tr-select { font: inherit; font-size: 14px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); }
+.deck-root .tr-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.deck-root .tr-check { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--ink); }
+.deck-root .tr-right { align-items: flex-start; padding: 8px 10px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hairline); }
+.deck-root .tr-right > span { display: grid; gap: 2px; }
+.deck-root .tr-help { font-size: 12.5px; font-weight: 400; color: var(--slate); }
+.deck-root .tr-give { margin-top: 16px; }
+.deck-root .tr-give h3 { margin: 0; font-size: 14px; }
+.deck-root .tr-person span { color: var(--ink); }
+[data-theme="dark"] .deck-root .tr-chip.lead { background: #1C9EEB; color: #052844; }

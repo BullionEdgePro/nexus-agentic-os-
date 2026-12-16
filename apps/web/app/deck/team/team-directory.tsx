@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
 import { addTeamMember, getMe, getTeam, issueAccessCode, readableError, type TeamMember } from "@/lib/api";
+import { TeamsAndRightsPanel } from "./teams-and-rights";
 import { fontVariables } from "@/lib/fonts";
 import "../deck.css";
 import "./team.css";
@@ -207,6 +208,7 @@ export function TeamDirectory({ slug, myId }: { slug: BusinessSlug; myId: string
           </button>
         </form>
       ) : null}
+      {admin ? <TeamsAndRightsPanel slug={slug} staff={(team ?? []).map((m) => ({ id: m.id, fullName: m.fullName }))} /> : null}
     </div>
   );
 }

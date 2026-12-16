@@ -57,6 +57,7 @@ export * from "./proposals.js";
 export * from "./lead-capture.js";
 export * from "./lead-report-schedule.js";
 export * from "./lead-sequences.js";
+export * from "./staff-access.js";
 export * from "./match-alerts.js";
 export * from "./calendar.js";
 export * from "./agreements.js";
