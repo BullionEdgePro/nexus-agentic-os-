@@ -38,7 +38,7 @@
 /* REM's tile foot (16 Dec 2026): the big count, and the AED total beside it. */
 .deck-root .ld-tile-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .deck-root .ld-tile-aed { font-size: 11.5px; font-weight: 700; opacity: .92; white-space: nowrap; }
-.deck-root .ld-tile:not(.ld-tile-all) { background-image: linear-gradient(135deg, rgba(255, 255, 255, .14), rgba(0, 0, 0, .1)); }
+.deck-root .ld-tile:not(.ld-tile-all) { background-image: linear-gradient(135deg, rgba(255, 255, 255, .14), rgba(5, 40, 68, .12)); }
 
 /* Search and filters under the wall, as REM's row of search boxes and "All ..." pickers. */
 .deck-root .ld-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 0 0 14px; }
@@ -95,3 +95,54 @@
   .deck-root .ld-tile { min-height: 74px; }
 }
 @media (prefers-reduced-motion: reduce) { .deck-root .ld-tile { transition: none; } }
+
+/* REM's scheduled email report (16 Dec 2026): the admin card under the reports. */
+.deck-root .ld-email { margin-top: 14px; }
+.deck-root .ld-email h3 { margin: 0 0 2px; }
+.deck-root .ld-email-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.deck-root .ld-email-to { flex: 1 1 260px; min-width: 0; }
+.deck-root .ld-email-actions { display: flex; gap: 8px; }
+.deck-root .ld-email-actions .ld-pill:disabled { opacity: .5; cursor: not-allowed; }
+.deck-root .ld-email-last { margin: 10px 0 0; font-size: 12.5px; color: var(--slate); }
+.deck-root .ld-email-error { margin: 10px 0 0; font-size: 12.5px; font-weight: 600; color: #BE123C; }
+[data-theme="dark"] .deck-root .ld-email-error { color: #FDA4AF; }
+/* Its pills carry no status colour of their own: navy when chosen, REM blue for Save. */
+.deck-root .ld-email .ld-pill { padding: 6px 14px; font-size: 13px; cursor: pointer; }
+.deck-root .ld-email .ld-pill.on { background: #052844; color: #fff; }
+.deck-root .ld-email .ld-pill.ld-save { background: #0A66C2; color: #fff; }
+.deck-root .ld-email .ld-pill:focus-visible { outline: 2px solid #1C9EEB; outline-offset: 2px; }
+[data-theme="dark"] .deck-root .ld-email .ld-pill.on { background: #1C9EEB; color: #052844; }
+
+/* REM's email follow-ups (16 Dec 2026): a list of sequences and the editor for one. */
+.deck-root .ld-follow { margin-top: 14px; }
+.deck-root .ld-follow .kit-chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.deck-root .ld-follow .ld-pill { padding: 6px 14px; font-size: 13px; cursor: pointer; }
+.deck-root .ld-follow .ld-pill.ld-save { background: #0A66C2; color: #fff; }
+.deck-root .ld-follow .ld-pill.ld-danger { background: #BE123C; color: #fff; }
+.deck-root .ld-follow .ld-pill:disabled { opacity: .5; cursor: not-allowed; }
+.deck-root .ld-follow-empty { margin: 8px 0 0; color: var(--slate); font-size: 13.5px; }
+.deck-root .ld-follow-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.deck-root .ld-follow-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--marble); box-shadow: inset 0 0 0 1px var(--hairline); }
+.deck-root .ld-follow-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.deck-root .ld-follow-main strong { color: var(--ink); }
+.deck-root .ld-follow-state { padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--pebble); color: var(--slate); }
+.deck-root .ld-follow-state.on { background: #DCFCE7; color: #166534; }
+.deck-root .ld-follow-meta { font-size: 12.5px; color: var(--slate); }
+.deck-root .ld-follow-edit { display: grid; gap: 12px; margin-top: 10px; }
+.deck-root .ld-follow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 12px; }
+.deck-root .ld-follow-edit label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--slate); }
+.deck-root .ld-follow-input { width: 100%; max-width: none; font: inherit; font-size: 13.5px; }
+.deck-root textarea.ld-follow-input { resize: vertical; min-height: 88px; line-height: 1.45; }
+.deck-root .ld-follow-edit .ld-follow-switch { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
+.deck-root .ld-follow-hint { margin: 0; font-size: 12.5px; color: var(--slate); }
+.deck-root .ld-follow-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.deck-root .ld-follow-step { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--hairline); border-left: 3px solid #1C9EEB; }
+.deck-root .ld-follow-step-head { display: flex; align-items: center; gap: 12px; }
+.deck-root .ld-follow-num { font-weight: 700; color: #0A4879; }
+.deck-root .ld-follow-edit .ld-follow-day { display: flex; align-items: center; gap: 6px; }
+.deck-root .ld-follow-day .ld-follow-input { width: 72px; }
+.deck-root .ld-follow-remove { margin-left: auto; background: none; border: 0; color: #BE123C; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.deck-root .ld-follow-gap { flex: 1; }
+.deck-root .ld-follow .ld-email-actions { flex-wrap: wrap; }
+[data-theme="dark"] .deck-root .ld-follow-state.on { background: rgba(34,197,94,.18); color: #86EFAC; }
+[data-theme="dark"] .deck-root .ld-follow-num { color: #7CC4F2; }

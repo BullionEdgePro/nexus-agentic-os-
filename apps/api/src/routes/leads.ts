@@ -1,14 +1,19 @@
 import { Hono, type Context } from "hono";
-import { parseLeadForm, parseLeadStatusChange } from "@nexus/shared";
+import { parseLeadForm, parseLeadStatusChange, parseReportSchedule, parseSequence } from "@nexus/shared";
 import {
   assignLead,
   capturedLeads,
   createLeadForm,
+  deleteSequence,
   findOrganizationBySlug,
   leadForms,
   leadReport,
+  listSequences,
   markLeadContacted,
+  reportSchedule,
+  saveSequence,
   setLeadStatus,
+  setReportSchedule,
   takeLead,
   updateLeadForm,
   type Actor,
@@ -16,6 +21,7 @@ import {
 } from "@nexus/db";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
+import { sendLeadReportNow } from "../services/lead-report-mail.js";
 
 /**
  * Leads (16 Dec 2026): the leads lead forms brought in — staff see theirs and
@@ -123,4 +129,72 @@ leadsRoute.patch("/:slug/lead-forms/:id", async (c) => {
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
   const form = await updateLeadForm(org.id, c.req.param("id"), parsed.form);
   return form ? c.json({ form: { ...form, ...formLinks(form.token) } }) : c.json({ error: "Form not found" }, 404);
+});
+
+// REM's scheduled email report (16 Dec 2026): admins choose Off / every morning /
+// every Monday and up to five addresses; "Send now" sends it straight away.
+leadsRoute.get("/:slug/lead-report-schedule", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  return c.json({ schedule: await reportSchedule(org.id) });
+});
+
+leadsRoute.put("/:slug/lead-report-schedule", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  const parsed = parseReportSchedule(await c.req.json().catch(() => null));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  await setReportSchedule(org.id, parsed.value);
+  return c.json({ schedule: await reportSchedule(org.id) });
+});
+
+leadsRoute.post("/:slug/lead-report-schedule/send-now", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  const result = await sendLeadReportNow({ id: org.id, name: org.name, slug: org.slug });
+  return "error" in result ? c.json(result, 409) : c.json(result);
+});
+
+// REM's email follow-up sequences (16 Dec 2026): admins write them; the hourly job sends them.
+const SEQUENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_SEQUENCE = "Follow-up not found";
+
+leadsRoute.get("/:slug/lead-sequences", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  return c.json({ sequences: await listSequences(org.id) });
+});
+
+leadsRoute.post("/:slug/lead-sequences", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  const parsed = parseSequence(await c.req.json().catch(() => null));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return c.json({ sequence: await saveSequence(org.id, null, parsed.value) }, 201);
+});
+
+leadsRoute.put("/:slug/lead-sequences/:id", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  const id = c.req.param("id");
+  if (!SEQUENCE_ID.test(id)) return c.json({ error: NO_SEQUENCE }, 404);
+  const parsed = parseSequence(await c.req.json().catch(() => null));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const sequence = await saveSequence(org.id, id, parsed.value);
+  return sequence ? c.json({ sequence }) : c.json({ error: NO_SEQUENCE }, 404);
+});
+
+leadsRoute.delete("/:slug/lead-sequences/:id", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!isAdmin(scopeOf(c))) return c.json({ error: ADMINS_ONLY }, 403);
+  const id = c.req.param("id");
+  if (!SEQUENCE_ID.test(id) || !(await deleteSequence(org.id, id))) return c.json({ error: NO_SEQUENCE }, 404);
+  return c.json({ ok: true });
 });

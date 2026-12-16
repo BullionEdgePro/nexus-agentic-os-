@@ -50,6 +50,9 @@ mock.module("@nexus/db", {
     seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => ({ [SFS.slug]: SFS, [ZIP.slug]: ZIP })[slug] ?? null,
     getBoard: stub("getBoard"),
+    // REM's stage limits (16 Dec 2026), tested in the-workflow-board-door.test.mjs.
+    setStageLimit: stub("setStageLimit"),
+    stageLimits: stub("stageLimits"),
     createUnit: stub("createUnit"),
     updateUnit: stub("updateUnit"),
     moveUnit: stub("moveUnit"),
@@ -329,4 +332,29 @@ test("staff reach only the units they list: every unit route answers Card not fo
   answers.unitPhotoBytes = Buffer.from("jpeg");
   assert.equal((await send(OPERATOR, "GET", `${B}/photos/p1`)).status, 200);
   assert.ok(!calls.some(([name]) => name === "seesUnit"), "an admin sees every unit");
+});
+
+// ---- REM's stage limits (16 Dec 2026) --------------------------------------------------------
+
+test("only an admin sets a stage limit; staff are refused and nothing is saved", async () => {
+  const res = await send(STAFF, "PUT", "/sfs-international/workflow-board/stage-limits", { step: "S5", limit: 3 });
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: "Only an admin can set stage limits." });
+  assert.equal(calls.some(([n]) => n === "setStageLimit"), false);
+});
+
+test("an admin's limit is checked, saved, and the business's limits come back", async () => {
+  answers.stageLimits = { S5: 3 };
+  const res = await send(OPERATOR, "PUT", "/sfs-international/workflow-board/stage-limits", { step: "S5", limit: "3" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { stageLimits: { S5: 3 } });
+  assert.deepEqual(calls.find(([n]) => n === "setStageLimit")[1], [SFS.id, "S5", 3]);
+});
+
+test("a limit on no column, or out of range, is refused before anything is saved", async () => {
+  for (const body of [{ step: "Z9", limit: 3 }, { step: "S5", limit: 0 }, { step: "S5", limit: 501 }, "nope"]) {
+    const res = await send(OPERATOR, "PUT", "/sfs-international/workflow-board/stage-limits", body);
+    assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  assert.equal(calls.some(([n]) => n === "setStageLimit"), false);
 });

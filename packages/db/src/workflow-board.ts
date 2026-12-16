@@ -637,7 +637,31 @@ export async function getBoard(input: { organizationId: string; timezone: string
             : "token-refused"
           : "connected",
       bayutLinked: Object.fromEntries(brns.rows.map((r) => [String(r.id), r.bayut_linked])),
+      stageLimits: await stageLimits(organizationId),
     };
+  });
+}
+
+/** REM's stage limits (16 Dec 2026): step to the most cards the column should hold. */
+export async function stageLimits(organizationId: string): Promise<Record<string, number>> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(`select step, max_cards from board_stage_limits where organization_id = $1`, [organizationId]);
+    return Object.fromEntries(rows.map((r) => [r.step as string, Number(r.max_cards)]));
+  });
+}
+
+/** Sets (or, with null, clears) a column's limit. The caller has checked the step and the admin. */
+export async function setStageLimit(organizationId: string, step: string, limit: number | null): Promise<void> {
+  await withTenant(organizationId, async () => {
+    if (limit === null) {
+      await getPool().query(`delete from board_stage_limits where organization_id = $1 and step = $2`, [organizationId, step]);
+      return;
+    }
+    await getPool().query(
+      `insert into board_stage_limits (organization_id, step, max_cards) values ($1, $2, $3)
+       on conflict (organization_id, step) do update set max_cards = excluded.max_cards, updated_at = now()`,
+      [organizationId, step, limit]
+    );
   });
 }
 

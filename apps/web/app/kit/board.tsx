@@ -5,6 +5,7 @@ import { play } from "@/lib/sound";
 import { columnAt, dropTarget, edgeScroll, pageScroll, seenColumn, visibleBoxes, type Box } from "@/lib/kit/drag";
 import type { Tone } from "@/lib/kit/wait-band";
 import { kitLayer } from "./card-window";
+import { overLimit, shortAed } from "@nexus/shared";
 
 /**
  * A board you drag by finger or mouse (2 Nov 2026, Cream pages 2a), as the
@@ -33,6 +34,9 @@ export function BoardColumn({
   title,
   count,
   active = false,
+  aed,
+  limit,
+  onLimit,
   children,
 }: {
   id: string;
@@ -41,21 +45,40 @@ export function BoardColumn({
   count: number;
   /** A card is being dragged over this column and may drop here. */
   active?: boolean;
+  /** REM's pipeline columns (16 Dec 2026): the column's AED total, shown under its name. */
+  aed?: number;
+  /** REM's stage limit: the most cards it should hold; over it the column turns rose. */
+  limit?: number | null;
+  /** Admins only: a small button that sets or changes the limit. */
+  onLimit?: () => void;
   children: ReactNode;
 }) {
+  const over = overLimit(count, limit);
+  const label = limit != null ? `${title}, ${count} of a limit of ${limit}${over ? ", over the limit" : ""}` : `${title}, ${count}`;
   return (
     <section
-      className={`kit-col tone-head-${tone}${active ? " active" : ""}`}
+      className={`kit-col tone-head-${tone}${active ? " active" : ""}${over ? " over-limit" : ""}`}
       data-column={id}
-      aria-label={`${title}, ${count}`}
+      aria-label={label}
       // Its name for a glide (premium motion, 11 Dec 2026): it slides and resizes with its cards.
       style={{ "--vt-col": `col-${id}` } as CSSProperties}
     >
       <header className="kit-col-head">
         <span className="kit-col-dot" aria-hidden="true" />
-        <h3>{title}</h3>
-        <span className="kit-col-count">{count}</span>
+        <h3>
+          {title}
+          {aed ? <span className="kit-col-aed">{shortAed(aed)} AED</span> : null}
+        </h3>
+        <span className="kit-col-count">{limit != null ? `${count} / ${limit}` : count}</span>
+        {onLimit ? (
+          <button type="button" className="kit-col-limit" onClick={onLimit} aria-label={`Set a limit for ${title}`} title="Stage limit">
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <path d="M2 4h12M2 8h8M2 12h5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+            </svg>
+          </button>
+        ) : null}
       </header>
+      {over ? <p className="kit-col-over">{count - (limit ?? 0)} over the limit</p> : null}
       <div className="kit-col-cards">{children}</div>
       <div className="kit-col-drop" aria-hidden="true" />
     </section>

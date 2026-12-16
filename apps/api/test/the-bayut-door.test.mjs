@@ -67,6 +67,9 @@ mock.module("@nexus/db", {
     seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     getBoard: stub("getBoard"),
+    // REM's stage limits (16 Dec 2026), tested in the-workflow-board-door.test.mjs.
+    setStageLimit: stub("setStageLimit"),
+    stageLimits: stub("stageLimits"),
     createUnit: stub("createUnit"),
     updateUnit: stub("updateUnit"),
     moveUnit: stub("moveUnit"),

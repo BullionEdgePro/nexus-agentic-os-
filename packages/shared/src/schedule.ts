@@ -27,6 +27,8 @@ export const SCHEDULED_JOBS = [
   "hq-checks",
   "pf-sync",
   "bayut-sync",
+  "lead-report-email",
+  "lead-email-sequences",
 ] as const;
 
 export type ScheduledJob = (typeof SCHEDULED_JOBS)[number];
@@ -76,6 +78,9 @@ export const JOB_STALE_AFTER_SECONDS: Record<ScheduledJob, number> = {
   // unit that should have come off Property Finder stays advertised.
   "pf-sync": 45 * MINUTE,
   "bayut-sync": 45 * MINUTE,
+  // REM's scheduled email report (16 Dec 2026): hourly; three intervals.
+  "lead-report-email": 3 * HOUR,
+  "lead-email-sequences": 3 * HOUR,
 };
 
 /**

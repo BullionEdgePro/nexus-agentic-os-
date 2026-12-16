@@ -4,6 +4,7 @@ import { Fragment, useId, useState } from "react";
 import {
   automaticSteps,
   boardColumns,
+  columnAed,
   daysInStepLabel,
   moveProblem,
   type Board,
@@ -63,6 +64,7 @@ export function WorkflowBoardView({
   onAdd,
   onlyMine = false,
   search = "",
+  onLimit,
 }: {
   workflow: Workflow;
   board: Board;
@@ -75,6 +77,8 @@ export function WorkflowBoardView({
   onlyMine?: boolean;
   /** The search bar's words (10 Dec 2026): only the cards that match show. */
   search?: string;
+  /** REM's stage limits (16 Dec 2026), admins only: open the limit form for a column. */
+  onLimit?: (step: { id: string; name: string; count: number; limit: number | null }) => void;
 }) {
   const closedId = useId();
   const waitingId = useId();
@@ -150,7 +154,17 @@ export function WorkflowBoardView({
           const here = cards.filter((c) => c.step === step.id).sort((a, b) => Number(mine(b)) - Number(mine(a)));
           const hidden = !onlyMine && !searching && lane === "demand" ? board.hidden[step.id as keyof Board["hidden"]] ?? 0 : 0;
           return (
-            <BoardColumn key={step.id} id={step.id} tone={tone} title={step.name} count={here.length} active={drag.over === step.id}>
+            <BoardColumn
+              key={step.id}
+              id={step.id}
+              tone={tone}
+              title={step.name}
+              count={here.length}
+              active={drag.over === step.id}
+              aed={columnAed(here)}
+              limit={board.stageLimits?.[step.id] ?? null}
+              onLimit={onLimit ? () => onLimit({ id: step.id, name: step.name, count: here.length, limit: board.stageLimits?.[step.id] ?? null }) : undefined}
+            >
               {here.map((card) => (
                 <WorkflowCard
                   key={card.id}

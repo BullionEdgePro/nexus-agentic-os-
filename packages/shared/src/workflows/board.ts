@@ -159,6 +159,8 @@ export type Board = {
   bayutConnection: BayutConnection;
   /** Employee id → whether that agent is linked to a Bayut user. */
   bayutLinked: Record<string, boolean>;
+  /** REM's stage limits (16 Dec 2026): step to the most cards it should hold. */
+  stageLimits: Record<string, number>;
 };
 
 export type CardMove = {

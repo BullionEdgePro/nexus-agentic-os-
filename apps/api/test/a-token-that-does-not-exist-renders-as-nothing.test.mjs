@@ -33,7 +33,8 @@ const web = join(here, "..", "..", "web");
  * Listed explicitly rather than pattern-matched on `--font-`, so a typo'd font
  * variable still fails.
  */
-const RUNTIME = new Set(["--font-display", "--font-body", "--font-mono", "--font-serif"]);
+// --font-arabic: Noto Sans Arabic for Arabic text (REM look, 16 Dec 2026), from lib/fonts.ts.
+const RUNTIME = new Set(["--font-display", "--font-body", "--font-mono", "--font-serif", "--font-arabic"]);
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

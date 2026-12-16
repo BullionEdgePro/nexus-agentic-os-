@@ -33,6 +33,10 @@ import { processScheduledMessageSweep } from "./queue/scheduled-messages-process
 import { notifyNewLead, startPushDispatcher } from "./services/push-dispatcher.js";
 import { HQ_CHECKS_QUEUE, scheduleHqChecks } from "./queue/hq-checks-queue.js";
 import { processHqChecksJob } from "./queue/hq-checks-processor.js";
+import { LEAD_REPORT_QUEUE, scheduleLeadReportEmails } from "./queue/lead-report-queue.js";
+import { processLeadReportJob } from "./queue/lead-report-processor.js";
+import { LEAD_SEQUENCE_QUEUE, scheduleLeadSequences } from "./queue/lead-sequence-queue.js";
+import { processLeadSequenceJob } from "./queue/lead-sequence-processor.js";
 import { PF_SYNC_QUEUE, schedulePfSync } from "./queue/pf-sync-queue.js";
 import { processPfSyncJob } from "./queue/pf-sync-processor.js";
 import { BAYUT_SYNC_QUEUE, scheduleBayutSync } from "./queue/bayut-sync-queue.js";
@@ -207,6 +211,12 @@ const hqChecksWorker = new Worker(HQ_CHECKS_QUEUE, processHqChecksJob, {
 });
 hqChecksWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Business HQ checks job failed"));
 
+// REM's scheduled email report (16 Dec 2026): hourly, one at a time, so a business never gets it twice.
+const leadReportWorker = new Worker(LEAD_REPORT_QUEUE, processLeadReportJob, { connection: getRedisConnection(), concurrency: 1 });
+leadReportWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Lead report email job failed"));
+const leadSequenceWorker = new Worker(LEAD_SEQUENCE_QUEUE, processLeadSequenceJob, { connection: getRedisConnection(), concurrency: 1 });
+leadSequenceWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Lead follow-up email job failed"));
+
 // Property Finder (7 Nov 2026): the ten-minute cycle and each unit's own run.
 // One at a time, so the cycle and a unit's job never work on the same unit at
 // once (two creates would make two listings on Property Finder).
@@ -231,6 +241,13 @@ bayutSyncWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err },
 scheduleBayutSync()
   .then(() => logger.info("Bayut sync scheduled (every 2m)"))
   .catch((err) => logger.warn({ err }, "Could not schedule the Bayut sync"));
+scheduleLeadReportEmails()
+  .then(() => logger.info("Lead report emails scheduled (hourly)"))
+  .catch((err) => logger.warn({ err }, "Could not schedule the lead report emails"));
+scheduleLeadSequences()
+  .then(() => logger.info("Lead follow-up emails scheduled (hourly at :30)"))
+  .catch((err) => logger.warn({ err }, "Could not schedule the lead follow-up emails"));
+
 scheduleHqChecks()
   .then(() => logger.info("Business HQ checks scheduled (daily 06:00 Asia/Dubai)"))
   .catch((err) => logger.warn({ err }, "Could not schedule Business HQ checks"));
@@ -330,6 +347,8 @@ async function shutdown() {
     operatorsWorker.close(),
     proceduresWorker.close(),
     forecastWorker.close(),
+    leadReportWorker.close(),
+    leadSequenceWorker.close(),
     scheduledMessagesWorker.close(),
     pfSyncWorker.close(),
     bayutSyncWorker.close(),

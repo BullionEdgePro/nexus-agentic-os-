@@ -18,6 +18,8 @@ import {
   createUnit,
   findOrganizationBySlug,
   getBoard,
+  setStageLimit,
+  stageLimits,
   linkBayutAgent,
   linkUnit,
   moveDeal,
@@ -79,6 +81,7 @@ import {
   PROPERTY_TYPES,
   rangeRefusal,
   REAL_ESTATE_WORKFLOW,
+  parseStageLimit,
   whatsappLink,
   workflowFor,
   xmlSafe,
@@ -408,6 +411,20 @@ workflowBoardRoute.get("/:slug/workflow-board", async (c) => {
   if (!organization) return answer;
   const viewer = viewerOf(scopeOf(c));
   return c.json(await getBoard({ organizationId: organization.id, timezone: organization.timezone, viewer }));
+});
+
+// REM's stage limits (16 Dec 2026): an admin sets the most cards a column should hold.
+workflowBoardRoute.put("/:slug/workflow-board/stage-limits", async (c) => {
+  const { organization, answer } = await boardBusiness(c);
+  if (!organization) return answer;
+  const scope = scopeOf(c);
+  if (scope.role !== "operator" && !seesWholeBusiness(scope)) return c.json({ error: "Only an admin can set stage limits." }, 403);
+  const workflow = workflowFor(c.req.param("slug") ?? "");
+  if (!workflow) return c.json({ error: "This business has no board." }, 404);
+  const parsed = parseStageLimit(await c.req.json().catch(() => null), workflow);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  await setStageLimit(organization.id, parsed.value.step, parsed.value.limit);
+  return c.json({ stageLimits: await stageLimits(organization.id) });
 });
 
 workflowBoardRoute.get("/:slug/workflow-board/:kind/:id/history", async (c) => {

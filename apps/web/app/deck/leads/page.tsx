@@ -9,18 +9,28 @@ import {
   assignLead,
   getLeadForms,
   getLeadReport,
+  getLeadReportSchedule,
+  getLeadSequences,
+  deleteLeadSequence,
+  saveLeadSequence,
   getLeads,
   getTeam,
   markLeadContacted,
   readableError,
   saveLeadForm,
+  saveLeadReportSchedule,
+  sendLeadReportNow,
   setLeadStatus,
   takeLead,
   type LeadFormWithLinks,
+  type LeadReportSchedule,
+  type LeadFollowUp,
 } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
 import { LeadFormsEditor, LeadList, type TeamPick } from "./leads-view";
 import { LeadReports, StatusWall, leadsShown, type LeadFilter, type StatusPick } from "./lead-status-view";
+import { ReportEmailCard } from "./report-email-card";
+import { FollowUpsCard } from "./follow-ups-card";
 import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
@@ -47,6 +57,14 @@ export default function LeadsPage() {
   // REM's filters (16 Dec 2026): the status wall, source, hot / warm / cold and a search.
   const [filter, setFilter] = useState<LeadFilter>({ status: "all", source: "all", temperature: "all", q: "" });
   const [report, setReport] = useState<LeadReport | null>(null);
+  // REM's scheduled email report (16 Dec 2026): admins only.
+  const [mailSchedule, setMailSchedule] = useState<LeadReportSchedule | null>(null);
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailMessage, setMailMessage] = useState("");
+  // REM's email follow-ups (16 Dec 2026): admins only.
+  const [followUps, setFollowUps] = useState<LeadFollowUp[]>([]);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followMessage, setFollowMessage] = useState("");
   const [admin, setAdmin] = useState(false);
   const [forms, setForms] = useState<LeadFormWithLinks[]>([]);
   const [team, setTeam] = useState<TeamPick[]>([]);
@@ -69,6 +87,12 @@ export default function LeadsPage() {
       setAdmin(l.admin);
       setReport(r ? r.report : null);
       if (l.admin) {
+        getLeadReportSchedule(slug)
+          .then((m) => setMailSchedule(m.schedule))
+          .catch(() => setMailSchedule(null));
+        getLeadSequences(slug)
+          .then((r) => setFollowUps(r.sequences))
+          .catch((err) => setFollowMessage(readableError(err)));
         const [f, t] = await Promise.all([getLeadForms(slug), getTeam(slug)]);
         setForms(f.forms);
         setTeam(t.employees.filter((e) => e.isActive).map((e) => ({ id: e.id, fullName: e.fullName })));
@@ -156,6 +180,69 @@ export default function LeadsPage() {
               <section className="wf-window-part">
                 <h2 className="wf-live-title">Leads reports</h2>
                 <LeadReports report={report} admin={admin || isOperator || businessAdmin} />
+                {admin || isOperator || businessAdmin ? (
+                  <ReportEmailCard
+                    key={JSON.stringify(mailSchedule)}
+                    schedule={mailSchedule ?? { frequency: "off", recipients: [], lastSentAt: null, lastError: null }}
+                    timezone="Asia/Dubai"
+                    busy={mailBusy || !mailSchedule}
+                    message={mailMessage}
+                    onSave={(frequency, recipients) => {
+                      setMailBusy(true);
+                      setMailMessage("");
+                      saveLeadReportSchedule(slug, frequency, recipients)
+                        .then((m) => {
+                          setMailSchedule(m.schedule);
+                          setMailMessage(frequency === "off" ? "The report email is off." : "Saved. The report goes out from 8:00.");
+                        })
+                        .catch((err) => setMailMessage(readableError(err)))
+                        .finally(() => setMailBusy(false));
+                    }}
+                    onSendNow={() => {
+                      setMailBusy(true);
+                      setMailMessage("");
+                      sendLeadReportNow(slug)
+                        .then((r) => setMailMessage(`Sent to ${r.sentTo.join(", ")}.`))
+                        .catch((err) => setMailMessage(readableError(err)))
+                        .finally(() => {
+                          setMailBusy(false);
+                          getLeadReportSchedule(slug).then((m) => setMailSchedule(m.schedule)).catch(() => undefined);
+                        });
+                    }}
+                  />
+                ) : null}
+                {admin || isOperator || businessAdmin ? (
+                  <FollowUpsCard
+                    sequences={followUps}
+                    busy={followBusy}
+                    message={followMessage}
+                    onSave={(id, fields, done) => {
+                      setFollowBusy(true);
+                      setFollowMessage("");
+                      saveLeadSequence(slug, id, fields)
+                        .then(({ sequence }) => {
+                          setFollowUps((all) => (id ? all.map((s) => (s.id === id ? sequence : s)) : [...all, sequence]));
+                          setFollowMessage(sequence.active ? `Saved. "${sequence.name}" goes to new leads from now on.` : `Saved. "${sequence.name}" is off.`);
+                          done();
+                        })
+                        .catch((err) => setFollowMessage(readableError(err)))
+                        .finally(() => setFollowBusy(false));
+                    }}
+                    onDelete={(id, done) => {
+                      if (!window.confirm("Delete this follow-up? Emails already sent stay sent; no more will go.")) return;
+                      setFollowBusy(true);
+                      setFollowMessage("");
+                      deleteLeadSequence(slug, id)
+                        .then(() => {
+                          setFollowUps((all) => all.filter((s) => s.id !== id));
+                          setFollowMessage("Deleted.");
+                          done();
+                        })
+                        .catch((err) => setFollowMessage(readableError(err)))
+                        .finally(() => setFollowBusy(false));
+                    }}
+                  />
+                ) : null}
               </section>
             ) : null}
             {admin ? (

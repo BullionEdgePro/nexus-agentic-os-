@@ -35,6 +35,7 @@ import {
   type ContactSummary,
   type DealInput,
   type UnitInput,
+  setStageLimit,
 } from "@/lib/api";
 import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
 import { updatedLabel } from "@/lib/workflow/pulse";
@@ -46,6 +47,7 @@ import { PortalSettings, PortalSettingsButton } from "./portal-settings";
 import { ShareWindow, type SharedLink } from "./pocket-section";
 import { CardWindow } from "../../../kit/card-window";
 import { WorkflowBoardView, type AddRequest } from "./board-view";
+import { StageLimitForm } from "./stage-limit-form";
 import { CardDetail } from "./card-detail";
 import { AddCard, type NewCard } from "./add-card";
 import { AddUnitForm } from "./add-unit-form";
@@ -88,6 +90,10 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   // Portal settings are an admin's; "View as staff" sees what staff see.
   const [isAdmin, setIsAdmin] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** REM's stage limits (16 Dec 2026): the column whose limit an admin is setting. */
+  const [limitStep, setLimitStep] = useState<{ id: string; name: string; count: number; limit: number | null } | null>(null);
+  const [limitBusy, setLimitBusy] = useState(false);
+  const [limitMessage, setLimitMessage] = useState("");
   /** The private link just made, shown in its own window (pocket listings). */
   const [sharedLink, setSharedLink] = useState<SharedLink | null>(null);
   /** Staff's "Only mine" switch (compact board, 25 Nov 2026 §3.8). */
@@ -406,6 +412,10 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
           now={now}
           onlyMine={onlyMine}
           search={boardSearch}
+          onLimit={isAdmin && canEdit ? (step) => {
+            setLimitStep(step);
+            setLimitMessage("");
+          } : undefined}
           onMove={move}
           onOpen={(card, el) => {
             setOpened({ id: card.id, el });
@@ -511,6 +521,28 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
         />
       ) : null}
 
+      {limitStep ? (
+        <CardWindow open title="Stage limit" onClose={() => setLimitStep(null)} origin={null}>
+          <StageLimitForm
+            step={limitStep}
+            busy={limitBusy}
+            message={limitMessage}
+            onCancel={() => setLimitStep(null)}
+            onSave={(limit) => {
+              setLimitBusy(true);
+              setLimitMessage("");
+              setStageLimit(slug, limitStep.id, limit)
+                .then(({ stageLimits }) => {
+                  setBoard((b) => (b ? { ...b, stageLimits } : b));
+                  setStatus(limit === null ? `${limitStep.name} has no limit now.` : `${limitStep.name} limit set to ${limit}.`);
+                  setLimitStep(null);
+                })
+                .catch((e: unknown) => setLimitMessage(e instanceof Error ? e.message : "Could not save the limit. Try again."))
+                .finally(() => setLimitBusy(false));
+            }}
+          />
+        </CardWindow>
+      ) : null}
       {sharedLink ? (
         <CardWindow open title="Private link" onClose={() => setSharedLink(null)} origin={null}>
           <ShareWindow

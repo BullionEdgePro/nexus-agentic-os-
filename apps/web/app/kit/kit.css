@@ -320,6 +320,15 @@ button.kit-card, a.kit-card { cursor: pointer; }
 .tone-head-terra .kit-col-dot { background: var(--st-terra); }
 .tone-head-ink .kit-col-dot { background: var(--st-ink); }
 .kit-col-count { min-width: 24px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 700; text-align: center; }
+/* REM's pipeline columns (16 Dec 2026): the AED total under the name, the limit button, and rose over the limit. */
+.kit-col-aed { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
+.kit-col-limit { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--hairline); border-radius: 7px; background: var(--paper); color: var(--muted); cursor: pointer; }
+.kit-col-limit:hover { color: var(--ink); border-color: #94A3B8; }
+.kit-col-limit:focus-visible { outline: 2px solid #1C9EEB; outline-offset: 2px; }
+.kit-col.over-limit { box-shadow: inset 0 0 0 1.5px #FDA4AF; background: linear-gradient(180deg, rgba(225, 29, 72, .07), transparent 140px); }
+.kit-col.over-limit .kit-col-count { background: #E11D48; color: #fff; }
+.kit-col-over { margin: 2px 4px 0; font-size: 12px; font-weight: 700; color: #BE123C; }
+[data-theme="dark"] .kit-col-over { color: #FDA4AF; }
 .kit-col-cards { display: flex; flex-direction: column; gap: 8px; min-height: 8px; }
 .kit-col-drop { height: 0; border-radius: var(--r); border: 2px dashed transparent; }
 .kit-col.active .kit-col-drop { height: 64px; border-color: var(--signal-text); }

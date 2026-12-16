@@ -573,3 +573,17 @@ html[data-theme="dark"] .wf-match-fit.stretch { color: #f0c27a; }
 .agr-editor-roles { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .agr-role-edit { display: inline-flex; gap: 4px; align-items: center; }
 .agr-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+
+/* REM's stage limits (16 Dec 2026): the small form an admin opens from a column's limit button. */
+.wf-limit-form { display: grid; gap: 12px; min-width: min(360px, 100%); }
+.wf-limit-now { margin: 0; color: var(--muted); font-size: 13.5px; }
+.wf-limit-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.wf-limit-field input { width: 140px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 10px; font: inherit; font-size: 15px; background: var(--paper); color: var(--ink); }
+.wf-limit-field input:focus-visible { outline: 2px solid #1C9EEB; outline-offset: 1px; }
+.wf-limit-error { margin: 0; color: #BE123C; font-size: 12.5px; font-weight: 600; }
+.wf-limit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.kit-pill.wf-limit-save { background: #0A66C2; border-color: #0A66C2; color: #fff; }
+.kit-pill.wf-limit-save:disabled { opacity: .5; cursor: not-allowed; }
+
+/* A folded empty step is a chip: no limit button there (an admin sets one once it holds cards). */
+.wf-board-empty-steps .kit-col-limit, .wf-board-empty-steps .kit-col-aed { display: none; }

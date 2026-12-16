@@ -46,7 +46,7 @@ export default function GlobalError({
           placeItems: "center",
           padding: "48px 24px",
           background: "#F4F7FB",
-          color: "#052844",
+          color: "#0B1F33",
           font: "16px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif",
         }}
       >

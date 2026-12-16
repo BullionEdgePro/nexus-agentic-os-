@@ -3,7 +3,7 @@
 import { readableError } from "@/lib/api";
 import { useState } from "react";
 import QRCode from "qrcode";
-import { LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode, type LeadStatusChange } from "@nexus/shared";
+import { LEAD_FINISHED, LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode, type LeadStatusChange } from "@nexus/shared";
 import { StatusControls } from "./lead-status-view";
 
 /**
@@ -13,9 +13,6 @@ import { StatusControls } from "./lead-status-view";
 
 export type TeamPick = { id: string; fullName: string };
 export type FormWithLinks = LeadFormView & { url: string; webhookUrl: string };
-
-/** Leads that are over (REM statuses): drawn quieter; every other lead is still being worked. */
-const FINISHED = new Set(["sale_closed", "not_interested", "booked_elsewhere"]);
 
 const CHANNEL_WORDS = { email: "by email", whatsapp: "by WhatsApp", phone: "by phone" } as const;
 
@@ -42,7 +39,7 @@ export function LeadList(props: {
         const mine = l.assignedTo?.id === props.viewerId;
         const wa = whatsappLink(l.phone, `Hi ${l.name.split(" ")[0]}, thank you for your message`);
         return (
-          <li key={l.id} className={`ld-lead${FINISHED.has(l.status) ? " done" : ""}`}>
+          <li key={l.id} className={`ld-lead${LEAD_FINISHED.has(l.status) ? " done" : ""}`}>
             <div className="ld-main">
               <strong dir="auto">{l.name}</strong>
               <span className="ld-meta">

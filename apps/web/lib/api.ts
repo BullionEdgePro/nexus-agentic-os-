@@ -42,6 +42,7 @@ import type {
   ScheduledMessageStatus,
   TimelineItem,
   WorkflowAudit,
+  LeadSequenceFields,
 } from "@nexus/shared";
 
 export type { ConversationNote, InboxSettings, TimelineItem } from "@nexus/shared";
@@ -2752,6 +2753,11 @@ export function getWorkflowBoard(slug: BusinessSlug): Promise<Board> {
   return request(`/api/organizations/${slug}/workflow-board`);
 }
 
+/** REM's stage limits (16 Dec 2026): an admin sets (or, with null, clears) a column's limit. */
+export function setStageLimit(slug: BusinessSlug, step: string, limit: number | null): Promise<{ stageLimits: Record<string, number> }> {
+  return request(`/api/organizations/${slug}/workflow-board/stage-limits`, { method: "PUT", body: JSON.stringify({ step, limit }) });
+}
+
 export function createBoardUnit(slug: BusinessSlug, input: UnitInput & { reference: string }): Promise<BoardUnit> {
   return request(`/api/organizations/${slug}/workflow-board/units`, { method: "POST", body: JSON.stringify(input) });
 }
@@ -3177,6 +3183,31 @@ export function setLeadStatus(slug: BusinessSlug, leadId: string, change: LeadSt
   return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/status`, { method: "POST", body: JSON.stringify(change) });
 }
 /** REM's lead reports (16 Dec 2026). */
+/** REM's scheduled email report (16 Dec 2026): admins only. */
+export type LeadReportSchedule = { frequency: "off" | "daily" | "weekly"; recipients: string[]; lastSentAt: string | null; lastError: string | null };
+export function getLeadReportSchedule(slug: BusinessSlug): Promise<{ schedule: LeadReportSchedule }> {
+  return request(`/api/organizations/${slug}/lead-report-schedule`);
+}
+export function saveLeadReportSchedule(slug: BusinessSlug, frequency: LeadReportSchedule["frequency"], recipients: string): Promise<{ schedule: LeadReportSchedule }> {
+  return request(`/api/organizations/${slug}/lead-report-schedule`, { method: "PUT", body: JSON.stringify({ frequency, recipients }) });
+}
+export function sendLeadReportNow(slug: BusinessSlug): Promise<{ sentTo: string[] }> {
+  return request(`/api/organizations/${slug}/lead-report-schedule/send-now`, { method: "POST" });
+}
+/** REM's email follow-up sequences (16 Dec 2026): admins only. */
+export type LeadFollowUp = LeadSequenceFields & { id: string; activeSince: string | null; sent: number; failed: number };
+export function getLeadSequences(slug: BusinessSlug): Promise<{ sequences: LeadFollowUp[] }> {
+  return request(`/api/organizations/${slug}/lead-sequences`);
+}
+export function saveLeadSequence(slug: BusinessSlug, id: string | null, fields: LeadSequenceFields): Promise<{ sequence: LeadFollowUp }> {
+  return request(id ? `/api/organizations/${slug}/lead-sequences/${encodeURIComponent(id)}` : `/api/organizations/${slug}/lead-sequences`, {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(fields),
+  });
+}
+export function deleteLeadSequence(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/lead-sequences/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
 export function getLeadReport(slug: BusinessSlug, days = 30): Promise<{ report: LeadReport; admin: boolean }> {
   return request(`/api/organizations/${slug}/lead-report?days=${days}`);
 }

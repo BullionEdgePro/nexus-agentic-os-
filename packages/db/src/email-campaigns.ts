@@ -263,7 +263,7 @@ export async function optOutOfEmailCampaigns(contactId: string): Promise<void> {
  * the token named somebody — the page says the same thing either way.
  */
 export async function unsubscribeByToken(token: string): Promise<boolean> {
-  return withAllTenants("unsubscribe link: the token names one recipient of one campaign", async () => {
+  return withAllTenants("unsubscribe link: the token names one recipient of one campaign, or one lead's follow-ups", async () => {
     const { rowCount } = await getPool().query(
       `update contacts ct
           set email_campaigns_opted_out_at = coalesce(ct.email_campaigns_opted_out_at, now())
@@ -271,7 +271,12 @@ export async function unsubscribeByToken(token: string): Promise<boolean> {
         where r.unsubscribe_token = $1::uuid and ct.id = r.contact_id`,
       [token]
     );
-    return (rowCount ?? 0) > 0;
+    // REM's email follow-up sequences (16 Dec 2026): the same link at the foot of a follow-up stops that lead's emails.
+    const lead = await getPool().query(
+      `update captured_leads set email_opted_out_at = coalesce(email_opted_out_at, now()) where unsubscribe_token = $1::uuid`,
+      [token]
+    );
+    return (rowCount ?? 0) + (lead.rowCount ?? 0) > 0;
   });
 }
 
