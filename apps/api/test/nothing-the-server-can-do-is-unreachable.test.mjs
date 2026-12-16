@@ -85,6 +85,10 @@ const REACHED_ELSEWHERE = {
   "GET /agreements/:token/signatures/:signerId": "the signed copy's signature <img> addresses",
   "GET /lead-forms/:token": "read by the lead form page (app/lead/[token]) on the server, for a visitor with no session",
   "POST /lead-forms/:token": "the lead form page's Send button, and the webhook address Zapier, Google Ads or a website posts to",
+  // The agency website (16 Dec 2026): public, no session; off until an admin switches it on.
+  "GET /site/:slug": "read by the agency website page (app/site/[slug]) on the server, for a visitor with no session",
+  "GET /site/:slug/photos/:unitId/:file": "the agency website's listing <img> addresses",
+  "POST /site/:slug/enquiry": "the agency website's enquiry form Send button",
 };
 
 function handlers() {

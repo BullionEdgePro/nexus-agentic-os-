@@ -218,19 +218,24 @@ function EnquiryForm({ slug, apiUrl, about, onClear }: { slug: string; apiUrl: s
     const data = Object.fromEntries(new FormData(e.currentTarget).entries());
     setState("sending");
     setError("");
+    const failed = (text: string) => {
+      setError(text);
+      setState("idle");
+    };
+    let res: Response;
     try {
-      const res = await fetch(`${apiUrl}/site/${encodeURIComponent(slug)}/enquiry`, {
+      res = await fetch(`${apiUrl}/site/${encodeURIComponent(slug)}/enquiry`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...data, unitId: about?.id }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(body.error ?? "We could not send that. Please try again, or call us.");
-      setState("sent");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "We could not send that. Please try again, or call us.");
-      setState("idle");
+    } catch {
+      // The browser's own words ("Failed to fetch") mean nothing to a buyer.
+      return failed("We could not reach the agency just now. Please try again in a moment, or call us.");
     }
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) return failed(body.error ?? "We could not send that. Please try again, or call us.");
+    setState("sent");
   }
   if (state === "sent") return <p className="site-thanks">Thank you. One of our agents will contact you shortly.</p>;
   return (

@@ -119,6 +119,10 @@ const TAB_API = {
   // board, for admins and for staff of a business with a workflow (their own
   // listings); requireTenantScope keeps staff to their own business.
   "/deck/bayut": "/api/organizations/",
+  // Off-plan and Website (16 Dec 2026): /api/organizations/:slug/offplan-projects and
+  // /:slug/website, admins and staff of a business with a workflow (staff read only).
+  "/deck/off-plan": "/api/organizations/",
+  "/deck/website": "/api/organizations/",
   "/deck/leads": "/api/organizations/",
   "/deck/calendar": "/api/organizations/",
   "/deck/agreements": "/api/organizations/",
