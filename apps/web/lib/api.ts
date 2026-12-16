@@ -16,6 +16,10 @@ import type {
   PocketShare,
   DealProposal,
   CapturedLead,
+  CalendarEntry,
+  CalendarView,
+  Label,
+  TaskPlan,
   LeadFormFields,
   LeadFormView,
   ProposalOptions,
@@ -3127,6 +3131,23 @@ export function sharePocket(
     method: "POST",
     body: JSON.stringify({ dealId }),
   });
+}
+
+/** The calendar (16 Dec 2026): tasks and appointments by day, week or month. */
+export type CalendarData = { view: CalendarView; date: string; today: string; days: string[]; timezone: string; entries: CalendarEntry[] };
+export function getCalendar(slug: BusinessSlug, view: CalendarView, date: string | null): Promise<CalendarData> {
+  const q = new URLSearchParams({ view });
+  if (date) q.set("date", date);
+  return request(`/api/organizations/${slug}/calendar?${q.toString()}`);
+}
+export function setTaskPlan(slug: BusinessSlug, taskId: string, plan: TaskPlan): Promise<{ entry: CalendarEntry }> {
+  return request(`/api/organizations/${slug}/calendar/tasks/${encodeURIComponent(taskId)}`, { method: "PATCH", body: JSON.stringify(plan) });
+}
+export function moveAppointment(slug: BusinessSlug, bookingId: string, move: { startsAt: string; endsAt: string }): Promise<{ entry: CalendarEntry }> {
+  return request(`/api/organizations/${slug}/calendar/appointments/${encodeURIComponent(bookingId)}/move`, { method: "POST", body: JSON.stringify(move) });
+}
+export function setAppointmentLabel(slug: BusinessSlug, bookingId: string, label: Label | null): Promise<{ entry: CalendarEntry }> {
+  return request(`/api/organizations/${slug}/calendar/appointments/${encodeURIComponent(bookingId)}`, { method: "PATCH", body: JSON.stringify({ label }) });
 }
 
 /** Leads (16 Dec 2026): the leads lead forms brought in. */

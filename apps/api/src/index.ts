@@ -32,6 +32,7 @@ import { pocketPublicRoute } from "./routes/pocket-public.js";
 import { proposalsPublicRoute } from "./routes/proposals-public.js";
 import { leadFormsPublicRoute } from "./routes/lead-forms-public.js";
 import { leadsRoute } from "./routes/leads.js";
+import { calendarRoute } from "./routes/calendar.js";
 import { automationsRoute } from "./routes/automations.js";
 import { tasksRoute, conversationTasksRoute } from "./routes/tasks.js";
 import { quickRepliesRoute } from "./routes/quick-replies.js";
@@ -367,6 +368,7 @@ app.route("/api/organizations", workflowAuditRoute);
 // steps, in the same scope. See routes/workflow-board.ts.
 app.route("/api/organizations", workflowBoardRoute);
 app.route("/api/organizations", leadsRoute);
+app.route("/api/organizations", calendarRoute);
 app.route("/api/organizations", clientDeskRoute);
 // What this business says in its own words (045). Mounted here for the same
 // reason as knowledge and procedures — it is the business's own material, its

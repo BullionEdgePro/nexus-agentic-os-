@@ -408,6 +408,18 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/calendar",
+    label: "Calendar",
+    // Tasks and appointments by day, week or month, in colour (16 Dec 2026):
+    // staff see theirs and the tasks they help on, an admin everyone's.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <rect x="3.5" y="5" width="17" height="15" rx="2" />
+        <path d="M3.5 10h17M8 3v4M16 3v4" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/leads",
     label: "Leads",
     needsWorkflow: true,
@@ -497,7 +509,7 @@ export const NAV: NavItem[] = [
 // ("on the How we answer screen"), and a renamed door would break that promise.
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/bayut", "/deck/desk"] },
+  { title: "Work", hrefs: ["/deck/tasks", "/deck/calendar", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/bayut", "/deck/desk"] },
   { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/clients", "/deck/my-clients"] },
   { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },
