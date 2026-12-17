@@ -6,7 +6,10 @@ import DeckConsole from "./deck-console";
 import TeamWorkspace from "./deck/team/team-workspace";
 import { ConsoleShell } from "./console-shell";
 import { MyDay } from "./my-day";
-import type { BusinessSlug } from "@nexus/shared";
+import { BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
+import { RemDashboard } from "./dashboard/rem-dashboard";
+import "./kit/kit.css";
+import "./dashboard/rem-dashboard.css";
 
 /**
  * nexusagenticos.com — the only front door.
@@ -55,7 +58,17 @@ export default async function Home() {
           The workspace below is a good screen and was the wrong first one: it
           opens with a form, and a form asks a person for work rather than
           showing them theirs. It keeps its place directly under this. */}
-      <MyDay />
+      {/* REM's dashboard first (17 Dec 2026) for the real-estate business; My
+          Day follows without its own greeting and agenda, which the dashboard
+          now carries. */}
+      {BUSINESSES_WITH_WORKFLOW.includes(session.organizationSlug) ? (
+        <>
+          <RemDashboard slug={session.organizationSlug as BusinessSlug} />
+          <MyDay compact />
+        </>
+      ) : (
+        <MyDay />
+      )}
       <TeamWorkspace
         lockedTo={{
           slug: session.organizationSlug as BusinessSlug,

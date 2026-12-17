@@ -51,11 +51,11 @@ function contrast(a, b) {
 const LIGHT = {
   "--marble": "#F4F7FB", "--paper": "#FFFFFF", "--pebble": "#EEF3F9", "--charcoal": "#052844", "--charcoal-card": "#0A3558",
   "--ink": "#0B1F33", "--slate": "#475569", "--mist": "#5B6B7F", "--hairline": "#E5E7EB", "--hairline-strong": "#CBD5E1",
-  "--signal": "#052844", "--signal-text": "#0A66C2", "--sky": "#1C9EEB", "--sky-deep": "#0A66C2", "--sky-soft": "#E3F2FD",
+  "--signal": "#0A6FAC", "--signal-text": "#0A66C2", "--sky": "#1C9EEB", "--sky-deep": "#0A66C2", "--sky-soft": "#E3F2FD",
   "--on-accent": "#FFFFFF", "--good": "#166534", "--warn": "#B45309", "--crit": "#BE123C",
   "--st-mustard": "#C9A96E", "--on-mustard": "#052844", "--st-forest": "#0A66C2", "--on-forest": "#FFFFFF",
   "--st-terra": "#E11D48", "--on-terra": "#FFFFFF", "--st-ink": "#052844", "--on-ink": "#FFFFFF",
-  "--r": "14px", "--r-lg": "18px", "--r-sm": "8px",
+  "--r": "20px", "--r-lg": "24px", "--r-sm": "8px",
 };
 const DARK = {
   "--marble": "#061A2E", "--paper": "#0B2540", "--pebble": "#12304F", "--charcoal": "#04121F", "--ink": "#F4F7FB",

@@ -2927,7 +2927,10 @@ export type BayutSettings = {
   checkError: string | null;
   users: { id: number; name: string; email: string | null }[];
   links: { employeeId: string; bayutUserId: number }[];
+  /** Staff who asked from "Connect my Bayut" to be linked to a profile (17 Dec 2026). */
+  requests?: BayutLinkRequest[];
 };
+export type BayutLinkRequest = { employeeId: string; employeeName: string; bayutUserId: number; bayutUserName: string | null; requestedAt: string };
 /** A save or a check: the settings, and whether the token is another account's (every Bayut and dubizzle switch was then turned off). */
 export type BayutCheckAnswer = PortalSettingsData & { accountChanged: boolean };
 /** A deep Bayut location, named by its breadcrumb ("UAE › Dubai › Business Bay › …"). */
@@ -4709,4 +4712,45 @@ export function sendAgreement(slug: BusinessSlug, agreementId: string): Promise<
 
 export function voidAgreement(slug: BusinessSlug, agreementId: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/agreements/${encodeURIComponent(agreementId)}/void`, { method: "POST" });
+}
+
+/** REM's dashboard (17 Dec 2026): everyone's own, scoped like Leads. */
+export function getDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").RemDashboard }> {
+  return request(`/api/organizations/${slug}/dashboard?days=${days}`);
+}
+export function saveLeadGoals(slug: BusinessSlug, goals: { newLeads: string | number | null; closedLeads: string | number | null; dealValueAed: string | number | null }): Promise<{ goals: import("@nexus/shared").LeadGoals }> {
+  return request(`/api/organizations/${slug}/lead-goals`, { method: "PUT", body: JSON.stringify(goals) });
+}
+
+/**
+ * Connect my Bayut (17 Dec 2026): a member of staff links their own Bayut
+ * profile under SFS's company connection. No password: Bayut gives the agency
+ * one key. Profiles carry no one's email.
+ */
+export type MyBayut = {
+  connected: boolean;
+  agencyName: string | null;
+  checkedAt: string | null;
+  link: { bayutUserId: number; bayutUserName: string | null } | null;
+  request: { bayutUserId: number; bayutUserName: string | null; requestedAt: string } | null;
+  leads: { bayut: number; past: number };
+  profiles: { id: number; name: string; mine: boolean; taken: boolean }[];
+};
+export type MyBayutAnswer = MyBayut & { result: "linked" | "requested"; moved: number };
+
+export function getMyBayut(slug: BusinessSlug): Promise<MyBayut> {
+  return request(`/api/organizations/${slug}/workflow-board/my-bayut`);
+}
+
+export function connectMyBayut(slug: BusinessSlug, bayutUserId: number): Promise<MyBayutAnswer> {
+  return request(`/api/organizations/${slug}/workflow-board/my-bayut`, { method: "PUT", body: JSON.stringify({ bayutUserId }) });
+}
+
+export function cancelMyBayutRequest(slug: BusinessSlug): Promise<MyBayut> {
+  return request(`/api/organizations/${slug}/workflow-board/my-bayut`, { method: "DELETE" });
+}
+
+/** An admin says no to a member of staff's Connect my Bayut request. */
+export function declineBayutRequest(slug: BusinessSlug, employeeId: string): Promise<PortalSettingsData> {
+  return request(`/api/organizations/${slug}/workflow-board/portal-settings/bayut/requests/${encodeURIComponent(employeeId)}`, { method: "DELETE" });
 }

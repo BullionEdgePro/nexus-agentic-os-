@@ -65,13 +65,14 @@
   --sky-deep: #0A66C2;
   --sky-soft: #E3F2FD;        /* our own chat bubbles, the selected row */
   --sky-wash: rgba(28, 158, 235, 0.08);
-  --sky-glow: rgba(28, 158, 235, 0.18);
+  --sky-glow: rgba(28, 158, 235, 0.34);   /* REM's button glow */
   --sky-grad: linear-gradient(135deg, #1C9EEB 0%, #0A66C2 100%);
-  --btn-grad: linear-gradient(180deg, #0A4879 0%, #052844 100%);
+  /* REM's sky buttons (17 Dec 2026), a shade deeper than #1C9EEB so white text passes 4.5:1. */
+  --btn-grad: linear-gradient(180deg, #0C78BB 0%, #0A6AA6 100%);
   --aurora: linear-gradient(transparent, transparent);
 
   /* --- the working accent ---------------------------------- */
-  --signal: #052844;          /* navy buttons — white text at 14:1 */
+  --signal: #0A6FAC;          /* REM sky for buttons and tabs — white text at 5.4:1 */
   --signal-soft: rgba(5, 40, 68, 0.06);
   --signal-deep: #0A4879;     /* informational text on pebble fills */
   --signal-text: #0A66C2;     /* links and inline accents — 5.3:1 on pebble */
@@ -103,18 +104,19 @@
   --crit-soft: rgba(190, 18, 60, 0.09);
 
   /* --- shape: REM's tighter corners ------------------------ */
-  --r: 14px;                  /* cards */
+  --r: 20px;                  /* cards: REM's figure cards */
   --r-sm: 8px;                /* inputs */
-  --r-lg: 18px;               /* feature panels */
+  --r-lg: 24px;               /* feature panels: REM's big cards */
   --r-xs: 6px;
   --r-pill: 9999px;           /* chips, dots, round things */
-  --r-btn: 10px;              /* buttons: REM's rounded rectangles, not pills */
+  --r-btn: 9999px;            /* buttons: REM's pills (measured 17 Dec 2026) */
 
   /* --- elevation ------------------------------------------ */
-  --lift: rgba(15, 40, 70, 0.05) 0 1px 2px 0,
-          rgba(15, 40, 70, 0.08) 0 12px 28px -14px;
-  --lift-sm: rgba(15, 40, 70, 0.05) 0 1px 2px 0,
-             rgba(15, 40, 70, 0.06) 0 8px 18px -10px;
+  /* REM's soft lift: a white top edge and a long faint shadow. */
+  --lift: rgba(255, 255, 255, 0.9) 0 1px 0 inset,
+          rgba(15, 23, 42, 0.12) 0 8px 24px -12px;
+  --lift-sm: rgba(255, 255, 255, 0.9) 0 1px 0 inset,
+             rgba(15, 23, 42, 0.08) 0 4px 14px -8px;
 
   /* --- motion --------------------------------------------- */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

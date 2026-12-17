@@ -285,15 +285,16 @@ button.kit-card, a.kit-card { cursor: pointer; }
   padding: 10px 16px;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--st-ink);
-  color: var(--on-ink);
+  background: var(--btn-grad, var(--st-ink));
+  color: var(--on-accent, var(--on-ink));
+  box-shadow: 0 4px 14px var(--sky-glow, transparent);
   font: inherit;
   font-size: 13.5px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
 }
-.kit-btn.quiet { background: var(--pebble); color: var(--ink); }
+.kit-btn.quiet { background: var(--pebble); color: var(--ink); box-shadow: none; }
 .kit-btn:disabled { opacity: .5; cursor: default; }
 .kit-btn:focus-visible { outline: 3px solid var(--signal-text); outline-offset: 2px; }
 

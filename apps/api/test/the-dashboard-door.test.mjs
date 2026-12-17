@@ -60,7 +60,9 @@ beforeEach(() => {
 test("staff get their own dashboard; the period is 7, 30 or 90 days, else 30", async () => {
   const r = await send("GET", "/sfs-international/dashboard?days=7");
   assert.equal(r.status, 200);
-  assert.deepEqual((await r.json()).dashboard, { days: 7, scope: "mine" });
+  const body = await r.json();
+  assert.deepEqual(body.dashboard, { days: 7, scope: "mine" });
+  assert.equal(body.canSetGoals, false, "plain staff cannot change the goals");
   assert.deepEqual(calls.find((c) => c[0] === "remDashboard"), ["remDashboard", { employeeId: A, seesAll: false, team: [] }, 7]);
   calls.length = 0;
   await send("GET", "/sfs-international/dashboard?days=365");
@@ -76,6 +78,7 @@ test("a team leader's dashboard covers the team", async () => {
 test("goals: plain staff are refused; 'Run lead settings' saves checked goals", async () => {
   assert.equal((await send("PUT", "/sfs-international/lead-goals", { newLeads: 10 })).status, 403);
   rights = { permissions: ["manage_lead_settings"], ledTeamMemberIds: [] };
+  assert.equal((await (await send("GET", "/sfs-international/dashboard")).json()).canSetGoals, true);
   assert.equal((await send("PUT", "/sfs-international/lead-goals", { newLeads: -3 })).status, 400);
   const ok = await send("PUT", "/sfs-international/lead-goals", { newLeads: "40", closedLeads: 3, dealValueAed: "" });
   assert.equal(ok.status, 200);

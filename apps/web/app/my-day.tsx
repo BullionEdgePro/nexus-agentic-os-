@@ -38,7 +38,8 @@ import "./my-day.css";
  * lists on a two-column grid — the queue and the promises in the wide column,
  * the diary and the client book beside them.
  */
-export function MyDay() {
+/** compact: under REM's dashboard, without the greeting and agenda it already shows. */
+export function MyDay({ compact = false }: { compact?: boolean } = {}) {
   const [day, setDay] = useState<MyDay | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,7 +63,8 @@ export function MyDay() {
     counts.waiting === 0 && counts.overdue === 0 && counts.openTasks === 0 && counts.appointments === 0;
 
   return (
-    <div className="day">
+    <div className={`day${compact ? " day-compact" : ""}`}>
+      {compact ? null : (
       <header className={`day-hero${clear ? " is-clear" : ""}`}>
         <div className="day-hero-copy">
           <p className="day-eyebrow">
@@ -103,6 +105,7 @@ export function MyDay() {
           </nav>
         )}
       </header>
+      )}
 
       {/* Where a person starts from here — each one a real screen. Compact chips
           (26 Nov 2026): the sub-line shows on wide screens and on hover; the two

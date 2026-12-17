@@ -171,8 +171,9 @@ leadsRoute.patch("/:slug/lead-forms/:id", async (c) => {
 leadsRoute.get("/:slug/dashboard", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  const viewer = await viewerOf(c, org);
-  return c.json({ dashboard: await remDashboard(org.id, viewer, dashPeriod(c.req.query("days"))) });
+  const access = await accessOf(c, org);
+  const dashboard = await remDashboard(org.id, leadViewer(access), dashPeriod(c.req.query("days")));
+  return c.json({ dashboard, canSetGoals: can(access, "manage_lead_settings") });
 });
 
 // The month's goals on the dashboard: set by those who run lead settings.

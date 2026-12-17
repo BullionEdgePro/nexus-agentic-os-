@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OverviewMetrics } from "@nexus/shared";
-import { getLeadReport, getOverview, getStaffWork, type StaffWorkAttention } from "@/lib/api";
-import { BUSINESSES_WITH_WORKFLOW, LEAD_STATUSES, type BusinessSlug, type LeadReport, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
-import { LeadReports, StatusWall } from "./deck/leads/lead-status-view";
+import { getOverview, getStaffWork, type StaffWorkAttention } from "@/lib/api";
+import { BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
+import { RemDashboard } from "./dashboard/rem-dashboard";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import { SystemHealth } from "./system-health";
@@ -15,6 +15,7 @@ import { WaitingCards } from "./front/waiting-cards";
 import "./deck/deck.css";
 import "./kit/kit.css";
 import "./deck/leads/leads.css";
+import "./dashboard/rem-dashboard.css";
 
 /* ---------------- static presentation data ---------------- */
 type Stat = {
@@ -187,29 +188,8 @@ function liveFeed(m: OverviewMetrics) {
 /** The business whose leads the dashboard shows REM-style (the one with a workflow: SFS). */
 const LEADS_BUSINESS = (BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | null;
 
-/** The wall's totals from a report: a count and AED per status, and All. */
-function totalsOf(report: LeadReport): { all: LeadTotal; byStatus: Record<LeadStatusKey, LeadTotal> } {
-  const byStatus = Object.fromEntries(LEAD_STATUSES.map((s) => [s.key, { count: 0, amountAed: 0 }])) as Record<LeadStatusKey, LeadTotal>;
-  const all = { count: 0, amountAed: 0 };
-  for (const r of report.byStatus) {
-    byStatus[r.status] = { count: r.leads, amountAed: r.amountAed };
-    all.count += r.leads;
-    all.amountAed += r.amountAed;
-  }
-  return { all, byStatus };
-}
-
 export default function DeckConsole() {
   const boardRef = useRef<HTMLDivElement>(null);
-  // REM's dashboard (16 Dec 2026): the real-estate business's status wall and lead reports.
-  const [leadReport, setLeadReport] = useState<LeadReport | null | "failed">(null);
-  useEffect(() => {
-    if (!LEADS_BUSINESS) return;
-    getLeadReport(LEADS_BUSINESS, 30).then(
-      (r) => setLeadReport(r.report),
-      () => setLeadReport("failed")
-    );
-  }, []);
 
   const [tenants, setTenants] = useState<TenantMeta[]>(TENANT_META);
   const [overview, setOverview] = useState<OverviewMetrics | null>(null);
@@ -389,10 +369,16 @@ export default function DeckConsole() {
       <div className="app">
         {/* A div, not <main>: the shell already holds the page's one <main>. */}
         <div className="main">
-          <div className="page-head">
+          {/* REM's dashboard first (17 Dec 2026): the real-estate business, every
+              card of it. Its status wall and reports used to sit lower down as
+              "Leads management"; the dashboard carries them now. The platform
+              overview for every business follows. */}
+          {LEADS_BUSINESS ? <RemDashboard slug={LEADS_BUSINESS} /> : null}
+
+          <div className={`page-head${LEADS_BUSINESS ? " adm-platform-head" : ""}`}>
             <div>
               <div className="eyebrow">Command deck · Live</div>
-              <h1>Operations overview</h1>
+              {LEADS_BUSINESS ? <h2>All businesses</h2> : <h1>Operations overview</h1>}
             </div>
             <div className="meta">
               <span className="pill">
@@ -438,26 +424,6 @@ export default function DeckConsole() {
           </div>
 
           {/* The video's "hot deals", as the customers waiting longest. */}
-          {LEADS_BUSINESS && leadReport ? (
-            <section className="adm-leads" aria-labelledby="adm-leads-h">
-              <div className="adm-section-head">
-                <h2 id="adm-leads-h">Leads management</h2>
-                <span>{TENANT_META.find((t) => t.slug === LEADS_BUSINESS)?.nm ?? LEADS_BUSINESS} · last 30 days</span>
-              </div>
-              {leadReport === "failed" ? (
-                <p className="chart-empty">The leads could not be loaded. Open Leads to see them.</p>
-              ) : (
-                <>
-                  <StatusWall
-                    totals={totalsOf(leadReport)}
-                    hrefFor={(s) => `/deck/leads?business=${LEADS_BUSINESS}${s === "all" ? "" : `&status=${s}`}`}
-                  />
-                  <LeadReports report={leadReport} admin />
-                </>
-              )}
-            </section>
-          ) : null}
-
           <section className="adm-waiting" aria-labelledby="adm-waiting-h">
             <div className="adm-section-head">
               <h2 id="adm-waiting-h">Customers waiting</h2>
