@@ -3,6 +3,11 @@ import {
   addUnitPhoto,
   autoLinkBayutAgents,
   bayutAgentLinks,
+  bayutLinkRequests,
+  cancelBayutLinkRequest,
+  claimBayutLeads,
+  myBayut,
+  requestBayutLink,
   bayutConnectionView,
   bayutToken,
   cardHistory,
@@ -968,7 +973,9 @@ async function bayutSettings(organizationId: string) {
   const view = await bayutConnectionView(organizationId);
   const users = view.saved ? await keptBayutUsers(organizationId) : [];
   const links = (await bayutAgentLinks(organizationId)).map(({ employeeId, bayutUserId }) => ({ employeeId, bayutUserId }));
-  return { ...view, users, links };
+  // Staff who asked to be linked from "Connect my Bayut" (17 Dec 2026).
+  const requests = view.saved ? await bayutLinkRequests(organizationId) : [];
+  return { ...view, users, links, requests };
 }
 
 /** Asks Bayut which agency the token belongs to; good only when Bayut names one (the words: `bayut-check.ts`). */
@@ -1102,8 +1109,100 @@ workflowBoardRoute.put("/:slug/workflow-board/portal-settings/bayut/agents/:empl
     if (!user) return c.json({ error: BAYUT_UNKNOWN_USER }, 400);
     link = { bayutUserId: user.id, bayutUserName: user.name || null };
   }
-  const linked = await linkBayutAgent(organization.id, c.req.param("employeeId"), link);
-  return linked ? c.json(await settingsView(organization.id)) : c.json({ error: "Employee not found" }, 404);
+  const employeeId = c.req.param("employeeId");
+  const linked = await linkBayutAgent(organization.id, employeeId, link);
+  if (!linked) return c.json({ error: "Employee not found" }, 404);
+  // Their past Bayut leads nobody could be matched to come to them (17 Dec 2026).
+  if (link) await claimBayutLeads(organization.id, employeeId);
+  return c.json(await settingsView(organization.id));
+});
+
+// An admin says no to a "Connect my Bayut" request.
+workflowBoardRoute.delete("/:slug/workflow-board/portal-settings/bayut/requests/:employeeId", async (c) => {
+  const { organization, answer } = await adminBusiness(c);
+  if (!organization) return answer;
+  await cancelBayutLinkRequest(organization.id, c.req.param("employeeId"));
+  return c.json(await settingsView(organization.id));
+});
+
+// ---------------------------------------------------------------------------
+// Connect my Bayut (17 Dec 2026). The owner: "add a connector in connection
+// where every staff can connect their bayut account". Bayut gives an agency one
+// company token, not a login per agent, so a member of staff connects by naming
+// their own Bayut profile under it: at once when the profile's email is theirs,
+// else as a request an admin says yes to. Never a password; never a colleague's
+// email — profiles go out as id, name, whether the email is mine, whether a
+// colleague holds it.
+// ---------------------------------------------------------------------------
+
+const MY_BAYUT_STAFF_ONLY = "Connect my Bayut is for each member of staff. Admins link agents in Portal settings.";
+const MY_BAYUT_NOT_CONNECTED = "SFS has not connected Bayut yet. Ask an admin to connect it in Portal settings.";
+const MY_BAYUT_TAKEN = "That Bayut profile is linked to a colleague. Ask an admin if it is yours.";
+const MY_BAYUT_UNKNOWN = "That Bayut profile is not one of SFS's. Refresh and pick again.";
+
+/** The business and the member of staff, or the answer that turns them away. */
+async function myBayutBusiness(c: Context) {
+  const scope = scopeOf(c);
+  if (scope.role !== "employee" || !scope.employeeId) return { answer: c.json({ error: MY_BAYUT_STAFF_ONLY }, 403) };
+  const found = await boardBusiness(c);
+  if (!found.organization) return { answer: found.answer };
+  return { organization: found.organization, employeeId: scope.employeeId };
+}
+
+const sameEmail = (a: string | null, b: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+async function myBayutView(organizationId: string, employeeId: string) {
+  const view = await bayutConnectionView(organizationId);
+  const mine = await myBayut(organizationId, employeeId);
+  const users = view.saved ? await keptBayutUsers(organizationId) : [];
+  const taken = new Set(mine.takenUserIds);
+  const profiles = users
+    .map((u) => ({ id: u.id, name: u.name, mine: sameEmail(u.email, mine.email), taken: taken.has(u.id) }))
+    // Mine first, then the free ones, then a colleague's; by name within each.
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || Number(a.taken) - Number(b.taken) || a.name.localeCompare(b.name));
+  return {
+    connected: view.saved,
+    agencyName: view.saved ? view.agencyName : null,
+    checkedAt: view.saved ? view.checkedAt : null,
+    link: mine.link,
+    request: mine.request,
+    leads: mine.leads,
+    profiles,
+  };
+}
+
+workflowBoardRoute.get("/:slug/workflow-board/my-bayut", async (c) => {
+  const me = await myBayutBusiness(c);
+  if (!me.organization) return me.answer;
+  return c.json(await myBayutView(me.organization.id, me.employeeId));
+});
+
+workflowBoardRoute.put("/:slug/workflow-board/my-bayut", async (c) => {
+  const me = await myBayutBusiness(c);
+  if (!me.organization) return me.answer;
+  const wanted = (await body(c)).bayutUserId;
+  if (typeof wanted !== "number" || !Number.isInteger(wanted) || wanted <= 0) return c.json({ error: "Pick your Bayut profile." }, 400);
+  const org = me.organization.id;
+  if (!(await bayutConnectionView(org)).saved) return c.json({ error: MY_BAYUT_NOT_CONNECTED }, 409);
+  const user = (await keptBayutUsers(org)).find((u) => u.id === wanted);
+  if (!user) return c.json({ error: MY_BAYUT_UNKNOWN }, 400);
+  const mine = await myBayut(org, me.employeeId);
+  if (mine.takenUserIds.includes(user.id)) return c.json({ error: MY_BAYUT_TAKEN }, 409);
+  const pick = { bayutUserId: user.id, bayutUserName: user.name || null };
+  if (sameEmail(user.email, mine.email)) {
+    await linkBayutAgent(org, me.employeeId, pick);
+    const moved = await claimBayutLeads(org, me.employeeId);
+    return c.json({ result: "linked", moved, ...(await myBayutView(org, me.employeeId)) });
+  }
+  await requestBayutLink(org, me.employeeId, pick);
+  return c.json({ result: "requested", moved: 0, ...(await myBayutView(org, me.employeeId)) });
+});
+
+workflowBoardRoute.delete("/:slug/workflow-board/my-bayut", async (c) => {
+  const me = await myBayutBusiness(c);
+  if (!me.organization) return me.answer;
+  await cancelBayutLinkRequest(me.organization.id, me.employeeId);
+  return c.json(await myBayutView(me.organization.id, me.employeeId));
 });
 
 /** What a failed search says. Bayut's 409 and 429 are "busy"; a 429 also pauses the business, as the sync does. */

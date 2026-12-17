@@ -1,5 +1,6 @@
 import { LEAD_FINISHED, type LeadSequenceFields, type SequenceSource, type SequenceStep } from "@nexus/shared";
 import { acrossEveryBusiness, getPool, withTenant } from "./client.js";
+import { contactServedBy } from "./contacts.js";
 
 /**
  * REM's email follow-up sequences (16 Dec 2026, migration 129). An admin keeps
@@ -123,12 +124,13 @@ export async function sequenceWork(limit = 500): Promise<SequenceWork[]> {
            join captured_leads l on l.organization_id = s.organization_id
           where s.active and s.active_since is not null
             and l.created_at >= s.active_since
+            and not l.from_history
             and l.email is not null and l.email <> ''
             and l.email_opted_out_at is null
             -- Left the business's campaign emails, or bounced: no follow-ups either (REM polish, 17 Dec 2026).
             and not exists (
               select 1 from contacts ct
-               where ct.organization_id = l.organization_id
+               where ${contactServedBy("l.organization_id")}
                  and lower(nullif(trim(ct.attributes->>'email'), '')) = lower(trim(l.email))
                  and (ct.email_campaigns_opted_out_at is not null or ct.email_bounced_at is not null))
             and l.status <> all($2::text[])

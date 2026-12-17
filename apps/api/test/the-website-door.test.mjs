@@ -23,7 +23,8 @@ mock.module("@nexus/db", {
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     websiteSettings: async () => settings,
     saveWebsiteSettings: async (org, f, formId) => (calls.push(["save", f.enabled, formId]), (settings = { ...f, leadFormId: formId ?? settings.leadFormId })),
-    createLeadForm: async (org, actor, fields) => (calls.push(["form", fields.name, fields.source, actor]), { id: "form-1" }),
+    // One website form, made once even when two saves race (REM polish, 17 Dec 2026).
+    ensureWebsiteLeadForm: async (org, actor) => (calls.push(["form", "Website enquiries", "Website", actor]), "form-1"),
     publicWebsite: async (slug) => (builds++, slug === SFS.slug ? site : null),
     websitePhoto: async (slug, unit, photo) => (unit === U && photo === PH ? new Uint8Array([1, 2, 3]) : null),
     websiteUnitTitle: async (slug, unit) => (unit === U ? "2BR in Marina" : null),

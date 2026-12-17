@@ -72,6 +72,8 @@ export type BayutClient = {
     from: string,
     channel: "email" | "whatsapp" | "phone",
     page: number,
+    /** The last day to include (created_to); the past-leads walk reads one month at a time. */
+    to?: string,
   ): Promise<BayutAnswer<{ items: unknown[]; next: boolean }>>;
 };
 
@@ -284,11 +286,11 @@ export function makeBayutClient(fetchFn: typeof fetch = fetch): BayutClient {
         ),
         next: isObj(j.links) && typeof j.links.next === "string" && j.links.next !== "",
       })),
-    leads: (token, agencyId, from, channel, page) =>
+    leads: (token, agencyId, from, channel, page, to) =>
       ask(
         token,
         "GET",
-        `/leads?channel=${channel}&is_lead=1&enquirer_type=end_user&agency_ids%5B%5D=${agencyId}&created_from=${encodeURIComponent(from)}&per_page=100&page=${page}`,
+        `/leads?channel=${channel}&is_lead=1&enquirer_type=end_user&agency_ids%5B%5D=${agencyId}&created_from=${encodeURIComponent(from)}${to ? `&created_to=${encodeURIComponent(to)}` : ""}&per_page=100&page=${page}`,
         undefined,
         (j) => {
           const got = items(j);

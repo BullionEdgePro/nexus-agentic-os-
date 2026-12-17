@@ -239,6 +239,8 @@ export async function linkBayutAgent(
   return withTenant(organizationId, async () => {
     const { rowCount } = await getPool().query(`select 1 from employees where organization_id = $1 and id = $2`, [organizationId, employeeId]);
     if (!rowCount) return false;
+    // A link made or removed answers any "Connect my Bayut" request (17 Dec 2026).
+    await getPool().query(`delete from bayut_link_requests where organization_id = $1 and employee_id = $2`, [organizationId, employeeId]);
     if (link === null) {
       await getPool().query(`delete from bayut_agents where organization_id = $1 and employee_id = $2`, [organizationId, employeeId]);
       return true;

@@ -57,6 +57,8 @@ export * from "./proposals.js";
 export * from "./lead-capture.js";
 export * from "./lead-report-schedule.js";
 export * from "./rem-dashboard.js";
+export * from "./bayut-history.js";
+export * from "./my-bayut.js";
 export * from "./lead-sequences.js";
 export * from "./staff-access.js";
 export * from "./offplan.js";

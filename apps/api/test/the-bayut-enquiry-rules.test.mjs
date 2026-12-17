@@ -26,6 +26,8 @@ test("an enquiry carries who asked, how, when, and the Bayut listing", () => {
     message: "Is it still free?",
     bayutId: "7788123",
     reference: "SFS-D3197111",
+    agentName: "Aisha Khan",
+    agentEmail: "aisha@sfs.ae",
   });
 });
 
@@ -57,4 +59,13 @@ test("a missing name is said plainly; a bad email is dropped, not the enquiry; l
 test("Nexus asks Bayut for the last two days of the business's own calendar", () => {
   assert.equal(bayutEnquiriesFrom(new Date("2026-12-16T21:30:00Z"), "Asia/Dubai"), "2026-12-16", "already 17 Dec in Dubai");
   assert.equal(bayutEnquiriesFrom(new Date("2026-12-16T10:00:00Z"), "Asia/Dubai"), "2026-12-15");
+});
+
+test("the Bayut agent who got the enquiry is kept, so past leads go back to them (17 Dec 2026)", () => {
+  const e = readBayutEnquiry({ ...item(), agent_details: { name: "  Bilal  Rana ", email: "Bilal@SFS.ae " } });
+  assert.equal(e.agentName, "Bilal Rana");
+  assert.equal(e.agentEmail, "bilal@sfs.ae");
+  const none = readBayutEnquiry({ ...item(), agent_details: undefined });
+  assert.equal(none.agentName, null);
+  assert.equal(none.agentEmail, null);
 });

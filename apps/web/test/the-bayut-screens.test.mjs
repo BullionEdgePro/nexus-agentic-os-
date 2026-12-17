@@ -331,7 +331,7 @@ const AGENTS = [
   { id: "e2", name: "Bilal Ahmed", brn: null },
 ];
 const bayutView = (bayut) =>
-  render(BayutSection, { bayut, agents: AGENTS, timezone: TZ, onSaveToken: noop, onCheck: noop, onDisconnect: noop, onLinkAgent: noop });
+  render(BayutSection, { bayut, agents: AGENTS, timezone: TZ, onSaveToken: noop, onCheck: noop, onDisconnect: noop, onLinkAgent: noop, onDeclineRequest: noop });
 
 test("with no token, the steps, a password field for the token and Save and check — never a token shown", () => {
   const html = bayutView(BAYUT_NONE);
@@ -421,6 +421,7 @@ test("Portal settings has the Bayut and dubizzle section in place of the feed ad
     onCheckBayut: noop,
     onDisconnectBayut: noop,
     onLinkBayutAgent: noop,
+    onDeclineBayutRequest: noop,
   });
   assert.match(html, /<h3>Bayut and dubizzle<\/h3>/);
   assert.match(html, /Connected to Sfs International Real Estate - Sandbox/);

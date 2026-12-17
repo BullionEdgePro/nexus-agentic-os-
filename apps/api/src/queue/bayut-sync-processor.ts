@@ -3,6 +3,7 @@ import { withJobHeartbeat } from "@nexus/db";
 import { bayutClient } from "../lib/bayut.js";
 import { runBayutCycle, runBayutUnit } from "../services/bayut-sync.js";
 import { runBayutEnquiries } from "../services/bayut-enquiries.js";
+import { runBayutHistory } from "../services/bayut-history.js";
 import { runMatchAlerts } from "../services/match-alerts.js";
 import { logger } from "../lib/logger.js";
 
@@ -29,6 +30,13 @@ export async function processBayutSyncJob(job: Job<{ organizationId?: string; un
       if (enquiries.leads > 0) logger.info(enquiries, "Bayut enquiries became leads");
     } catch (err) {
       logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Could not read Bayut enquiries — tried again next cycle");
+    }
+    // Then the past enquiries, a few calls a turn until they are all in (17 Dec 2026).
+    try {
+      const past = await runBayutHistory(opts);
+      if (past.imported > 0) logger.info(past, "Past Bayut leads brought in");
+    } catch (err) {
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Could not read past Bayut leads — tried again next cycle");
     }
     // And the listings that just went live or got cheaper, told to the agents whose buyers they fit.
     try {

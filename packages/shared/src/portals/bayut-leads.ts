@@ -24,6 +24,9 @@ export type BayutEnquiry = {
   /** The Bayut property id asked about, and the reference it carries. */
   bayutId: string | null;
   reference: string | null;
+  /** The Bayut agent who got it (17 Dec 2026): past leads go back to that member of staff. */
+  agentName: string | null;
+  agentEmail: string | null;
 };
 
 type Json = Record<string, unknown>;
@@ -44,6 +47,7 @@ export function readBayutEnquiry(item: unknown): BayutEnquiry | null {
   const lead = isObj(item.lead) ? item.lead : {};
   const who = isObj(item.inquirer_details) ? item.inquirer_details : {};
   const listing = isObj(item.listing_details) ? item.listing_details : {};
+  const agent = isObj(item.agent_details) ? item.agent_details : {};
   const externalId = text(lead.id);
   if (!externalId) return null;
   if (/agent/i.test(text(who.enquirer_type) ?? "")) return null;
@@ -70,6 +74,8 @@ export function readBayutEnquiry(item: unknown): BayutEnquiry | null {
     message: said ? said.slice(0, 2000) : null,
     bayutId: text(listing.id),
     reference: text(listing.reference),
+    agentName: text(agent.name)?.replace(/\s+/g, " ").slice(0, 200) ?? null,
+    agentEmail: text(agent.email)?.toLowerCase().slice(0, 320) ?? null,
   };
 }
 

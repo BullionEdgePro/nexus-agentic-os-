@@ -7,6 +7,7 @@ import {
   checkPfKey,
   disconnectPf,
   getPortalSettings,
+  declineBayutRequest,
   linkBayutAgent,
   readableError,
   removeBayutToken,
@@ -235,6 +236,7 @@ export function BayutSection({
   onCheck,
   onDisconnect,
   onLinkAgent,
+  onDeclineRequest,
 }: {
   bayut: BayutSettings;
   agents: PortalSettingsData["agents"];
@@ -243,6 +245,8 @@ export function BayutSection({
   onCheck: () => void;
   onDisconnect: () => void;
   onLinkAgent: (employeeId: string, bayutUserId: number | null) => void;
+  /** Says no to a member of staff's Connect my Bayut request (17 Dec 2026). */
+  onDeclineRequest: (employeeId: string) => void;
 }) {
   const [replacing, setReplacing] = useState(false);
   const [token, setToken] = useState("");
@@ -313,6 +317,26 @@ export function BayutSection({
           </button>
         </div>
       )}
+      {bayut.saved && (bayut.requests ?? []).length > 0 ? (
+        <div className="wf-board-fields">
+          <h4>Asked to connect their Bayut</h4>
+          {(bayut.requests ?? []).map((r) => (
+            <div key={r.employeeId} className="wf-board-field">
+              <span dir="auto">
+                <strong>{r.employeeName}</strong> says they are <strong>{r.bayutUserName ?? `Bayut user ${r.bayutUserId}`}</strong> on Bayut
+              </span>
+              <span className="wf-board-actions">
+                <button type="button" className="kit-pill" onClick={() => onLinkAgent(r.employeeId, r.bayutUserId)}>
+                  Approve
+                </button>
+                <button type="button" className="kit-pill quiet" onClick={() => onDeclineRequest(r.employeeId)}>
+                  Decline
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {bayut.saved ? (
         <div className="wf-board-fields">
           <h4>Agents</h4>
@@ -362,6 +386,7 @@ export function PortalSettingsView({
   onCheckBayut,
   onDisconnectBayut,
   onLinkBayutAgent,
+  onDeclineBayutRequest,
 }: {
   settings: PortalSettingsData;
   timezone: string;
@@ -375,6 +400,7 @@ export function PortalSettingsView({
   onCheckBayut: () => void;
   onDisconnectBayut: () => void;
   onLinkBayutAgent: (employeeId: string, bayutUserId: number | null) => void;
+  onDeclineBayutRequest: (employeeId: string) => void;
 }) {
   const [orn, setOrn] = useState(settings.orn ?? "");
   const [brns, setBrns] = useState<Record<string, string>>(() => Object.fromEntries(settings.agents.map((a) => [a.id, a.brn ?? ""])));
@@ -427,6 +453,7 @@ export function PortalSettingsView({
         onCheck={onCheckBayut}
         onDisconnect={onDisconnectBayut}
         onLinkAgent={onLinkBayutAgent}
+        onDeclineRequest={onDeclineBayutRequest}
       />
 
       <section className="wf-window-part wf-board-fields">
@@ -535,6 +562,11 @@ export function PortalSettings({ slug, timezone }: { slug: BusinessSlug; timezon
       onLinkBayutAgent={(employeeId, bayutUserId) =>
         void linkBayutAgent(slug, employeeId, bayutUserId)
           .then((s) => show(s, bayutUserId === null ? "Bayut link removed." : "Bayut user linked."))
+          .catch((err) => setMessage(readableError(err)))
+      }
+      onDeclineBayutRequest={(employeeId) =>
+        void declineBayutRequest(slug, employeeId)
+          .then((s) => show(s, "Request declined."))
           .catch((err) => setMessage(readableError(err)))
       }
     />

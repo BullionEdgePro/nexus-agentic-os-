@@ -165,7 +165,19 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
   });
 }
 
-type Extra = { preferred: string | null; externalId: string | null; unitId: string | null; channel: BayutEnquiry["channel"] | null };
+type Extra = {
+  preferred: string | null;
+  externalId: string | null;
+  unitId: string | null;
+  channel: BayutEnquiry["channel"] | null;
+  /** When it really came in (a Bayut enquiry's own time); null: now. */
+  createdAt?: string | null;
+  /** A past Bayut lead (17 Dec 2026): never rotated to someone, never passed on, never followed up. */
+  fromHistory?: boolean;
+  /** Who got it on Bayut, kept so they can collect it when they connect their Bayut later. */
+  bayutAgentName?: string | null;
+  bayutAgentEmail?: string | null;
+};
 const NO_EXTRA: Extra = { preferred: null, externalId: null, unitId: null, channel: null };
 
 /**
@@ -204,7 +216,7 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
     const ownerLeft = Boolean(existing?.owner_employee_id) && !existing?.owner_active;
 
     let assigned: string | null = keptOwner ?? extra.preferred;
-    if (!assigned) {
+    if (!assigned && !extra.fromHistory) {
       if (f.mode === "one") assigned = (await seats(organizationId, f.agentIds))[0]?.id ?? null;
       else if (f.mode === "rotation") assigned = nextAgent(await seats(organizationId, f.agentIds), []);
     }
@@ -241,12 +253,15 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
 
     const { rows: ins } = await getPool().query<{ id: string }>(
       `insert into captured_leads (organization_id, form_id, contact_id, name, phone, email, message, source, returning_customer, contact_is_new,
-                                   assigned_employee_id, assigned_at, tried_employee_ids, external_id, unit_id, channel)
+                                   assigned_employee_id, assigned_at, tried_employee_ids, external_id, unit_id, channel, created_at, status_changed_at, from_history,
+                                   bayut_agent_name, bayut_agent_email)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $11::uuid is null then null else now() end,
-               case when $11::uuid is null then '{}'::uuid[] else array[$11::uuid] end, $12, $13, $14)
+               case when $11::uuid is null then '{}'::uuid[] else array[$11::uuid] end, $12, $13, $14,
+               least(coalesce($15::timestamptz, now()), now()), least(coalesce($15::timestamptz, now()), now()), $16, $17, $18)
        returning id`,
       [organizationId, f.id, contactId, input.name, input.phone, input.email, input.message, f.source, keptOwner !== null, contactIsNew, assigned,
-       extra.externalId, extra.unitId, extra.channel]
+       extra.externalId, extra.unitId, extra.channel, extra.createdAt ?? null, extra.fromHistory === true,
+       extra.bayutAgentName ?? null, extra.bayutAgentEmail ?? null]
     );
     return {
       leadId: String(ins[0].id),
@@ -266,7 +281,27 @@ export type CapturedEnquiry = Captured & { name: string; unitTitle: string | nul
  * listing goes to that listing's agent; one Nexus cannot tie to a unit follows
  * the rule. Each enquiry once: the ones kept already come back as nothing.
  */
-export async function captureBayutEnquiries(organizationId: string, enquiries: BayutEnquiry[]): Promise<CapturedEnquiry[]> {
+/**
+ * The member of staff a Bayut enquiry went to (17 Dec 2026): their email, then
+ * the Bayut name an admin linked them by, then their own name. Active only.
+ */
+async function staffForBayutAgent(organizationId: string, e: BayutEnquiry): Promise<string | null> {
+  if (!e.agentEmail && !e.agentName) return null;
+  const { rows } = await getPool().query<{ id: string }>(
+    `select e.id
+       from employees e left join bayut_agents ba on ba.organization_id = e.organization_id and ba.employee_id = e.id
+      where e.organization_id = $1 and e.is_active
+        and (($2::text is not null and lower(trim(e.email)) = $2)
+             or ($3::text is not null and (lower(trim(ba.bayut_user_name)) = lower($3) or lower(trim(e.full_name)) = lower($3))))
+      order by ($2::text is not null and lower(trim(e.email)) = $2) desc,
+               ($3::text is not null and lower(trim(ba.bayut_user_name)) = lower($3)) desc
+      limit 1`,
+    [organizationId, e.agentEmail, e.agentName]
+  );
+  return rows[0] ? String(rows[0].id) : null;
+}
+
+export async function captureBayutEnquiries(organizationId: string, enquiries: BayutEnquiry[], opts: { history?: boolean } = {}): Promise<CapturedEnquiry[]> {
   if (enquiries.length === 0) return [];
   return withTenant(organizationId, async () => {
     await getPool().query(
@@ -291,11 +326,18 @@ export async function captureBayutEnquiries(organizationId: string, enquiries: B
         [organizationId, e.bayutId, e.reference]
       );
       const unit = units[0] ?? null;
+      const listingAgent = unit?.agent ? String(unit.agent) : null;
+      // Live: the listing's agent first, as before. Past: whoever got it on Bayut first.
+      const bayutAgent = opts.history || !listingAgent ? await staffForBayutAgent(organizationId, e) : null;
       const kept = await recordLead(organizationId, f, { name: e.name, phone: e.phone, email: e.email, message: e.message }, {
-        preferred: unit?.agent ? String(unit.agent) : null,
+        preferred: opts.history ? (bayutAgent ?? listingAgent) : (listingAgent ?? bayutAgent),
         externalId: e.externalId,
         unitId: unit ? String(unit.id) : null,
         channel: e.channel,
+        createdAt: e.at,
+        fromHistory: opts.history === true,
+        bayutAgentName: e.agentName ?? null,
+        bayutAgentEmail: e.agentEmail ?? null,
       });
       if (kept) out.push({ ...kept, name: e.name, unitTitle: unit ? (unit.title ?? unit.reference) : null, channel: e.channel });
     }
@@ -598,7 +640,7 @@ export async function passOnUntouchedLeads(): Promise<PassedLead[]> {
       `select l.id, l.organization_id, l.assigned_employee_id, l.tried_employee_ids, f.agent_ids, l.name, l.source
          from captured_leads l join lead_forms f on f.id = l.form_id
         where f.mode = 'rotation' and f.pass_after_minutes is not null and f.active
-          and l.contacted_at is null and l.assigned_employee_id is not null and not l.returning_customer
+          and l.contacted_at is null and l.assigned_employee_id is not null and not l.returning_customer and not l.from_history
           and l.assigned_at < now() - make_interval(mins => f.pass_after_minutes)
           and cardinality(l.tried_employee_ids) < ${MAX_HOLDERS}
         order by l.assigned_at

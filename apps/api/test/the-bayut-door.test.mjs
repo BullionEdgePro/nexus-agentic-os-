@@ -120,6 +120,18 @@ mock.module("@nexus/db", {
     recordBayutTakeOff: stub("recordBayutTakeOff"),
     recordBayutPutBack: stub("recordBayutPutBack"),
     permitOnBayutElsewhere: stub("permitOnBayutElsewhere"),
+    // Connect my Bayut (17 Dec 2026).
+    myBayut: async (...args) => {
+      calls.push(["myBayut", args]);
+      return answers.myBayut ?? { email: "aisha@sfs.ae", link: null, request: null, takenUserIds: [], leads: { bayut: 0, past: 0 } };
+    },
+    requestBayutLink: stub("requestBayutLink"),
+    cancelBayutLinkRequest: stub("cancelBayutLinkRequest"),
+    bayutLinkRequests: async () => answers.bayutLinkRequests ?? [],
+    claimBayutLeads: async (...args) => {
+      calls.push(["claimBayutLeads", args]);
+      return answers.claimBayutLeads ?? 0;
+    },
   },
 });
 
@@ -264,13 +276,13 @@ test("the settings say where Bayut stands, with the users read and the links —
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.doesNotMatch(text, new RegExp(TOKEN));
-  assert.deepEqual(JSON.parse(text).bayut, { ...SAVED, users: USERS, links: [{ employeeId: "emp-aisha", bayutUserId: 7 }] });
+  assert.deepEqual(JSON.parse(text).bayut, { ...SAVED, users: USERS, links: [{ employeeId: "emp-aisha", bayutUserId: 7 }], requests: [] });
 
   // Nothing saved: no users, whatever is left in Redis.
   answers.bayutConnectionView = NO_TOKEN;
   answers.bayutAgentLinks = [];
   const none = await json(ADMIN, "GET", "/portal-settings");
-  assert.deepEqual((await none.json()).bayut, { ...NO_TOKEN, users: [], links: [] });
+  assert.deepEqual((await none.json()).bayut, { ...NO_TOKEN, users: [], links: [], requests: [] });
 
   // Users Redis cannot give back are no users.
   answers.bayutConnectionView = SAVED;
@@ -292,7 +304,7 @@ test("with Redis not answering, Portal settings still answers within the 1.5-sec
     const body = await res.json();
     assert.equal(body.orn, null, "the ORN, the BRNs and Property Finder still come");
     assert.equal(body.propertyFinder.saved, false);
-    assert.deepEqual(body.bayut, { ...SAVED, users: [], links: [{ employeeId: "emp-aisha", bayutUserId: 7 }] }, "as if the users were unknown");
+    assert.deepEqual(body.bayut, { ...SAVED, users: [], links: [{ employeeId: "emp-aisha", bayutUserId: 7 }], requests: [] }, "as if the users were unknown");
     assert.ok(took >= 1_400 && took < 3_000, `answered after ${Math.round(took)} ms`);
   } finally {
     redis.get = get;
@@ -315,7 +327,7 @@ test("a token is checked with Bayut, saved with its agency, its users linked —
   assert.doesNotMatch(text, new RegExp(TOKEN));
   const body = JSON.parse(text);
   assert.equal(body.accountChanged, false);
-  assert.deepEqual(body.bayut, { ...SAVED, users: USERS, links: [] });
+  assert.deepEqual(body.bayut, { ...SAVED, users: USERS, links: [], requests: [] });
 });
 
 test("with no agency without a parent, the first agency listed is the account", async () => {
@@ -449,7 +461,7 @@ test("disconnect clears the token and forgets the Bayut users", async () => {
   const res = await json(ADMIN, "DELETE", "/portal-settings/bayut");
   assert.equal(res.status, 200);
   assert.deepEqual(called("clearBayutConnection"), [[SFS.id]]);
-  assert.deepEqual((await res.json()).bayut, { ...NO_TOKEN, users: [], links: [] });
+  assert.deepEqual((await res.json()).bayut, { ...NO_TOKEN, users: [], links: [], requests: [] });
   answers.bayutConnectionView = SAVED;
   assert.deepEqual((await (await json(ADMIN, "GET", "/portal-settings")).json()).bayut.users, []);
 });
@@ -822,4 +834,102 @@ test("Take off Bayut: Bayut's refusal comes back in its words, and nothing is re
     "Bayut did not take it off: The action is not authorized.",
   ]);
   assert.equal(called("recordBayutTakeOff").length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Connect my Bayut (17 Dec 2026). The owner: "add a connector in connection
+// where every staff can connect their bayut account". Bayut gives SFS one
+// company token, so a member of staff connects by naming their own Bayut
+// profile under it: at once when its email is theirs, else an admin says yes.
+// Never a password, never anyone else's email.
+// ---------------------------------------------------------------------------
+
+const MINE_USERS = [
+  { id: 7, name: "Ralph Simeon", email: "ralph@sfs.ae" },
+  { id: 9, name: "Aisha K", email: "AISHA@sfs.ae" },
+  { id: 8, name: "Bilal Rana", email: null },
+];
+
+test("my Bayut: what a member of staff sees — profiles without anyone's email, theirs marked", async () => {
+  answers.bayutConnectionView = SAVED;
+  keepUsers(MINE_USERS);
+  answers.myBayut = { email: "aisha@sfs.ae", link: null, request: null, takenUserIds: [7], leads: { bayut: 0, past: 0 } };
+  const res = await json(STAFF, "GET", "/my-bayut");
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.connected, true);
+  assert.equal(body.agencyName, AGENCY_NAME);
+  assert.deepEqual(body.profiles, [
+    { id: 9, name: "Aisha K", mine: true, taken: false },
+    { id: 8, name: "Bilal Rana", mine: false, taken: false },
+    { id: 7, name: "Ralph Simeon", mine: false, taken: true },
+  ]);
+  assert.equal(JSON.stringify(body).includes("ralph@sfs.ae"), false, "never a colleague's email");
+  assert.equal(JSON.stringify(body).includes(TOKEN), false);
+  assert.deepEqual(called("myBayut")[0], [SFS.id, "emp-aisha"]);
+});
+
+test("my Bayut before the company connects Bayut says so, with no profiles", async () => {
+  const body = await (await json(STAFF, "GET", "/my-bayut")).json();
+  assert.equal(body.connected, false);
+  assert.deepEqual(body.profiles, []);
+});
+
+test("picking the profile with my own email links at once and brings my past leads to me", async () => {
+  answers.bayutConnectionView = SAVED;
+  keepUsers(MINE_USERS);
+  answers.linkBayutAgent = true;
+  answers.claimBayutLeads = 3;
+  const res = await json(STAFF, "PUT", "/my-bayut", { bayutUserId: 9 });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.result, "linked");
+  assert.equal(body.moved, 3);
+  assert.deepEqual(called("linkBayutAgent")[0], [SFS.id, "emp-aisha", { bayutUserId: 9, bayutUserName: "Aisha K" }]);
+  assert.deepEqual(called("claimBayutLeads")[0], [SFS.id, "emp-aisha"]);
+  assert.equal(called("requestBayutLink").length, 0);
+});
+
+test("picking a profile whose email is not mine asks an admin instead of linking", async () => {
+  answers.bayutConnectionView = SAVED;
+  keepUsers(MINE_USERS);
+  const res = await json(STAFF, "PUT", "/my-bayut", { bayutUserId: 8 });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).result, "requested");
+  assert.deepEqual(called("requestBayutLink")[0], [SFS.id, "emp-aisha", { bayutUserId: 8, bayutUserName: "Bilal Rana" }]);
+  assert.equal(called("linkBayutAgent").length, 0);
+});
+
+test("a colleague's profile, an unknown one or no connection is refused", async () => {
+  keepUsers(MINE_USERS);
+  assert.equal((await json(STAFF, "PUT", "/my-bayut", { bayutUserId: 9 })).status, 409, "Bayut not connected");
+  answers.bayutConnectionView = SAVED;
+  answers.myBayut = { email: "aisha@sfs.ae", link: null, request: null, takenUserIds: [7], leads: { bayut: 0, past: 0 } };
+  assert.equal((await json(STAFF, "PUT", "/my-bayut", { bayutUserId: 7 })).status, 409);
+  assert.equal((await json(STAFF, "PUT", "/my-bayut", { bayutUserId: 4040 })).status, 400);
+  for (const bad of [{}, { bayutUserId: "9" }, { bayutUserId: -1 }]) assert.equal((await json(STAFF, "PUT", "/my-bayut", bad)).status, 400);
+  assert.equal(called("linkBayutAgent").length + called("requestBayutLink").length, 0);
+});
+
+test("cancelling my request; an admin or a preview has no 'my Bayut' to change", async () => {
+  assert.equal((await json(STAFF, "DELETE", "/my-bayut")).status, 200);
+  assert.deepEqual(called("cancelBayutLinkRequest")[0], [SFS.id, "emp-aisha"]);
+  for (const scope of [ADMIN, PREVIEW]) {
+    assert.equal((await json(scope, "GET", "/my-bayut")).status, 403);
+    assert.equal((await json(scope, "PUT", "/my-bayut", { bayutUserId: 9 })).status, 403);
+  }
+});
+
+test("Portal settings lists the requests; an admin's yes links and brings the leads; no is a decline", async () => {
+  answers.bayutConnectionView = SAVED;
+  keepUsers(MINE_USERS);
+  answers.bayutLinkRequests = [{ employeeId: "emp-bilal", employeeName: "Bilal Rana", bayutUserId: 8, bayutUserName: "Bilal Rana", requestedAt: "2026-12-17T08:00:00.000Z" }];
+  const view = await (await json(ADMIN, "GET", "/portal-settings")).json();
+  assert.deepEqual(view.bayut.requests, answers.bayutLinkRequests);
+  answers.linkBayutAgent = true;
+  assert.equal((await json(ADMIN, "PUT", "/portal-settings/bayut/agents/emp-bilal", { bayutUserId: 8 })).status, 200);
+  assert.deepEqual(called("claimBayutLeads")[0], [SFS.id, "emp-bilal"]);
+  assert.equal((await json(ADMIN, "DELETE", "/portal-settings/bayut/requests/emp-bilal")).status, 200);
+  assert.deepEqual(called("cancelBayutLinkRequest")[0], [SFS.id, "emp-bilal"]);
+  assert.equal((await json(STAFF, "DELETE", "/portal-settings/bayut/requests/emp-bilal")).status, 403);
 });

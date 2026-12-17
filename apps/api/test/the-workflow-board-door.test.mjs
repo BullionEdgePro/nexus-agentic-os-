@@ -26,6 +26,12 @@ const stub = (name) => async (...args) => {
 
 mock.module("@nexus/db", {
   exports: {
+    // Connect my Bayut (17 Dec 2026): checked in the-bayut-door.test.mjs.
+    myBayut: async () => { throw new Error("myBayut is not part of this test"); },
+    requestBayutLink: async () => { throw new Error("requestBayutLink is not part of this test"); },
+    cancelBayutLinkRequest: async () => { throw new Error("cancelBayutLinkRequest is not part of this test"); },
+    bayutLinkRequests: async () => [],
+    claimBayutLeads: async () => 0,
     // The Add unit form, Clients and tags (7 Dec 2026): not reached by this file's routes.
     addClient: async () => { throw new Error("addClient is not part of this test"); },
     // Proposals (16 Dec 2026): checked in a-proposal-goes-to-the-client.

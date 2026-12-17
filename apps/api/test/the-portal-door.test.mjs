@@ -22,6 +22,12 @@ const stub = (name) => async (...args) => {
 
 mock.module("@nexus/db", {
   exports: {
+    // Connect my Bayut (17 Dec 2026): checked in the-bayut-door.test.mjs.
+    myBayut: async () => { throw new Error("myBayut is not part of this test"); },
+    requestBayutLink: async () => { throw new Error("requestBayutLink is not part of this test"); },
+    cancelBayutLinkRequest: async () => { throw new Error("cancelBayutLinkRequest is not part of this test"); },
+    bayutLinkRequests: async () => [],
+    claimBayutLeads: async () => 0,
     // The Add unit form, Clients and tags (7 Dec 2026): not reached by this file's routes.
     addClient: async () => { throw new Error("addClient is not part of this test"); },
     // Proposals (16 Dec 2026): checked in a-proposal-goes-to-the-client.
@@ -279,7 +285,7 @@ test("an admin reads and sets the ORN and the feed address", async () => {
     lastReadBy: "BayutBot",
     agents: [{ id: "emp-aisha", name: "Aisha Khan", brn: "45678" }],
     propertyFinder: { saved: false, environment: null, keyEnding: null, checkedAt: null, checkError: null, listingCallsReady: false },
-    bayut: { saved: false, agencyName: null, tokenEnding: null, checkedAt: null, checkError: null, users: [], links: [] },
+    bayut: { saved: false, agencyName: null, tokenEnding: null, checkedAt: null, checkError: null, users: [], links: [], requests: [] },
     bayutImport: { on: false, ranAt: null, cards: 0 },
   });
   res = await json(OPERATOR, "PATCH", "/portal-settings", { orn: "12AB" });

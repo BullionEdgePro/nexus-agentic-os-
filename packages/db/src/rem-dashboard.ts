@@ -134,7 +134,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
            coalesce(sum(${AMOUNT}) filter (where l.status = 'sale_closed' and l.status_changed_at > $5::timestamptz - ($7::int * interval '1 day')), 0) as rev_now,
            coalesce(sum(${AMOUNT}) filter (where l.status = 'sale_closed' and l.status_changed_at <= $5::timestamptz - ($7::int * interval '1 day')
                               and l.status_changed_at > $5::timestamptz - ($7::int * 2 * interval '1 day')), 0) as rev_before,
-           count(*) filter (where l.status = 'uncontacted')::int as uncontacted,
+           count(*) filter (where l.status = 'uncontacted' and not l.from_history)::int as uncontacted,
            coalesce(sum(${AMOUNT}) filter (where l.status in ('negotiating', 'qualified')), 0) as pending_aed
          from captured_leads l left join property_units u on u.id = l.unit_id
         where l.organization_id = $1 and ${SEES}`,

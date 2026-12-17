@@ -45,6 +45,7 @@ const view = (over = {}) =>
     onCheckBayut: noop,
     onDisconnectBayut: noop,
     onLinkBayutAgent: noop,
+    onDeclineBayutRequest: noop,
   });
 
 test("only an admin sees the Portal settings button", () => {
@@ -143,3 +144,18 @@ test("the secret is emptied after saving, and disconnect asks first", () => {
   assert.equal(PF_DISCONNECT_WARNING, "Nexus stops updating Property Finder. Listings already there stay until removed in PF Expert.");
   assert.match(src, /window\.confirm\(PF_DISCONNECT_WARNING\)/);
 });
+
+test("Connect my Bayut requests (17 Dec 2026): who asked for which profile, with Approve and Decline", () => {
+  const bayut = {
+    saved: true, agencyName: "SFS", tokenEnding: "0c4a", checkedAt: null, checkError: null,
+    users: [{ id: 8, name: "Bilal Rana", email: null }], links: [],
+    requests: [{ employeeId: "e2", employeeName: "Bilal Ahmed", bayutUserId: 8, bayutUserName: "Bilal Rana", requestedAt: "2026-12-17T08:00:00.000Z" }],
+  };
+  const html = view({ bayut });
+  assert.match(html, /Asked to connect their Bayut/);
+  assert.match(html, /Bilal Ahmed[\s\S]*Bilal Rana/);
+  assert.match(html, />Approve</);
+  assert.match(html, />Decline</);
+  assert.doesNotMatch(view({ bayut: { ...bayut, requests: [] } }), /Asked to connect their Bayut/);
+});
+
