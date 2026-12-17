@@ -26,9 +26,11 @@ import {
   type LeadReportSchedule,
   type LeadFollowUp,
   type LeadRights,
+  type LeadTotals,
 } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
-import { LeadFormsEditor, LeadList, type TeamPick } from "./leads-view";
+import { LeadFormsEditor, type TeamPick } from "./leads-view";
+import { LeadPanel, LeadTable } from "./leads-table";
 import { LeadReports, StatusWall, leadsShown, type LeadFilter, type StatusPick } from "./lead-status-view";
 import { ReportEmailCard } from "./report-email-card";
 import { FollowUpsCard } from "./follow-ups-card";
@@ -55,6 +57,12 @@ export default function LeadsPage() {
   const slug = (!known ? null : isOperator ? (picked ?? (BUSINESSES_WITH_WORKFLOW[0] as BusinessSlug | undefined) ?? null) : (mySlug as BusinessSlug | null)) as BusinessSlug | null;
   const setSlug = setPicked;
   const [leads, setLeads] = useState<CapturedLead[] | null>(null);
+  // REM polish (17 Dec 2026): the tiles count every lead the viewer may see, not only the page loaded.
+  const [totals, setTotals] = useState<LeadTotals | null>(null);
+  // REM's three tabs and the lead open in the right-hand panel.
+  const [tab, setTab] = useState<"leads" | "reports" | "settings">("leads");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [businessMailbox, setBusinessMailbox] = useState<boolean | undefined>(undefined);
   // REM's filters (16 Dec 2026): the status wall, source, hot / warm / cold and a search.
   const [filter, setFilter] = useState<LeadFilter>({ status: "all", source: "all", temperature: "all", q: "" });
   const [report, setReport] = useState<LeadReport | null>(null);
@@ -89,6 +97,7 @@ export default function LeadsPage() {
     try {
       const [l, r] = await Promise.all([getLeads(slug), getLeadReport(slug, 30).catch(() => null)]);
       setLeads(l.leads);
+      setTotals(l.totals ?? null);
       setAdmin(l.admin);
       setRights(l.rights ?? { assign: false, settings: false, team: false });
       setReport(r ? r.report : null);
@@ -97,7 +106,10 @@ export default function LeadsPage() {
           .then((m) => setMailSchedule(m.schedule))
           .catch(() => setMailSchedule(null));
         getLeadSequences(slug)
-          .then((r) => setFollowUps(r.sequences))
+          .then((r) => {
+            setFollowUps(r.sequences);
+            setBusinessMailbox(r.businessMailbox);
+          })
           .catch((err) => setFollowMessage(readableError(err)));
         setForms((await getLeadForms(slug)).forms);
       }
@@ -133,8 +145,18 @@ export default function LeadsPage() {
           problem ? null : <PageLoading />
         ) : (
           <>
+            <nav className="rem-tabs" role="tablist" aria-label="Leads">
+              {(
+                [["leads", "Leads"], ["reports", "Reports"], ...(runsSettings ? [["settings", "Settings"]] : [])] as [typeof tab, string][]
+              ).map(([k, w]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => setTab(k)}>
+                  {w}
+                </button>
+              ))}
+            </nav>
+            {tab === "leads" ? (
             <section className="wf-window-part">
-              <StatusWall totals={leadTotals(leads)} value={filter.status} onPick={(status) => setFilter((f) => ({ ...f, status }))} />
+              <StatusWall totals={totals ?? leadTotals(leads)} value={filter.status} onPick={(status) => setFilter((f) => ({ ...f, status }))} />
               <div className="ld-filters">
                 <input
                   type="search"
@@ -172,24 +194,44 @@ export default function LeadsPage() {
                   ))}
                 </div>
               </div>
-              <h2 className="wf-live-title">New leads first</h2>
-              <LeadList
-                leads={leadsShown(leads, filter)}
-                viewerId={myEmployeeId ?? null}
-                admin={admin || isOperator || businessAdmin}
-                teamLead={rights.team}
-                canAssign={rights.assign}
-                team={team}
-                onTake={(id) => void act(takeLead(slug, id))}
-                onContacted={(id) => void act(markLeadContacted(slug, id))}
-                onAssign={(id, e) => void act(assignLead(slug, id, e))}
-                onStatus={(id, change) => void act(setLeadStatus(slug, id, change))}
-              />
+              {(() => {
+                const shown = leadsShown(leads, filter);
+                const opened = openId ? leads.find((l) => l.id === openId) ?? null : null;
+                return (
+                  <div className={`ld-split${opened ? " open" : ""}`}>
+                    <LeadTable leads={shown} selectedId={opened?.id ?? null} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />
+                    {opened ? (
+                      <LeadPanel
+                        lead={opened}
+                        viewerId={myEmployeeId ?? null}
+                        admin={admin || isOperator || businessAdmin}
+                        teamLead={rights.team}
+                        canAssign={rights.assign}
+                        team={team}
+                        onTake={(id) => void act(takeLead(slug, id))}
+                        onContacted={(id) => void act(markLeadContacted(slug, id))}
+                        onAssign={(id, e) => void act(assignLead(slug, id, e))}
+                        onStatus={(id, change) => void act(setLeadStatus(slug, id, change))}
+                        onClose={() => setOpenId(null)}
+                      />
+                    ) : null}
+                  </div>
+                );
+              })()}
             </section>
-            {report ? (
+            ) : null}
+            {tab === "reports" ? (
+              report ? (
+                <section className="wf-window-part">
+                  <LeadReports report={report} admin={admin || isOperator || businessAdmin || rights.team} />
+                </section>
+              ) : (
+                <p className="wf-board-empty">The reports could not be loaded. Try again in a moment.</p>
+              )
+            ) : null}
+            {tab === "settings" && runsSettings ? (
               <section className="wf-window-part">
-                <h2 className="wf-live-title">Leads reports</h2>
-                <LeadReports report={report} admin={admin || isOperator || businessAdmin || rights.team} />
+                <h2 className="wf-live-title">Report email and follow-ups</h2>
                 {runsSettings ? (
                   <ReportEmailCard
                     key={JSON.stringify(mailSchedule)}
@@ -224,6 +266,7 @@ export default function LeadsPage() {
                 {runsSettings ? (
                   <FollowUpsCard
                     sequences={followUps}
+                    businessMailbox={businessMailbox}
                     busy={followBusy}
                     message={followMessage}
                     onSave={(id, fields, done) => {
@@ -255,7 +298,7 @@ export default function LeadsPage() {
                 ) : null}
               </section>
             ) : null}
-            {runsSettings ? (
+            {tab === "settings" && runsSettings ? (
               <section className="wf-window-part">
                 <h2 className="wf-live-title">Lead forms</h2>
                 <p className="wf-board-empty">

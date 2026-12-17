@@ -3,7 +3,7 @@
 import { readableError } from "@/lib/api";
 import { useState } from "react";
 import QRCode from "qrcode";
-import { LEAD_FINISHED, LEAD_MODE_WORDS, LEAD_MODES, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode, type LeadStatusChange } from "@nexus/shared";
+import { LEAD_FINISHED, LEAD_MODE_WORDS, LEAD_MODES, telLink, whatsappLink, type CapturedLead, type LeadFormFields, type LeadFormView, type LeadMode, type LeadStatusChange } from "@nexus/shared";
 import { StatusControls } from "./lead-status-view";
 
 /**
@@ -81,8 +81,8 @@ export function LeadList(props: {
                   WhatsApp
                 </a>
               ) : null}
-              {l.phone ? (
-                <a className="kit-pill quiet" href={`tel:+${l.phone}`}>
+              {telLink(l.phone) ? (
+                <a className="kit-pill quiet" href={telLink(l.phone) ?? undefined}>
                   Call
                 </a>
               ) : null}
