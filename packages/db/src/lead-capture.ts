@@ -366,17 +366,26 @@ const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
                or (l.assigned_employee_id is null and f.mode in ('rotation', 'one') and ${emp}::uuid is not null))`;
 
 /**
+ * Which leads a list shows (REM's side menu, 17 Dec 2026): Leads are the live
+ * ones, Pool Leads the live ones nobody has yet, and Data Leads the past
+ * enquiries brought in from each agent's Bayut history.
+ */
+export type LeadView = "live" | "pool" | "data";
+const viewOf = (view: LeadView | undefined) =>
+  view === "data" ? "l.from_history" : view === "pool" ? "not l.from_history and l.assigned_employee_id is null" : "not l.from_history";
+
+/**
  * REM's tiles (REM polish, 17 Dec 2026): a count and an AED total per status
  * over EVERY lead the viewer sees, not only the newest 200 the list loads.
  */
-export async function capturedLeadTotals(organizationId: string, viewer: Viewer): Promise<{ all: LeadTotal; byStatus: Record<LeadStatusKey, LeadTotal> }> {
+export async function capturedLeadTotals(organizationId: string, viewer: Viewer, opts: { view?: LeadView } = {}): Promise<{ all: LeadTotal; byStatus: Record<LeadStatusKey, LeadTotal> }> {
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
       `select l.status, count(*)::int as n, coalesce(sum(${LEAD_AMOUNT}), 0) as amount
          from captured_leads l
          join lead_forms f on f.id = l.form_id
          left join property_units u on u.id = l.unit_id
-        where l.organization_id = $1 and ${seesLead("$2", "$3", "$4")}
+        where l.organization_id = $1 and ${seesLead("$2", "$3", "$4")} and ${viewOf(opts.view)}
         group by l.status`,
       [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
     );
@@ -394,11 +403,12 @@ export async function capturedLeadTotals(organizationId: string, viewer: Viewer)
 }
 
 /** Newest first. Staff see their own leads and the open ones they may take; an admin sees all. */
-export async function capturedLeads(organizationId: string, viewer: Viewer, limit = 200): Promise<CapturedLead[]> {
+export async function capturedLeads(organizationId: string, viewer: Viewer, opts: { view?: LeadView } = {}): Promise<CapturedLead[]> {
+  const limit = 200;
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
       `${LEAD_SELECT}
-        where l.organization_id = $1 and ${seesLead("$2", "$3", "$5")}
+        where l.organization_id = $1 and ${seesLead("$2", "$3", "$5")} and ${viewOf(opts.view)}
         order by (l.contacted_at is null) desc, l.created_at desc
         limit $4`,
       [organizationId, viewer.seesAll, viewer.employeeId, limit, viewer.team ?? []]

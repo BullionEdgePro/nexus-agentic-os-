@@ -30,7 +30,8 @@ test("Clients sits next to Customers, only for businesses with the workflow boar
   assert.ok(clients, "a Clients door");
   assert.equal(clients.label, "Clients");
   assert.equal(clients.needsWorkflow, true);
-  const people = NAV_GROUPS.find((g) => g.title === "People").hrefs;
+  // REM's Clients management section since 17 Dec 2026.
+  const people = NAV_GROUPS.find((g) => g.title === "Clients management").hrefs;
   assert.equal(people.indexOf("/deck/clients"), people.indexOf("/deck/customers") + 1);
 });
 

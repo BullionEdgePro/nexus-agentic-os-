@@ -5,6 +5,7 @@ import { BUSINESSES_WITH_WORKFLOW, LEAD_STATUSES, leadTotals, type BusinessSlug,
 import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
+import { leadPageFromSearch, type LeadView } from "@/lib/menu-links";
 import {
   assignLead,
   getLeadForms,
@@ -61,6 +62,8 @@ export default function LeadsPage() {
   const [totals, setTotals] = useState<LeadTotals | null>(null);
   // REM's three tabs and the lead open in the right-hand panel.
   const [tab, setTab] = useState<"leads" | "reports" | "settings">("leads");
+  // REM's Pool leads and Data leads (side menu, 17 Dec 2026): the same list, narrowed.
+  const [view, setView] = useState<LeadView>("live");
   const [openId, setOpenId] = useState<string | null>(null);
   const [businessMailbox, setBusinessMailbox] = useState<boolean | undefined>(undefined);
   // REM's filters (16 Dec 2026): the status wall, source, hot / warm / cold and a search.
@@ -83,6 +86,10 @@ export default function LeadsPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    // The side menu's doors: ?view=pool|data and ?tab=reports|settings.
+    const page = leadPageFromSearch(window.location.search);
+    setView(page.view);
+    setTab(page.tab);
     const asked = params.get("business");
     if (asked) setSlug(asked as BusinessSlug);
     // The dashboard's status tiles open Leads on that status.
@@ -95,7 +102,7 @@ export default function LeadsPage() {
   const load = useCallback(async () => {
     if (!slug) return;
     try {
-      const [l, r] = await Promise.all([getLeads(slug), getLeadReport(slug, 30).catch(() => null)]);
+      const [l, r] = await Promise.all([getLeads(slug, view), getLeadReport(slug, 30).catch(() => null)]);
       setLeads(l.leads);
       setTotals(l.totals ?? null);
       setAdmin(l.admin);
@@ -121,7 +128,22 @@ export default function LeadsPage() {
     } catch (err) {
       setProblem(readableError(err));
     }
-  }, [slug]);
+  }, [slug, view]);
+
+  /** Live, pool or data leads, in place: the address follows, so the menu highlights the right door. */
+  const setAddress = (key: "view" | "tab", value: string | null) => {
+    const params = new URLSearchParams(window.location.search);
+    if (value === null) params.delete(key);
+    else params.set(key, value);
+    const q = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${q ? `?${q}` : ""}${window.location.hash}`);
+    window.dispatchEvent(new Event("nexus:address"));
+  };
+  const pickView = (next: LeadView) => {
+    setView(next);
+    setLeads(null);
+    setAddress("view", next === "live" ? null : next);
+  };
 
   useEffect(() => {
     if (known) void load();
@@ -149,13 +171,29 @@ export default function LeadsPage() {
               {(
                 [["leads", "Leads"], ["reports", "Reports"], ...(runsSettings ? [["settings", "Settings"]] : [])] as [typeof tab, string][]
               ).map(([k, w]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => setTab(k)}>
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : undefined} onClick={() => (setTab(k), setAddress("tab", k === "leads" ? null : k))}>
                   {w}
                 </button>
               ))}
             </nav>
             {tab === "leads" ? (
             <section className="wf-window-part">
+              {/* REM's three lists (side menu, 17 Dec 2026), switched in place. */}
+              <div className="kit-pills ld-views" role="group" aria-label="Which leads">
+                {(
+                  [
+                    ["live", "Live leads"],
+                    ["pool", "Pool leads"],
+                    ["data", "Data leads"],
+                  ] as const
+                ).map(([k, w]) => (
+                  <button key={k} type="button" className="kit-pill quiet" aria-pressed={view === k} onClick={() => pickView(k)}>
+                    {w}
+                  </button>
+                ))}
+              </div>
+              {view === "pool" ? <p className="wf-board-hint">Leads nobody has yet. Press Take it to make one yours.</p> : null}
+              {view === "data" ? <p className="wf-board-hint">Past enquiries brought in from each agent&apos;s Bayut history.</p> : null}
               <StatusWall totals={totals ?? leadTotals(leads)} value={filter.status} onPick={(status) => setFilter((f) => ({ ...f, status }))} />
               <div className="ld-filters">
                 <input

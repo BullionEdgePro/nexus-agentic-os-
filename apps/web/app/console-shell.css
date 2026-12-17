@@ -139,6 +139,19 @@ html[data-theme="dark"] .deck-root.shell .shell-rail {
   color: var(--dock-ink);
   background: none;
 }
+/* The product pill beside the name (17 Dec 2026), as CRM sidebars carry. */
+.deck-root.shell .rail-brand-pill {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: #E3F2FD;
+  color: #0A4879;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+}
+html[data-theme="dark"] .deck-root.shell .rail-brand-pill { background: rgba(227, 242, 253, 0.14); color: #BBDDF7; }
 
 .deck-root.shell .rail-collapse {
   display: grid;
@@ -186,17 +199,67 @@ html[data-rail="icons"] .deck-root.shell .rail-collapse svg { transform: scaleX(
 }
 
 /* ---------- section headings and links ---------- */
+/* REM's section headings (17 Dec 2026): small capitals with a chevron, a
+   button that folds the section's doors away and opens them again. */
 .deck-root.shell .rail-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   font-family: var(--mono);
   font-size: 10.5px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--dock-ink) 50%, transparent);
+  text-align: left;
+  color: color-mix(in srgb, var(--dock-ink) 52%, transparent);
+  cursor: pointer;
   /* Tighter (27 Nov 2026, staff-first piece 6): rows 48→38px, headings
-     35→26px, so a staff menu fits a 768px laptop with More folded. */
+     35→26px, so a staff menu fits a 768px laptop. */
   padding: 9px 12px 3px;
+  transition: color .16s;
 }
+.deck-root.shell .rail-group:hover { color: var(--dock-ink); }
+.deck-root.shell .rail-group:focus-visible { outline: 2px solid #C9A96E; outline-offset: 1px; }
+.deck-root.shell .rail-group-chev { width: 14px; height: 14px; flex: 0 0 14px; transition: transform .2s; }
+.deck-root.shell .rail-group[aria-expanded="false"] .rail-group-chev { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .deck-root.shell .rail-group-chev { transition: none; }
+}
+
+/* REM's pin (17 Dec 2026): over the right end of the door before it, shown on
+   hover or keyboard focus, and always once pinned. It takes no room of its own:
+   it lifts itself up onto its door's row. */
+.deck-root.shell .rail-pin {
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -32px 8px 6px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--paper);
+  color: color-mix(in srgb, var(--dock-ink) 55%, transparent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .14s, color .14s;
+}
+.deck-root.shell .rail-pin svg { width: 15px; height: 15px; display: block; }
+.deck-root.shell .shell-rail a:hover + .rail-pin,
+.deck-root.shell .rail-pin:hover,
+.deck-root.shell .rail-pin:focus-visible { opacity: 1; }
+.deck-root.shell .rail-pin:hover { color: var(--dock-ink); }
+.deck-root.shell .rail-pin:focus-visible { outline: 2px solid #C9A96E; outline-offset: 1px; }
+.deck-root.shell .rail-pin[aria-pressed="true"] { opacity: 1; background: transparent; color: #0A66C2; }
+.deck-root.shell .rail-pin[aria-pressed="true"] svg path:first-child { fill: currentColor; }
+.deck-root.shell .shell-rail a.on + .rail-pin { background: var(--dock-pill); }
 .deck-root.shell .rail-brand-row + .rail-search + .rail-group { padding-top: 4px; }
 
 .deck-root.shell .shell-rail a:not(.rail-brand) {
@@ -223,54 +286,22 @@ html[data-rail="icons"] .deck-root.shell .rail-collapse svg { transform: scaleX(
   outline-offset: 1px;
 }
 
-/* Staff: the doors past the day's work wait under More (27 Nov 2026,
-   staff-first piece 6). It reads like a door, and its arrow turns when open. */
-.deck-root.shell .rail-more {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  margin-top: 6px;
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  color: color-mix(in srgb, var(--dock-ink) 72%, transparent);
-  font: inherit;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: color .16s, background-color .16s;
-}
-.deck-root.shell .rail-more:hover { color: var(--dock-ink); background: var(--dock-wash); }
-.deck-root.shell .rail-more:focus-visible { outline: 2px solid #C9A96E; outline-offset: 1px; }
-.deck-root.shell .rail-more .rail-more-chev { transform-origin: 12px 12px; transition: transform .2s; }
-.deck-root.shell .rail-more[aria-expanded="true"] .rail-more-chev { transform: rotate(180deg); }
-html[data-rail="icons"] .deck-root.shell .rail-more { justify-content: center; padding: 6px; }
-html[data-rail="icons"] .deck-root.shell .rail-more .rail-label { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .deck-root.shell .rail-more .rail-more-chev { transition: none; }
-}
-/* ---------- the icons: glass tiles, a colour per section ----------
-   Each icon sits in a small rounded glass tile, like an app on an iPhone
-   home screen (the owner's choice, 1 Nov 2026): a gradient from a lit top to
-   a deep base, a bright inner edge on top, a soft shadow under, and a sheen
-   over the upper half. The colour is the section's (toneOf in lib/nav.tsx),
-   so Home, Work, People... read at a glance. */
-.rail-icon {
-  --tile-a: #64748B;
-  --tile-b: #475569;
-  --tile-ink: #F4F7FB;
-}
-.rail-icon[data-tone="home"] { --tile-a: #178BD6; --tile-b: #0A66C2; --tile-ink: #FFFFFF; }
-.rail-icon[data-tone="work"] { --tile-a: #2B74E0; --tile-b: #1550B8; --tile-ink: #FFFFFF; }
-.rail-icon[data-tone="people"] { --tile-a: #6E7CF0; --tile-b: #4338CA; --tile-ink: #FFFFFF; }
-.rail-icon[data-tone="grow"] { --tile-a: #E2C894; --tile-b: #C9A96E; --tile-ink: #052844; }
-.rail-icon[data-tone="ai-agent"] { --tile-a: #8E70C8; --tile-b: #5B4290; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="insights"] { --tile-a: #3F8A9B; --tile-b: #24606D; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="admin"] { --tile-a: #0A4879; --tile-b: #052844; --tile-ink: #FFFFFF; }
-.rail-icon[data-tone="you"] { --tile-a: #C76A84; --tile-b: #92405A; --tile-ink: #F4F7FB; }
-.rail-icon[data-tone="other"] { --tile-a: #64748B; --tile-b: #475569; --tile-ink: #FFFFFF; }
+/* ---------- the icons: soft tiles, a colour per door ----------
+   REM's look (17 Dec 2026): each icon sits on a small rounded tint with the
+   line drawn in the same colour's deep shade, and neighbours step through the
+   palette (toneOf in lib/nav.tsx). Every pair is at least 3:1, the bar for a
+   meaningful graphic (WCAG 1.4.11). At night the tint darkens and the line
+   lightens. Before this they were glass tiles, one colour per section. */
+.rail-icon { --tile-bg: #EEF2F6; --tile-ink: #475569; }
+.rail-icon[data-tone="blue"] { --tile-bg: #E3F0FD; --tile-ink: #1260B5; }
+.rail-icon[data-tone="violet"] { --tile-bg: #EFE9FC; --tile-ink: #6236C4; }
+.rail-icon[data-tone="teal"] { --tile-bg: #DFF5F2; --tile-ink: #0F766E; }
+.rail-icon[data-tone="amber"] { --tile-bg: #FDF1DC; --tile-ink: #A15C07; }
+.rail-icon[data-tone="rose"] { --tile-bg: #FCE7EC; --tile-ink: #BE2350; }
+.rail-icon[data-tone="green"] { --tile-bg: #E3F6E8; --tile-ink: #1E7B3A; }
+.rail-icon[data-tone="indigo"] { --tile-bg: #E6E9FC; --tile-ink: #3B44C4; }
+.rail-icon[data-tone="orange"] { --tile-bg: #FDEADF; --tile-ink: #B6460F; }
+.rail-icon[data-tone="other"] { --tile-bg: #EEF2F6; --tile-ink: #475569; }
 
 .deck-root.shell .rail-icon {
   position: relative;
@@ -279,33 +310,18 @@ html[data-rail="icons"] .deck-root.shell .rail-more .rail-label { display: none;
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--tile-ink);
-  background: linear-gradient(180deg, var(--tile-a) 0%, var(--tile-b) 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 rgba(2, 10, 20, 0.25),
-    0 4px 10px -4px rgba(2, 10, 20, 0.6);
+  background: var(--tile-bg);
   overflow: hidden;
 }
-/* The sheen: light caught on the upper half of the glass. */
-.deck-root.shell .rail-icon::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 52% 0;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0));
-  pointer-events: none;
+html[data-theme="dark"] .deck-root.shell .rail-icon {
+  color: var(--tile-bg);
+  background: color-mix(in srgb, var(--tile-ink) 38%, transparent);
 }
 .deck-root.shell .rail-icon svg { position: relative; z-index: 1; width: 17px; height: 17px; display: block; }
-/* The page you are on: its tile takes a dark ring on the cream pill, so even
-   the cream Grow tile stands out from it. */
-.deck-root.shell .shell-rail a.on .rail-icon {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -1px 0 rgba(2, 10, 20, 0.25),
-    0 0 0 2px rgba(5, 40, 68, 0.88),
-    0 6px 14px -4px rgba(2, 10, 20, 0.55);
-}
+/* The page you are on: its tile takes a ring in its own colour. */
+.deck-root.shell .shell-rail a.on .rail-icon { box-shadow: 0 0 0 1.5px var(--tile-ink); }
 @media (prefers-reduced-motion: no-preference) {
   .deck-root.shell .shell-rail a:not(.rail-brand) .rail-icon { transition: scale .16s var(--ease-out); }
   .deck-root.shell .shell-rail a:not(.rail-brand):hover .rail-icon { scale: 1.08; }
@@ -388,6 +404,31 @@ html[data-rail-from] .deck-root.shell .shell-rail:not([data-pill="ready"]) a.on:
   color: #C9A96E;
 }
 .deck-root .rail-foot-avatar svg { width: 18px; height: 18px; }
+/* REM's profile foot (17 Dec 2026): initials or the person's photo. */
+.deck-root .rail-foot-avatar { font-size: 13px; font-weight: 700; letter-spacing: 0.02em; overflow: hidden; }
+.deck-root .rail-foot-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.deck-root .rail-foot-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 0 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: color-mix(in srgb, var(--dock-ink, var(--ink)) 55%, transparent);
+}
+.deck-root.shell .rail-foot .rail-foot-version a {
+  display: inline;
+  padding: 0;
+  border-radius: 4px;
+  background: none;
+  color: #0A66C2;
+  font-family: var(--sans);
+  font-weight: 600;
+  text-decoration: none;
+}
+.deck-root.shell .rail-foot .rail-foot-version a:hover { background: none; text-decoration: underline; }
+html[data-theme="dark"] .deck-root.shell .rail-foot .rail-foot-version a { color: #8EC5F5; }
 .deck-root .rail-foot-text { display: flex; flex-direction: column; min-width: 0; }
 .deck-root .rail-foot-name { font-size: 13.5px; font-weight: 700; color: var(--dock-ink, var(--ink)); }
 .deck-root .rail-foot-role { font-size: 12px; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -409,11 +450,17 @@ html[data-rail="icons"] .deck-root.shell .shell-rail {
 }
 html[data-rail="icons"] .deck-root.shell .rail-brand-row { flex-direction: column; padding: 0 0 12px; }
 html[data-rail="icons"] .deck-root.shell .rail-wordmark,
-html[data-rail="icons"] .deck-root.shell .rail-group,
 html[data-rail="icons"] .deck-root.shell .rail-search-label,
 html[data-rail="icons"] .deck-root.shell .rail-search-kbd,
-html[data-rail="icons"] .deck-root .rail-foot-who { display: none; }
+html[data-rail="icons"] .deck-root .rail-foot-who,
+html[data-rail="icons"] .deck-root.shell .rail-brand-pill,
+html[data-rail="icons"] .deck-root.shell .rail-pin,
+html[data-rail="icons"] .deck-root .rail-foot-version { display: none; }
 html[data-rail="icons"] .deck-root.shell .rail-search { justify-content: center; padding: 10px; }
+/* A folded section must stay reachable when the names are hidden: its heading
+   shrinks to the chevron alone, with the name as its tooltip. */
+html[data-rail="icons"] .deck-root.shell .rail-group { justify-content: center; padding: 6px 0 2px; }
+html[data-rail="icons"] .deck-root.shell .rail-group-title { display: none; }
 html[data-rail="icons"] .deck-root.shell .shell-rail a:not(.rail-brand) { justify-content: center; padding: 6px; }
 html[data-rail="icons"] .deck-root .rail-foot { flex-direction: column; padding: 10px 0 0; }
 html[data-rail="icons"] .deck-root .rail-foot-controls { flex-direction: column; }
@@ -467,7 +514,9 @@ html[data-rail="icons"] .deck-root.shell .shell-rail a:not(.rail-brand):is(:hove
   .deck-root.shell .rail-group,
   .deck-root.shell .rail-search-label,
   .deck-root.shell .rail-search-kbd,
-  .deck-root .rail-foot-who { display: none; }
+  .deck-root .rail-foot-who,
+  .deck-root.shell .rail-pin,
+  .deck-root .rail-foot-version { display: none; }
   .deck-root.shell .rail-search { width: auto; margin: 0; padding: 11px; flex: 0 0 auto; }
   .deck-root.shell .shell-rail a:not(.rail-brand) { flex: 0 0 auto; padding: 6px; }
   .deck-root .rail-foot,

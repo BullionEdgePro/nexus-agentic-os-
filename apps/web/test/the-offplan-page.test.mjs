@@ -51,7 +51,8 @@ test("the editor shows the plan's running total and warns until it is 100%", () 
 test("the page is in the menu, loads the list and filters it", () => {
   const nav = readFileSync(new URL("../lib/nav.tsx", import.meta.url), "utf8");
   assert.match(nav, /href: "\/deck\/off-plan"/);
-  assert.match(nav, /"\/deck\/bayut", "\/deck\/off-plan"/);
+  // REM's Real estate management section (17 Dec 2026): the list, then its create form.
+  assert.match(nav, /"\/deck\/off-plan", "\/deck\/off-plan\?new=1"/);
   const page = readFileSync(new URL("../app/deck/off-plan/page.tsx", import.meta.url), "utf8");
   assert.match(page, /getOffPlanProjects\(slug\)/);
   assert.match(page, /offPlanShown\(/);

@@ -39,6 +39,7 @@ import {
 } from "@/lib/api";
 import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
 import { updatedLabel } from "@/lib/workflow/pulse";
+import { asksToAddUnit } from "@/lib/menu-links";
 import { offersOnlyMine } from "@/lib/workflow/board-layout";
 import { withParams } from "@/lib/workflow/board-link";
 import { glide } from "@/lib/motion";
@@ -87,6 +88,11 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   // mount, since the preview lives in this tab's sessionStorage.
   const [canEdit, setCanEdit] = useState(true);
   useEffect(() => setCanEdit(!viewingAs()), []);
+  // The side menu's Create property (?add=unit, 17 Dec 2026) opens Add a unit
+  // straight away; "View as staff" is look-only, so it does not.
+  useEffect(() => {
+    if (asksToAddUnit(window.location.search) && !viewingAs()) setAdding({ kind: "unit" });
+  }, []);
   // Portal settings are an admin's; "View as staff" sees what staff see.
   const [isAdmin, setIsAdmin] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);

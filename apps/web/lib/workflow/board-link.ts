@@ -17,10 +17,10 @@
 /** The Workflow panel's two views: the live picture, or the board staff work on. */
 export type WorkflowView = "picture" | "board";
 
-/** The view a link asks for: ?card=<id> or ?view=board is the Board; anything else asks for none. */
+/** The view a link asks for: ?card=<id>, ?view=board or ?add=unit (the menu's Create property) is the Board; anything else asks for none. */
 export function askedView(search: string): WorkflowView | undefined {
   const params = new URLSearchParams(search);
-  return params.has("card") || params.get("view") === "board" ? "board" : undefined;
+  return params.has("card") || params.get("view") === "board" || params.get("add") === "unit" ? "board" : undefined;
 }
 
 /**

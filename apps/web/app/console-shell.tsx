@@ -17,11 +17,8 @@ import { MotionBoot } from "./motion-boot";
 import { SoundToggle } from "./sound-toggle";
 import { play } from "@/lib/sound";
 import { RAIL_FROM_KEY, RAIL_KEY, readRailMode, type RailMode } from "@/lib/rail";
-import { NAV, activeHref, moreStartsOpen, railSections, toneOf, type RailSection } from "@/lib/nav";
-
-/** The browser's last choice for the staff menu's More (27 Nov 2026). */
-const MORE_KEY = "nexus.rail.more";
-import { deskFor, workflowFor } from "@nexus/shared";
+import { activeHref, readPins, railSections, sectionStartsOpen, togglePin, toneOf, visibleNav, type NavItem, type RailSection } from "@/lib/nav";
+import { NEXUS_VERSION } from "@/lib/whats-new";
 import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header-menus";
 import { fontVariables } from "@/lib/fonts";
 import { getMe, type Me } from "@/lib/api";
@@ -60,51 +57,55 @@ import "./motion.css";
  * items, not the geometry.
  */
 /**
- * The doors this person may open, in rail order: the dock's list, and since
- * 4 Nov 2026 also the phone's Menu (phone-menu.tsx), which a phone needs because
- * it hides the dock. One list, so the two can never disagree.
+ * The doors this person may open, in rail order (lib/nav.tsx since 17 Dec 2026,
+ * where it is tested): the dock's list and the phone's Menu, one list.
  */
-export function visibleNav(role: "operator" | "employee", mySlug: string | null) {
-  const items =
-    role === "operator"
-      ? NAV.filter((item) => !item.staffOnly)
-      : NAV.filter((item) => !item.operatorOnly)
-          .filter(
-            // The workflow audit only for staff whose business has a workflow drawn.
-            (item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null)
-          )
-          // The client desk only for staff whose business keeps one (1 Dec 2026).
-          .filter((item) => !item.needsDesk || (mySlug !== null && deskFor(mySlug) !== null));
-  return items.map((item) => ({ ...item, label: (role === "employee" && item.staffLabel) || item.label }));
+export { visibleNav };
+
+/** The browser's open/closed choice per menu section, and its pinned doors (17 Dec 2026). */
+const SECTIONS_KEY = "nexus.rail.sections";
+const PINS_KEY = "nexus.rail.pins";
+
+/** Initials for the profile foot's avatar: "Atif Ali" → "AA", "Admin" → "A". */
+function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? "?")[0]).toUpperCase();
 }
 
-export function RailLinks({ role, mySlug = null }: { role: "operator" | "employee"; mySlug?: string | null }) {
-  const pathname = usePathname();
-  const current = activeHref(pathname);
+export function RailLinks({ role, mySlug = null, email = null }: { role: "operator" | "employee"; mySlug?: string | null; email?: string | null }) {
+  const pathname = usePathname() ?? "";
+  // The query picks a narrower door (Pool leads is /deck/leads?view=pool). Read
+  // in the browser, not through useSearchParams, which would stop every page
+  // from rendering ahead of time; a page that changes its own address in place
+  // says so with "nexus:address".
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const read = () => setSearch(window.location.search);
+    read();
+    window.addEventListener("popstate", read);
+    window.addEventListener("nexus:address", read);
+    return () => {
+      window.removeEventListener("popstate", read);
+      window.removeEventListener("nexus:address", read);
+    };
+  }, [pathname]);
+  const current = activeHref(pathname, search);
 
-  // An employee never sees a door they cannot open.
-  //
-  // `operatorOnly` was declared on three entries and read by nothing, so the
-  // rail offered every employee Broadcasts, Team activity and Agent quality —
-  // each of which the API refuses with a 403. A menu of closed doors is worse
-  // than a shorter menu: it teaches the person that the product is broken
-  // rather than that the screen is not theirs.
-  // Both directions, for the same reason: a door that answers "this is not
-  // yours" teaches that the product is broken rather than that the screen is
-  // somebody else's.
-  const labelFor = (item: (typeof NAV)[number]) => (role === "employee" && item.staffLabel) || item.label;
-
+  // An employee never sees a door they cannot open (visibleNav): a door that
+  // answers "this is not yours" teaches that the product is broken rather than
+  // that the screen is somebody else's.
+  const labelFor = (item: NavItem) => item.label;
   const visible = visibleNav(role, mySlug);
 
   // Whether a staff member is their business's admin (migration 119) is read
   // from Me, which the API answers from the staff record -- never the cookie.
-  const [me, setMe] = useState<Pick<Me, "businessAdmin" | "businessName"> | null>(null);
+  const [me, setMe] = useState<Pick<Me, "businessAdmin" | "businessName" | "email" | "fullName" | "avatarUrl"> | null>(null);
   useEffect(() => {
     if (role !== "employee") return;
     let cancelled = false;
     getMe()
       .then((fresh) => {
-        if (!cancelled) setMe({ businessAdmin: fresh.businessAdmin, businessName: fresh.businessName });
+        if (!cancelled) setMe({ businessAdmin: fresh.businessAdmin, businessName: fresh.businessName, email: fresh.email, fullName: fresh.fullName, avatarUrl: fresh.avatarUrl });
       })
       .catch(() => undefined);
     return () => {
@@ -112,113 +113,122 @@ export function RailLinks({ role, mySlug = null }: { role: "operator" | "employe
     };
   }, [role]);
   const foot = railFootLabel(role, me);
+  const shownName = (role === "employee" && me?.fullName) || foot.name;
+  const shownEmail = role === "employee" ? (me?.email ?? null) : email;
 
-  // The link itself, so the grouped run and the fallback render it identically.
-  const link = (item: (typeof NAV)[number]) => (
-    <a
-      key={item.href}
-      href={item.href}
-      title={labelFor(item)}
-      className={item.href === current ? "on" : undefined}
-      // The current page is announced, not merely coloured. A rail whose
-      // only "you are here" is a background swap says nothing to anyone
-      // navigating by keyboard or screen reader.
-      aria-current={item.href === current ? "page" : undefined}
-    >
-      {/* A glass tile in its section's colour, like an app on a home screen. */}
-      <span className="rail-icon" data-tone={toneOf(item.href)}>{item.icon}</span>
-      <span className="rail-label">{labelFor(item)}</span>
-      {item.href === "/deck/team-chat" ? <TeamChatBadge /> : null}
-      {item.href === "/deck/operators" && role === "employee" ? <AttentionBadge slug={mySlug} /> : null}
-    </a>
-  );
-
-  // Section by section, in the order the sections argue for (railSections in
-  // lib/nav.tsx): a section the role cannot see drops out, and a door no section
-  // claims still renders, under no heading. Everything past Home, Work and
-  // People waits under More (27 Nov 2026, staff-first piece 6; admins too, the
-  // same day) — a staff menu was 1289px on a 768px laptop. The doors stay direct
-  // children of the rail, so the sliding highlight (RailPill) still finds the
-  // current one.
-  const sections = railSections(visible);
-  const [moreOpen, setMoreOpen] = useState(() => moreStartsOpen(sections.more, current));
+  // REM's pin on hover: pinned doors sit in their own section at the top.
+  const [pins, setPins] = useState<string[]>([]);
   useEffect(() => {
-    if (moreStartsOpen(sections.more, current)) {
-      setMoreOpen(true);
-      return;
-    }
-    try { if (window.localStorage.getItem(MORE_KEY) === "1") setMoreOpen(true); } catch { /* blocked: stays closed */ }
-    // Recomputed per page; the list itself only changes with the role.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current]);
-  // The doors below More appear and go, so the highlight measures again.
-  useEffect(() => {
-    window.dispatchEvent(new Event("nexus:rail-relayout"));
-  }, [moreOpen]);
-  const toggleMore = () => {
-    const next = !moreOpen;
-    setMoreOpen(next);
-    try { window.localStorage.setItem(MORE_KEY, next ? "1" : "0"); } catch { /* blocked: not remembered */ }
+    const allowed = visibleNav(role, mySlug).map((item) => item.href);
+    try { setPins(readPins(window.localStorage.getItem(PINS_KEY), allowed)); } catch { /* blocked storage: no pins */ }
+  }, [role, mySlug]);
+  const pin = (href: string) => {
+    const next = togglePin(pins, href);
+    setPins(next);
+    try { window.localStorage.setItem(PINS_KEY, JSON.stringify(next)); } catch { /* blocked: this page only */ }
+    play("tick");
   };
 
-  const section = (s: RailSection<(typeof NAV)[number]>) => (
-    <Fragment key={s.title || "unfiled"}>
-      {/* A quiet section label, not a control — the heading names the run
-          below it and is skipped by the tab order and the screen reader,
-          which reach the links themselves. */}
-      {s.title ? (
-        <span className="rail-group" aria-hidden="true">
-          {s.title}
-        </span>
-      ) : null}
-      {s.items.map(link)}
-    </Fragment>
-  );
+  // REM's folding headings: each section's open or closed choice is kept; the
+  // section holding this page opens on arrival (sectionStartsOpen).
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try { const raw: unknown = JSON.parse(window.localStorage.getItem(SECTIONS_KEY) ?? "{}"); if (raw && typeof raw === "object" && !Array.isArray(raw)) setSaved(raw as Record<string, boolean>); } catch { /* blocked or unreadable: the defaults */ }
+  }, []);
+  const toggleSection = (title: string, open: boolean) => {
+    const next = { ...saved, [title]: !open };
+    setSaved(next);
+    setTouched((t) => ({ ...t, [title]: !open }));
+    try { window.localStorage.setItem(SECTIONS_KEY, JSON.stringify(next)); } catch { /* blocked: not remembered */ }
+  };
+  // Doors appear and go, so the sliding highlight measures again.
+  useEffect(() => {
+    window.dispatchEvent(new Event("nexus:rail-relayout"));
+  }, [saved, touched, pins]);
+
+  // A door, then its pin. The doors stay direct children of the rail, so the
+  // sliding highlight (RailPill) still finds the current one; the pin sits over
+  // the door's right end and shows on hover or keyboard focus.
+  const link = (item: NavItem) => {
+    const pinned = pins.includes(item.href);
+    return (
+      <Fragment key={item.href}>
+        <a
+          href={item.href}
+          title={labelFor(item)}
+          className={item.href === current ? "on" : undefined}
+          // The current page is announced, not merely coloured.
+          aria-current={item.href === current ? "page" : undefined}
+        >
+          {/* A soft tile in the door's own colour (toneOf). */}
+          <span className="rail-icon" data-tone={toneOf(item.href)}>{item.icon}</span>
+          <span className="rail-label">{labelFor(item)}</span>
+          {item.href === "/deck/team-chat" ? <TeamChatBadge /> : null}
+          {item.href === "/deck/operators" && role === "employee" ? <AttentionBadge slug={mySlug} /> : null}
+        </a>
+        <button
+          type="button"
+          className="rail-pin"
+          aria-pressed={pinned}
+          aria-label={`${pinned ? "Unpin" : "Pin"} ${labelFor(item)}`}
+          title={pinned ? "Unpin from the top" : "Pin to the top"}
+          onClick={() => pin(item.href)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 4h6l-1 5 3.5 3.5V14h-11v-1.5L10 9 9 4Z" />
+            <path d="M12 14v6" />
+          </svg>
+        </button>
+      </Fragment>
+    );
+  };
+
+  // Section by section, in REM's order (NAV_GROUPS): Main has no heading and is
+  // always open; every other heading folds its doors away.
+  const section = (s: RailSection<NavItem>) => {
+    const titled = s.title !== "" && s.title !== "Main";
+    const open = !titled || (s.title in touched ? touched[s.title] : sectionStartsOpen(s.title, s.items.map((i) => i.href), current, saved));
+    return (
+      <Fragment key={s.title || "unfiled"}>
+        {titled ? (
+          <button type="button" className="rail-group" aria-expanded={open} title={s.title} onClick={() => toggleSection(s.title, open)}>
+            <span className="rail-group-title">{s.title}</span>
+            <svg className="rail-group-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        ) : null}
+        {open ? s.items.map(link) : null}
+      </Fragment>
+    );
+  };
+
+  const sections = railSections(visible);
+  const pinned = pins.map((href) => visible.find((item) => item.href === href)).filter((item): item is NavItem => item !== undefined);
 
   return (
     <>
-      {sections.main.map(section)}
+      {pinned.length > 0 ? section({ title: "Pinned", items: pinned }) : null}
+      {[...sections.main, ...sections.more].map(section)}
 
-      {sections.more.length > 0 ? (
-        <button
-          type="button"
-          className="rail-more"
-          aria-expanded={moreOpen}
-          title={moreOpen ? "Fewer" : "More"}
-          onClick={toggleMore}
-        >
-          <span className="rail-icon" data-tone="other">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path className="rail-more-chev" d="m7 10 5 5 5-5" />
-            </svg>
-          </span>
-          <span className="rail-label">{moreOpen ? "Fewer" : "More"}</span>
-        </button>
-      ) : null}
-      {moreOpen ? sections.more.map(section) : null}
-
-      {/* The account, not a destination (22 Oct 2026): sign-out sat in the
-          list like a screen. It now closes the rail, under who is signed in.
-          Always a real link to a real route, working without JavaScript. */}
+      {/* REM's profile foot: who is signed in, the version and what changed.
+          Sign-out is always a real link to a real route, working without
+          JavaScript. */}
       <div className="rail-foot">
-        {/* Who is signed in gets a row of its own (2 Nov 2026): on one line
-            with the switches and Sign out, the name was squeezed to a sliver
-            and the sky switch drew over it. */}
         <span className="rail-foot-who">
           <span className="rail-foot-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              {role === "operator" ? (
-                <path d="M4 18h16M5 18l-1-9 4.5 3.5L12 6l3.5 6.5L20 9l-1 9" />
-              ) : (
-                <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 20a7 7 0 0 1 14 0" />
-              )}
-            </svg>
+            {role === "employee" && me?.avatarUrl ? <img src={me.avatarUrl} alt="" /> : initialsOf(shownName)}
           </span>
           <span className="rail-foot-text">
-            <span className="rail-foot-name">{foot.name}</span>
-            <span className="rail-foot-role">{foot.role}</span>
+            <span className="rail-foot-name">{shownName}</span>
+            <span className="rail-foot-role">{shownEmail || foot.role}</span>
           </span>
         </span>
+        <div className="rail-foot-version">
+          <span>Nexus v{NEXUS_VERSION}</span>
+          <a href="/deck/whats-new">What&apos;s new</a>
+        </div>
         {/* Light or dark, and sound on or off, beside the way out. */}
         <div className="rail-foot-controls">
           <ThemeToggle compact />
@@ -415,13 +425,19 @@ export function ConsoleShell({
             navigation, the glyph is only there to make a familiar one findable
             at a glance. */}
         <div className="rail-brand-row">
-          <a className="rail-brand" href="/" title="Nexus Agentic OS">
-            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path d="M16 2 3 9v14l13 7 13-7V9L16 2Z" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M16 9 9 12.5v7L16 23l7-3.5v-7L16 9Z" stroke="var(--signal)" strokeWidth="1.2" />
-              <circle cx="16" cy="16" r="2" fill="var(--signal)" />
+          {/* The Nexus mark (17 Dec 2026): two towers joined into an N, with a
+              gold keystone -- Nexus's own, in the clean style of the CRM
+              sidebars it sits beside, and a small pill for the product. */}
+          <a className="rail-brand" href="/" title="Nexus CRM">
+            <svg viewBox="0 0 32 32" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8.5 25V11l4-2.6V25" />
+              <path d="M19.5 25V9.6l4-2.6V25" />
+              <path d="m12.5 9 7 13" />
+              <path d="M5.5 25h21" />
+              <circle cx="23.5" cy="4.6" r="1.7" />
             </svg>
-            <span className="rail-wordmark">nexus</span>
+            <span className="rail-wordmark">Nexus</span>
+            <span className="rail-brand-pill">CRM</span>
           </a>
           {/* « shrinks the dock to icons; the theme switch moved to the foot. */}
           <RailCollapse />
@@ -444,7 +460,7 @@ export function ConsoleShell({
           <kbd className="rail-search-kbd" aria-hidden="true">⌘K</kbd>
         </button>
         <RailPill />
-        <RailLinks role={role} mySlug={me?.organizationSlug ?? null} />
+        <RailLinks role={role} mySlug={me?.organizationSlug ?? null} email={signedInAs ?? null} />
       </nav>
       <main className="shell-main">
         {/* The admin's tools on every page — search, work, notifications, account —

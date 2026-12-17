@@ -23,10 +23,10 @@ mock.module("@nexus/db", {
     staffAccess: async (org, emp) => (calls.push(["staffAccess", emp]), rights),
     leadVisible: async (org, viewer, id) => (calls.push(["leadVisible", viewer.team]), visible),
     assignLead: async (org, id, emp) => (calls.push(["assignLead", id, emp]), true),
-    capturedLeads: async (org, viewer) => (calls.push(["capturedLeads", viewer]), []),
+    capturedLeads: async (org, viewer, opts) => (calls.push(["capturedLeads", viewer, opts]), []),
     remDashboard: async () => ({}),
     saveLeadGoals: async () => ({}),
-    capturedLeadTotals: async () => ({ all: { count: 0, amountAed: 0 }, byStatus: {} }),
+    capturedLeadTotals: async (org, viewer, opts) => (calls.push(["capturedLeadTotals", viewer, opts]), { all: { count: 0, amountAed: 0 }, byStatus: {} }),
     listSequences: async () => [],
     leadForms: async () => [],
     reportSchedule: async () => ({ frequency: "off", recipients: [], lastSentAt: null, lastError: null }),
@@ -87,5 +87,16 @@ test("'Run lead settings' opens the follow-ups, forms and report email", async (
   rights = { permissions: ["manage_lead_settings"], ledTeamMemberIds: [] };
   for (const path of ["/sfs-international/lead-sequences", "/sfs-international/lead-forms", "/sfs-international/lead-report-schedule"]) {
     assert.equal((await send("GET", path)).status, 200, path);
+  }
+});
+
+test("REM's Pool and Data leads: the list passes ?view= through, and anything else is the live list", async () => {
+  rights = { permissions: [], ledTeamMemberIds: [] };
+  for (const [asked, view] of [["pool", "pool"], ["data", "data"], ["", "live"], ["everything", "live"]]) {
+    calls.length = 0;
+    const res = await send("GET", `/sfs-international/captured-leads${asked ? `?view=${asked}` : ""}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(calls.find((c) => c[0] === "capturedLeads")[2], { view }, asked);
+    assert.deepEqual(calls.find((c) => c[0] === "capturedLeadTotals")[2], { view }, asked);
   }
 });

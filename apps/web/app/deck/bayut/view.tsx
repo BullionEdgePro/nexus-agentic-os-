@@ -45,6 +45,7 @@ export function BayutListingsView({
   canSwitch = true,
   seesAll = canSwitch,
   live,
+  purpose = null,
   onImport,
   onCheckNow,
   onRefresh,
@@ -58,6 +59,8 @@ export function BayutListingsView({
   seesAll?: boolean;
   /** Every listing of the business live on Bayut or dubizzle (8 Dec 2026); null while it loads, undefined to leave it out. */
   live?: LiveListing[] | null;
+  /** Sale or rental only, when the side menu asked (17 Dec 2026). */
+  purpose?: "sale" | "rent" | null;
   timezone: string;
   message: string;
   photoSrc: (unitId: string, photoId: string) => string;
@@ -143,7 +146,7 @@ export function BayutListingsView({
         </li>
       </ul>
 
-      {live !== undefined ? <LiveListingsSection listings={live} cardHref={cardHref} /> : null}
+      {live !== undefined ? <LiveListingsSection listings={live} cardHref={cardHref} purpose={purpose} /> : null}
 
       <section className="wf-window-part">
         <h2 className="wf-live-title">{seesAll ? "Every Bayut listing on the board" : "Your listings"}</h2>

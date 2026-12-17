@@ -181,6 +181,31 @@ test("past leads are never passed on for being untouched, and do not count as ne
   assert.equal(dash.pending.uncontacted, 0);
 });
 
+test("REM's Data Leads: past leads have their own list; Leads and Pool Leads show live ones only", db, async () => {
+  const admin = { employeeId: null, seesAll: true };
+  await owner.query(
+    `insert into captured_leads (organization_id, form_id, source, name, phone, from_history)
+     select $1, id, 'Bayut', 'Live Lina', '971500000099', false from lead_forms where organization_id = $1 and code = 'bayut'`,
+    [SFS]
+  );
+  const past = (await leads()).filter((l) => l.from_history);
+  assert.ok(past.length >= 2, "the walk above brought past leads in");
+
+  const live = await lib.capturedLeads(SFS, admin);
+  assert.deepEqual(live.map((l) => l.name), ["Live Lina"], "Leads: live leads only");
+  const data = await lib.capturedLeads(SFS, admin, { view: "data" });
+  assert.equal(data.length, past.length, "Data leads: every past lead");
+  assert.ok(!data.some((l) => l.name === "Live Lina"));
+  assert.deepEqual(data.map((l) => l.createdAt), [...data.map((l) => l.createdAt)].sort().reverse(), "newest first");
+  const pool = await lib.capturedLeads(SFS, admin, { view: "pool" });
+  assert.deepEqual(pool.map((l) => l.name), ["Live Lina"], "Pool: live leads nobody has yet");
+
+  assert.equal((await lib.capturedLeadTotals(SFS, admin)).all.count, 1, "the tiles count what the list shows");
+  assert.equal((await lib.capturedLeadTotals(SFS, admin, { view: "data" })).all.count, past.length);
+  assert.equal((await lib.capturedLeadTotals(SFS, admin, { view: "pool" })).all.count, 1);
+  await owner.query(`delete from captured_leads where organization_id = $1 and name = 'Live Lina'`, [SFS]);
+});
+
 test("a second read of the same enquiry, live or past, is still one lead", db, async () => {
   await owner.query(`delete from bayut_lead_history where organization_id = $1`, [SFS]);
   const client = scripted({ "2026-12-01..2026-12-15": { email: [item("email|p1", "email", "2026-12-10 08:00:00", { email: "aisha@sfs.test" }, { id: 1 }, { name: "Omar", cell: "+971501110001" })] } });

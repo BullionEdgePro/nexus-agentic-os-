@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BUSINESSES_WITH_WORKFLOW, offPlanShown, type BusinessSlug, type OffPlanFilter, type OffPlanProject } from "@nexus/shared";
 import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
+import { asksForNew } from "@/lib/menu-links";
 import { deleteOffPlanProject, getOffPlanProjects, readableError, saveOffPlanProject } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
 import { OffPlanCards, OffPlanEditor } from "./offplan-view";
@@ -37,12 +38,23 @@ export default function OffPlanPage() {
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
 
+  // The side menu's Create off-plan project (?new=1, 17 Dec 2026): the form
+  // opens once, as soon as the page knows this person may add one.
+  const wantsNew = useRef(false);
+  useEffect(() => {
+    wantsNew.current = asksForNew(window.location.search);
+  }, []);
+
   const load = useCallback(async () => {
     if (!slug) return;
     try {
       const r = await getOffPlanProjects(slug);
       setProjects(r.projects);
       setCanEdit(r.canEdit);
+      if (wantsNew.current && r.canEdit) {
+        wantsNew.current = false;
+        setEditing("new");
+      }
       setProblem("");
     } catch (err) {
       setProblem(readableError(err));

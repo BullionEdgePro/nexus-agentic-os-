@@ -77,8 +77,11 @@ leadsRoute.get("/:slug/captured-leads", async (c) => {
   if (!org) return c.json({ error: "Organization not found" }, 404);
   const access = await accessOf(c, org);
   const viewer = leadViewer(access);
-  const leads = await capturedLeads(org.id, viewer);
-  const totals = await capturedLeadTotals(org.id, viewer);
+  // REM's side menu (17 Dec 2026): Pool Leads and Data Leads are this same list, narrowed.
+  const asked = c.req.query("view");
+  const view = asked === "pool" || asked === "data" ? asked : "live";
+  const leads = await capturedLeads(org.id, viewer, { view });
+  const totals = await capturedLeadTotals(org.id, viewer, { view });
   return c.json({
     leads,
     // REM's tiles count every lead the viewer sees, not only the 200 listed (REM polish, 17 Dec 2026).

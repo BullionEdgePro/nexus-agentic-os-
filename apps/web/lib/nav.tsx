@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { deskFor, workflowFor } from "@nexus/shared";
 
 /**
  * Every place you can go in Nexus, defined exactly once.
@@ -57,7 +58,8 @@ const stroke = {
 export const NAV: NavItem[] = [
   {
     href: "/",
-    label: "Overview",
+    // "Dashboard", as REM and every CRM call it (REM's side menu, 17 Dec 2026).
+    label: "Dashboard",
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <rect x="3" y="3" width="8" height="8" rx="1.5" />
@@ -511,6 +513,175 @@ export const NAV: NavItem[] = [
     ),
     operatorOnly: true,
   },
+  // ---- REM's side menu (17 Dec 2026) ------------------------------------------------
+  // Narrower doors into pages that already exist: each opens a view, a tab or a
+  // form of its page (lib/menu-links.ts reads the address), so nothing here is a
+  // second copy of a screen. A #hash door scrolls to its part of the page.
+  {
+    href: "/deck/leads?view=pool",
+    label: "Pool leads",
+    needsWorkflow: true,
+    // Live leads nobody has yet: the ones a person may take.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="9" cy="10.5" r="1.6" />
+        <circle cx="15" cy="10.5" r="1.6" />
+        <path d="M7.5 15.5c1.2 1.3 2.7 2 4.5 2s3.3-.7 4.5-2" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/leads?view=data",
+    label: "Data leads",
+    needsWorkflow: true,
+    // The past enquiries brought in from each agent's Bayut history.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <ellipse cx="12" cy="5.5" rx="7" ry="2.6" />
+        <path d="M5 5.5v13c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-13" />
+        <path d="M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/leads?tab=settings",
+    label: "Statuses & tags",
+    needsWorkflow: true,
+    // The Leads page's Settings tab: statuses, forms and follow-ups. Admins.
+    operatorOnly: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0l-8.3-8.3Z" />
+        <circle cx="8.2" cy="8.2" r="1.5" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/bayut?purpose=sale",
+    label: "Sale listings",
+    needsWorkflow: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M3.5 11 12 4l8.5 7" />
+        <path d="M5.5 9.5V20h13V9.5" />
+        <path d="M14 12.2c-.4-.7-1.2-1.1-2.1-1.1-1.2 0-2 .6-2 1.5 0 2 4.2 1 4.2 3.1 0 .9-.9 1.6-2.2 1.6-1 0-1.9-.5-2.3-1.2M12 10v1.1M12 17.3v1" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/bayut?purpose=rent",
+    label: "Rental listings",
+    needsWorkflow: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <circle cx="8" cy="15" r="4.2" />
+        <path d="m11 12 8.5-8.5M16.5 6.5l2.2 2.2M14.3 8.7l1.6 1.6" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/workflow?add=unit",
+    label: "Create property",
+    needsWorkflow: true,
+    // Workflow's Add a unit form: the owner, then the unit (SFS staff CRM piece 3).
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M3.5 11 12 4l8.5 7" />
+        <path d="M5.5 9.5V20h13V9.5" />
+        <path d="M12 11.5v6M9 14.5h6" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/off-plan?new=1",
+    label: "Create off-plan project",
+    needsWorkflow: true,
+    // Who may add a project is the page's answer (canEdit); the door is the admin's.
+    operatorOnly: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M4 21V9l5-3v15M9 21V4l7 3v14M16 11h4v10" />
+        <path d="M3 21h18" />
+        <path d="M19 3.5v4M17 5.5h4" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/agreements?new=1",
+    label: "Create new template",
+    needsWorkflow: true,
+    // Only an admin can change the forms (the Agreements page says so).
+    operatorOnly: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M14 3H6.5a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8l-5-5Z" />
+        <path d="M14 3v5h5M12 11v6M9 14h6" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/leads?tab=reports",
+    label: "Lead reports",
+    needsWorkflow: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M4 20V4M4 20h16" />
+        <path d="M8 16v-4M12 16V8M16 16v-6M20 16v-9" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/connections#mb-title",
+    label: "Real estate integrations",
+    needsWorkflow: true,
+    // Connect my Bayut, on Connections: a staff member's own Bayut seat. An
+    // admin has none of their own, so the door is staff-only.
+    staffOnly: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M9 3v5M15 3v5" />
+        <path d="M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0V8Z" />
+        <path d="M12 17v4" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/team#tr-sets",
+    label: "User roles",
+    // The permission sets on Team. Admins.
+    operatorOnly: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.2 7.5 9.5 4.3-1.3 7.5-5 7.5-9.5V6L12 3Z" />
+        <path d="m9 12 2.2 2.2L15.5 10" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/team#tr-teams",
+    label: "Teams",
+    operatorOnly: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <circle cx="12" cy="7.5" r="2.6" />
+        <circle cx="5.5" cy="10" r="2" />
+        <circle cx="18.5" cy="10" r="2" />
+        <path d="M7.5 19c0-2.6 2-4.5 4.5-4.5s4.5 1.9 4.5 4.5M2 18.5c0-2 1.5-3.4 3.5-3.4M22 18.5c0-2-1.5-3.4-3.5-3.4" />
+      </svg>
+    ),
+  },
+  {
+    href: "/deck/whats-new",
+    label: "What's new",
+    // The changelog the menu's foot links to (lib/whats-new.ts).
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M12 3.5 13.8 9l5.7 1.5-5.7 1.6L12 17.5l-1.8-5.4-5.7-1.6L10.2 9 12 3.5Z" />
+        <path d="M19 16v4M17 18h4" />
+      </svg>
+    ),
+  },
 ];
 
 /**
@@ -532,49 +703,61 @@ export const NAV: NavItem[] = [
 // each nav item's own label property to check every item has one, and a group is
 // not an item, so it must not answer to that same property name.
 //
-// THE SECTIONS FOLLOW THE JOB, IN THE WORDS OF THE TEAM INBOXES WE ARE MEASURED
-// AGAINST (2026-09-28). The owner benchmarks Nexus against DoubleTick, which
-// sells itself as Manage / Reach / Automate / Analyse / Govern; the rail now
-// reads the same way, so a person who has used one finds their way in the
-// other. Each role sees the same headings with its own doors under them — an
-// empty heading never renders:
-//   Manage     the day's work: home, the inbox, what needs attention, tasks, diary
-//   Customers  the people: my book, the customer directory, the team
-//   Reach      starting conversations: my campaigns, broadcasts, links & QR codes
-//   Automate   what shapes the AI's replies: the agent, knowledge, playbooks, packs
-//   Analyse    how it is going: forecast, team activity, agent quality
-//   Settings   the pipes: channels, my connections, my settings
-// Labels are deliberately unchanged: findings name screens by their headings
-// ("on the How we answer screen"), and a renamed door would break that promise.
+// REM'S SECTIONS (17 Dec 2026). The owner sent REM's side menu and asked for the
+// same: the day's work at the top with no heading, then Clients management, Real
+// estate management, the document builder, reports, and the setup sections last.
+// Each role sees the same headings with its own doors under them; an empty
+// heading never renders. (Before this the rail read Home / Work / People / Grow /
+// AI agent / Insights / Admin / You, after DoubleTick's words.)
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
-  { title: "Home", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators"] },
-  { title: "Work", hrefs: ["/deck/tasks", "/deck/calendar", "/deck/bookings", "/deck/board", "/deck/leads", "/deck/agreements", "/deck/bayut", "/deck/off-plan", "/deck/website", "/deck/desk"] },
-  { title: "People", hrefs: ["/deck/activity", "/deck/team", "/deck/customers", "/deck/clients", "/deck/my-clients"] },
-  { title: "Grow", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
+  { title: "Main", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators", "/deck/calendar", "/deck/tasks", "/deck/bookings", "/deck/desk"] },
+  {
+    title: "Clients management",
+    hrefs: ["/deck/workflow", "/deck/board", "/deck/leads", "/deck/leads?view=pool", "/deck/leads?view=data", "/deck/leads?tab=settings", "/deck/my-clients", "/deck/customers", "/deck/clients"],
+  },
+  {
+    title: "Real estate management",
+    hrefs: ["/deck/bayut", "/deck/bayut?purpose=sale", "/deck/bayut?purpose=rent", "/deck/workflow?add=unit", "/deck/off-plan", "/deck/off-plan?new=1", "/deck/website"],
+  },
+  { title: "Document builder", hrefs: ["/deck/agreements", "/deck/agreements?new=1"] },
+  { title: "Reports", hrefs: ["/deck/leads?tab=reports", "/deck/activity", "/deck/forecast", "/deck/quality"] },
+  { title: "Marketing", hrefs: ["/deck/bulk", "/deck/broadcasts", "/deck/links"] },
   { title: "AI agent", hrefs: ["/deck/agent", "/deck/knowledge", "/deck/procedures", "/deck/catalogue"] },
-  { title: "Insights", hrefs: ["/deck/forecast", "/deck/workflow", "/deck/quality"] },
-  // An admin sees Admin, a staff member sees You; Notifications is the one door
-  // in You that an admin has too, since everyone has their own phone.
-  { title: "Admin", hrefs: ["/deck/hq", "/deck/channels"] },
-  { title: "You", hrefs: ["/deck/connections", "/deck/my-settings", "/deck/notifications"] },
+  { title: "Integrations", hrefs: ["/deck/connections", "/deck/connections#mb-title", "/deck/channels"] },
+  { title: "User management", hrefs: ["/deck/team", "/deck/team#tr-sets", "/deck/team#tr-teams"] },
+  { title: "Administration", hrefs: ["/deck/hq", "/deck/my-settings", "/deck/notifications", "/deck/whats-new"] },
 ];
 
 /**
- * The sections found under "More" (27 Nov 2026, staff-first piece 6). A staff
- * menu was 1289px tall on a 768px laptop — ten of seventeen doors in view,
- * Notifications and Sign out below the fold — and an admin's 23 doors were
- * longer still. The day's work (Home, Work, People) stays open for everyone;
- * reaching out, what shapes the agent, the reports, administration and one's
- * own settings wait one tap away. The owner asked for the same on the admin
- * menu ("admin too", 27 Nov 2026); Grow and Admin are sections only an admin has.
+ * The sections that start folded (REM's side menu, 17 Dec 2026; the staff-first
+ * "More" of 27 Nov 2026 before it). The day's work -- Main, Clients and Real
+ * estate -- is open on arrival; the rest is one tap on its heading away. A
+ * person's own open/closed choice per section is kept (sectionStartsOpen).
  */
-export const MORE_GROUPS = ["Grow", "AI agent", "Insights", "Admin", "You"];
+export const MORE_GROUPS = ["Document builder", "Reports", "Marketing", "AI agent", "Integrations", "User management", "Administration"];
 
 export type RailSection<T> = { title: string; items: T[] };
 
 /**
- * The visible doors in their sections, split into what stays in view (`main`)
- * and what waits under More (`more`). A section with no door drops out; a door
+ * The doors this person may open, in rail order: the dock's list, the phone's
+ * Menu and the ⌘K palette, from one place so they can never disagree. Moved here
+ * from console-shell.tsx (17 Dec 2026) so it can be tested without the styles.
+ */
+export function visibleNav(role: "operator" | "employee", mySlug: string | null): NavItem[] {
+  const items =
+    role === "operator"
+      ? NAV.filter((item) => !item.staffOnly)
+      : NAV.filter((item) => !item.operatorOnly)
+          // Real-estate screens only for staff whose business has a workflow drawn.
+          .filter((item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null))
+          // The client desk only for staff whose business keeps one (1 Dec 2026).
+          .filter((item) => !item.needsDesk || (mySlug !== null && deskFor(mySlug) !== null));
+  return items.map((item) => ({ ...item, label: (role === "employee" && item.staffLabel) || item.label }));
+}
+
+/**
+ * The visible doors in their sections, split into what starts open (`main`)
+ * and what starts folded (`more`). A section with no door drops out; a door
  * no section claims joins `main` under no heading, so a new screen is never
  * lost because nobody filed it here.
  */
@@ -596,29 +779,83 @@ export function railSections<T extends { href: string }>(
   return { main, more };
 }
 
-/** More is open on arrival when the page being shown is one of its doors. */
-export function moreStartsOpen(more: RailSection<{ href: string }>[], current: string): boolean {
-  return more.some((section) => section.items.some((item) => item.href === current));
+/**
+ * Whether a section is open: always when it holds the page being shown, else
+ * the person's own last choice for it, else open for the day's work and folded
+ * for the rest (MORE_GROUPS).
+ */
+export function sectionStartsOpen(title: string, hrefs: string[], current: string, saved: Record<string, boolean>): boolean {
+  if (hrefs.includes(current)) return true;
+  if (typeof saved[title] === "boolean") return saved[title];
+  return !MORE_GROUPS.includes(title);
+}
+
+/** The most doors one person may pin to the top of their menu. */
+export const MAX_PINS = 8;
+
+/**
+ * The pinned doors kept in this browser (REM's pin on hover, 17 Dec 2026):
+ * whatever was stored, read defensively -- only doors this person has today, in
+ * order, no repeats, at most MAX_PINS. Storage may hold anything.
+ */
+export function readPins(raw: string | null, allowed: string[]): string[] {
+  let stored: unknown;
+  try {
+    stored = raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(stored)) return [];
+  const pins: string[] = [];
+  for (const href of stored) {
+    if (typeof href === "string" && allowed.includes(href) && !pins.includes(href)) pins.push(href);
+  }
+  return pins.slice(0, MAX_PINS);
+}
+
+/** Pin or unpin one door; a pin past MAX_PINS is refused rather than pushing another out. */
+export function togglePin(pins: string[], href: string): string[] {
+  if (pins.includes(href)) return pins.filter((p) => p !== href);
+  return pins.length >= MAX_PINS ? [...pins] : [...pins, href];
 }
 
 /**
- * The colour a screen's icon tile wears in the dock (Cream, 1 Nov 2026): its
- * section's, so a section is found by colour before its name is read. The
- * tile colours themselves are in app/console-shell.css, one per section slug.
+ * The colour of a door's tile (REM's side menu, 17 Dec 2026): a soft tint with
+ * the icon drawn in its deep shade. Colours step through the palette within a
+ * section, as REM's do, so neighbours differ; each door keeps its own colour
+ * everywhere (dock, phone Menu, phone tabs). The tints are in console-shell.css.
  */
+export const TONES = ["blue", "violet", "teal", "amber", "rose", "green", "indigo", "orange"] as const;
 export function toneOf(href: string): string {
-  const group = NAV_GROUPS.find((g) => g.hrefs.includes(href));
-  return group ? group.title.toLowerCase().replace(/\s+/g, "-") : "other";
+  const g = NAV_GROUPS.findIndex((group) => group.hrefs.includes(href));
+  if (g < 0) return "other";
+  return TONES[(g * 3 + NAV_GROUPS[g].hrefs.indexOf(href)) % TONES.length];
 }
 
 /**
- * Which nav entry a path belongs to.
+ * Which nav entry an address belongs to.
  *
- * Longest match wins, so `/deck/tasks` highlights Follow-ups rather than
- * Overview — "/" is a prefix of everything and would otherwise always win.
+ * The most specific match wins: `/deck/tasks` highlights Tasks rather than the
+ * Dashboard ("/" is a prefix of everything), and `/deck/leads?view=pool`
+ * highlights Pool leads rather than Leads -- a door with a query wins only when
+ * every one of its parameters is in the address. A #hash door (a part of a
+ * page) never takes the highlight from its page.
  */
-export function activeHref(pathname: string): string {
-  const match = NAV.filter((item) => item.href === "/" ? pathname === "/" : pathname.startsWith(item.href))
-    .sort((a, b) => b.href.length - a.href.length)[0];
-  return match?.href ?? "/";
+export function activeHref(pathname: string, search = ""): string {
+  const asked = new URLSearchParams(search);
+  let best: { href: string; score: number } | null = null;
+  for (const item of NAV) {
+    if (item.href.includes("#")) continue;
+    const [path, query] = item.href.split("?");
+    const onPath = path === "/" ? pathname === "/" : pathname.startsWith(path);
+    if (!onPath) continue;
+    let score = path.length;
+    if (query) {
+      const wanted = [...new URLSearchParams(query)];
+      if (!wanted.every(([k, v]) => asked.get(k) === v)) continue;
+      score += query.length + 1;
+    }
+    if (!best || score > best.score) best = { href: item.href, score };
+  }
+  return best?.href ?? "/";
 }

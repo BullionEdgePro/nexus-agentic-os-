@@ -15,48 +15,49 @@ const titles = (sections) => sections.map((s) => s.title);
 
 // ---- Task 1: the sections and the staff More fold --------------------------------------------------
 
-test("railSections: Home, Work and People stay in view; the rest go under More", () => {
+// Since 17 Dec 2026 REM's folding section headings replace the one More fold: the day's work (Main,
+// Clients management, Real estate management) starts open, the rest start folded, each remembered.
+
+test("railSections: Main, Clients and Real estate start open; the rest start folded", () => {
   const { railSections, MORE_GROUPS } = nav;
-  assert.equal(typeof railSections, "function", "lib/nav exports no railSections");
-  assert.deepEqual(MORE_GROUPS, ["Grow", "AI agent", "Insights", "Admin", "You"]);
+  assert.deepEqual(MORE_GROUPS, ["Document builder", "Reports", "Marketing", "AI agent", "Integrations", "User management", "Administration"]);
   const staff = railSections(
-    items("/", "/inbox", "/deck/tasks", "/deck/customers", "/deck/knowledge", "/deck/forecast", "/deck/my-settings"),
+    items("/", "/inbox", "/deck/tasks", "/deck/customers", "/deck/bayut", "/deck/knowledge", "/deck/forecast", "/deck/my-settings"),
   );
-  assert.deepEqual(titles(staff.main), ["Home", "Work", "People"]);
-  assert.deepEqual(titles(staff.more), ["AI agent", "Insights", "You"]);
-  assert.deepEqual(staff.more[0].items.map((i) => i.href), ["/deck/knowledge"]);
+  assert.deepEqual(titles(staff.main), ["Main", "Clients management", "Real estate management"]);
+  assert.deepEqual(titles(staff.more), ["Reports", "AI agent", "Administration"]);
+  assert.deepEqual(staff.more[1].items.map((i) => i.href), ["/deck/knowledge"]);
 });
 
-test("railSections: an admin's menu folds the same way (27 Nov 2026, owner: \"admin too\")", () => {
+test("railSections: an admin's menu folds the same way", () => {
   const { railSections } = nav;
   const admin = railSections(
     items("/", "/inbox", "/deck/tasks", "/deck/activity", "/deck/bulk", "/deck/knowledge", "/deck/quality", "/deck/hq", "/deck/notifications"),
   );
-  assert.deepEqual(titles(admin.main), ["Home", "Work", "People"]);
-  assert.deepEqual(titles(admin.more), ["Grow", "AI agent", "Insights", "Admin", "You"]);
+  assert.deepEqual(titles(admin.main), ["Main"]);
+  assert.deepEqual(titles(admin.more), ["Reports", "Marketing", "AI agent", "Administration"]);
 });
 
 test("railSections: empty sections drop; a stray door still shows", () => {
   const { railSections } = nav;
-  assert.deepEqual(titles(railSections(items("/", "/deck/hq")).main), ["Home"]);
+  assert.deepEqual(titles(railSections(items("/", "/deck/hq")).main), ["Main"]);
   // A door no section claims is never lost: it joins the main run under no heading.
   const stray = railSections(items("/", "/deck/somewhere-new"));
   assert.deepEqual(stray.main.at(-1), { title: "", items: [{ href: "/deck/somewhere-new" }] });
 });
 
-test("moreStartsOpen: open on arrival only when the current page is one of More's doors", () => {
-  const { railSections, moreStartsOpen } = nav;
-  const { more } = railSections(items("/", "/deck/knowledge", "/deck/my-settings"));
-  assert.equal(moreStartsOpen(more, "/deck/knowledge"), true);
-  assert.equal(moreStartsOpen(more, "/deck/my-settings"), true);
-  assert.equal(moreStartsOpen(more, "/"), false);
+test("sectionStartsOpen: a folded section opens on arrival when it holds the page being shown", () => {
+  const { sectionStartsOpen } = nav;
+  assert.equal(sectionStartsOpen("AI agent", ["/deck/knowledge"], "/deck/knowledge", {}), true);
+  assert.equal(sectionStartsOpen("Administration", ["/deck/my-settings"], "/deck/my-settings", { Administration: false }), true);
+  assert.equal(sectionStartsOpen("AI agent", ["/deck/knowledge"], "/", {}), false);
 });
 
-test("the rail draws a More button, remembers it safely, and opens it on a More page", () => {
+test("each heading folds its doors, remembers it safely, and opens on its own page", () => {
   const S = read("app/console-shell.tsx");
   assert.match(S, /railSections\(visible\)/);
-  assert.match(S, /<button\s+type="button"\s+className="rail-more"\s+aria-expanded=\{moreOpen\}/);
-  assert.match(S, /moreStartsOpen\(/);
+  assert.match(S, /<button\s+type="button"\s+className="rail-group"\s+aria-expanded=\{open\}/);
+  assert.match(S, /sectionStartsOpen\(/);
   // Storage can throw (private windows, blocked site data): every touch in the rail's links is guarded.
   const start = S.indexOf("export function RailLinks");
   const rail = S.slice(start, S.indexOf("\nfunction ", start));
@@ -90,5 +91,5 @@ test("tighter rows: 38px links, 28px tiles, slimmer section headings", () => {
   assert.match(css, /\.deck-root\.shell \.shell-rail a:not\(\.rail-brand\) \{[^}]*padding: 5px 12px;/);
   assert.match(css, /\.deck-root\.shell \.rail-icon \{[^}]*flex: 0 0 28px;[^}]*width: 28px;[^}]*height: 28px;/);
   assert.match(css, /\.deck-root\.shell \.rail-group \{[^}]*padding: 9px 12px 3px;/);
-  assert.match(css, /\.deck-root\.shell \.rail-more \{/);
+  assert.match(css, /\.deck-root\.shell \.rail-group-chev \{/);
 });

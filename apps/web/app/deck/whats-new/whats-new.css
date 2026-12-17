@@ -1,0 +1,29 @@
+/* What's new (17 Dec 2026): a timeline, newest at the top. */
+.wn-list { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
+.wn-release {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--hairline), 0 10px 26px -20px rgba(5, 40, 68, 0.35);
+}
+.wn-when { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; color: color-mix(in srgb, var(--ink) 62%, transparent); }
+.wn-latest {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: #E3F2FD;
+  color: #0A4879;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+html[data-theme="dark"] .wn-latest { background: rgba(227, 242, 253, 0.14); color: #BBDDF7; }
+.wn-body h2 { margin: 0 0 8px; font-size: 16px; font-weight: 700; color: var(--ink); }
+.wn-body ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; color: color-mix(in srgb, var(--ink) 82%, transparent); }
+@media (max-width: 640px) {
+  .wn-release { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

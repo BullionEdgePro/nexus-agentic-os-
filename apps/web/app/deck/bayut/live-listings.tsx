@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { findListings, listingAreas, NO_FILTERS, type ListingFilters, type ListingSort, type LiveListing } from "@nexus/shared";
 
 /**
@@ -143,15 +143,23 @@ function FinderFilters({
 export function LiveListingsSection({
   listings,
   cardHref,
+  purpose = null,
 }: {
   /** Null while it loads. */
   listings: LiveListing[] | null;
   cardHref: (unitId: string) => string;
+  /** The side menu's Sale or Rental listings: start on that, and bring the list into view (17 Dec 2026). */
+  purpose?: "sale" | "rent" | null;
 }) {
   const [where, setWhere] = useState<LiveWhere>("all");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<ListingFilters>(NO_FILTERS);
   const [view, setView] = useState<FinderView>("list");
+  useEffect(() => {
+    if (!purpose) return;
+    setFilters((f) => ({ ...f, purpose }));
+    document.getElementById("wf-live-title")?.scrollIntoView({ block: "start" });
+  }, [purpose]);
   const counts = liveCounts(listings ?? []);
   const shown = listings ? findListings(liveShown(listings, where, query), filters) : [];
   const types = [...new Set((listings ?? []).map((l) => l.propertyType).filter((t): t is string => !!t))].sort();

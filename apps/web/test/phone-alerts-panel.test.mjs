@@ -91,7 +91,7 @@ test("one Notifications page for everyone, with the choices that fit who is sign
   const at = nav.indexOf('href: "/deck/notifications"');
   const entry = nav.slice(at, nav.indexOf("href:", at + 10));
   assert.doesNotMatch(entry, /operatorOnly|staffOnly/, "both roles turn their own alerts on");
-  assert.match(nav, /\{ title: "You", hrefs: \[[^\]]*"\/deck\/notifications"/);
+  assert.match(nav, /\{ title: "Administration", hrefs: \[[^\]]*"\/deck\/notifications"/);
 });
 
 test("the page talks to /api/me/push only", () => {

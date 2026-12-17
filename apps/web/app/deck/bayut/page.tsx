@@ -5,6 +5,7 @@ import { BUSINESSES_WITH_WORKFLOW, type Board, type BusinessSlug, type LiveListi
 import { useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
+import { purposeFromSearch } from "@/lib/menu-links";
 import {
   checkBayutNow,
   getBayutStatus,
@@ -47,7 +48,10 @@ export default function BayutPage() {
   const [problem, setProblem] = useState("");
   const [message, setMessage] = useState("");
 
+  // The side menu's Sale listings and Rental listings (17 Dec 2026).
+  const [purpose, setPurpose] = useState<"sale" | "rent" | null>(null);
   useEffect(() => {
+    setPurpose(purposeFromSearch(window.location.search));
     const asked = new URLSearchParams(window.location.search).get("business");
     setSlug((asked ?? BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | null);
   }, []);
@@ -105,6 +109,7 @@ export default function BayutPage() {
           problem ? null : <PageLoading />
         ) : (
           <BayutListingsView
+            purpose={purpose}
             settings={settings}
             board={board}
             timezone="Asia/Dubai"

@@ -230,11 +230,10 @@ test("the rail has a Desk for staff of a business with a desk", () => {
   const nav = read("lib/nav.tsx");
   assert.match(nav, /needsDesk\?: boolean;/);
   assert.match(nav, /href: "\/deck\/desk",\s*label: "Desk",\s*staffOnly: true,\s*needsDesk: true,/);
-  // The staff's daily work screen: in Work, always in view, not under More (ruling, fix round 1).
-  assert.ok(NAV_GROUPS.find((g) => g.title === "Work").hrefs.includes("/deck/desk"));
-  assert.ok(!NAV_GROUPS.some((g) => g.title !== "Work" && g.hrefs.includes("/deck/desk")));
-  const shell = read("app/console-shell.tsx");
-  assert.match(shell, /!item\.needsDesk \|\| \(mySlug !== null && deskFor\(mySlug\) !== null\)/);
+  // The staff's daily work screen: in Main, always in view, never folded (ruling, fix round 1; Main since 17 Dec 2026).
+  assert.ok(NAV_GROUPS.find((g) => g.title === "Main").hrefs.includes("/deck/desk"));
+  assert.ok(!NAV_GROUPS.some((g) => g.title !== "Main" && g.hrefs.includes("/deck/desk")));
+  assert.match(nav, /!item\.needsDesk \|\| \(mySlug !== null && deskFor\(mySlug\) !== null\)/);
   // The command palette offers the same doors as the rail.
   assert.match(read("app/command-palette.tsx"), /!i\.needsDesk \|\| \(mySlug !== null && deskFor\(mySlug\) !== null\)/);
 });

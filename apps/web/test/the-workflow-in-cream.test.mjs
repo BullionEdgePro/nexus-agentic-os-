@@ -214,8 +214,9 @@ test("the page loads the audit for its period and ignores answers that arrive la
 
 test("staff see the item only when their business has a workflow; admins reach it from Business HQ", () => {
   assert.match(read("lib/nav.tsx"), /href: "\/deck\/workflow"[\s\S]{0,400}needsWorkflow: true/);
-  assert.match(read("app/console-shell.tsx"), /needsWorkflow[\s\S]{0,120}workflowFor\(/);
-  assert.match(read("app/console-shell.tsx"), /<RailLinks role=\{role\} mySlug=\{me\?\.organizationSlug \?\? null\} \/>/);
+  // visibleNav lives in lib/nav.tsx since 17 Dec 2026 (REM's side menu).
+  assert.match(read("lib/nav.tsx"), /needsWorkflow[\s\S]{0,120}workflowFor\(/);
+  assert.match(read("app/console-shell.tsx"), /<RailLinks role=\{role\} mySlug=\{me\?\.organizationSlug \?\? null\} email=\{signedInAs \?\? null\} \/>/);
   // The search palette offers the same doors as the rail, so it hides the item the same way.
   assert.match(read("app/command-palette.tsx"), /needsWorkflow[\s\S]{0,120}workflowFor\(/);
   // Admins reach it as a Workflow tab of its own since 3 Nov 2026, where a link to the page was.

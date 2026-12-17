@@ -1,0 +1,55 @@
+/**
+ * What changed in Nexus, newest first (17 Dec 2026): the side menu's foot shows
+ * the version and links here, as a changelog. The version IS the newest
+ * release's date, so the two can never disagree. Add a release at the top.
+ */
+
+export type Release = { date: string; title: string; points: string[] };
+
+export const RELEASES: Release[] = [
+  {
+    date: "2026-12-17",
+    title: "A new side menu, and your Bayut history",
+    points: [
+      "The side menu is now grouped into sections: Clients, Real estate, Documents, Reports, Marketing, AI agent, Integrations, Users and Administration. Each section folds, and Nexus remembers your choice.",
+      "Pin the pages you use most: hover over a page in the menu and press the pin. Pinned pages stay at the top of the menu.",
+      "New quick links: Pool leads (leads nobody has yet), Data leads (past Bayut enquiries), Sale and Rental listings, Create property, Lead reports and Statuses & tags.",
+      "Past Bayut leads come in: each agent's earlier Bayut enquiries are brought into Nexus under Data leads.",
+      "Connect my Bayut: each agent can link their own Bayut account on the Connections page.",
+      "Staff can replace a document on a unit or a client with a newer file.",
+    ],
+  },
+  {
+    date: "2026-12-16",
+    title: "A cleaner look and a real-estate CRM",
+    points: [
+      "A new dashboard with lead totals, top performers and your goals.",
+      "Lead statuses with sub-statuses, hot, warm and cold, and an AED amount on each lead.",
+      "Stage limits on the board, scheduled email reports, and email follow-ups for leads.",
+      "Teams and permission sets, so team leaders see their team's leads.",
+      "Off-plan projects and the agency website with live listings.",
+      "Bayut enquiries arrive as leads, and agreements and documents are kept on each unit.",
+    ],
+  },
+  {
+    date: "2026-12-14",
+    title: "A steadier inbox",
+    points: ["The inbox opens on your own business straight away, without asking for another business first."],
+  },
+  {
+    date: "2026-12-11",
+    title: "Smoother board and permit checks",
+    points: ["Cards glide on the board, and Nexus warns you when two listings share one permit number."],
+  },
+  {
+    date: "2026-12-10",
+    title: "Bayut in step with Nexus",
+    points: [
+      "Search the board, and listings removed on Bayut leave Nexus within two minutes.",
+      "Closing a deal no longer takes a listing off Bayut, and a listing can be put back on Bayut.",
+    ],
+  },
+];
+
+/** The version shown in the menu's foot: the newest release's date, as 2026.12.17. */
+export const NEXUS_VERSION = RELEASES[0].date.replaceAll("-", ".");

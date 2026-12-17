@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BUSINESSES_WITH_WORKFLOW, type AgreementTemplate, type BusinessSlug } from "@nexus/shared";
 import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
+import { asksForNew } from "@/lib/menu-links";
 import { getAgreementTemplates, readableError, saveAgreementTemplate } from "@/lib/api";
 import { PageLoading } from "@/app/kit/load-states";
 import { TemplateEditor } from "./template-editor";
@@ -34,7 +35,11 @@ export default function AgreementsPage() {
   const [open, setOpen] = useState<string | "new" | null>(null);
   const [problem, setProblem] = useState("");
 
+  // The side menu's Create new template (?new=1, 17 Dec 2026): opens once,
+  // as soon as the page knows this person is an admin.
+  const wantsNew = useRef(false);
   useEffect(() => {
+    wantsNew.current = asksForNew(window.location.search);
     const asked = new URLSearchParams(window.location.search).get("business");
     if (asked) setSlug(asked as BusinessSlug);
   }, []);
@@ -45,6 +50,10 @@ export default function AgreementsPage() {
       const r = await getAgreementTemplates(slug);
       setTemplates(r.templates);
       setAdmin(r.admin);
+      if (wantsNew.current && r.admin) {
+        wantsNew.current = false;
+        setOpen("new");
+      }
       setProblem("");
     } catch (err) {
       setProblem(readableError(err));
