@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { can, leadActor, leadViewer, parseLeadForm, parseLeadStatusChange, parseReportSchedule, parseSequence, type StaffAccess } from "@nexus/shared";
+import { can, dashPeriod, leadActor, leadViewer, parseLeadForm, parseLeadGoals, parseLeadStatusChange, parseReportSchedule, parseSequence, type StaffAccess } from "@nexus/shared";
 import {
   assignLead,
   capturedLeads,
@@ -12,7 +12,9 @@ import {
   leadVisible,
   listSequences,
   markLeadContacted,
+  remDashboard,
   reportSchedule,
+  saveLeadGoals,
   saveSequence,
   setLeadStatus,
   setReportSchedule,
@@ -165,6 +167,24 @@ leadsRoute.patch("/:slug/lead-forms/:id", async (c) => {
 
 // REM's scheduled email report (16 Dec 2026): admins choose Off / every morning /
 // every Monday and up to five addresses; "Send now" sends it straight away.
+// REM's dashboard (17 Dec 2026): everyone's own, scoped like Leads; 7, 30 or 90 days.
+leadsRoute.get("/:slug/dashboard", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  const viewer = await viewerOf(c, org);
+  return c.json({ dashboard: await remDashboard(org.id, viewer, dashPeriod(c.req.query("days"))) });
+});
+
+// The month's goals on the dashboard: set by those who run lead settings.
+leadsRoute.put("/:slug/lead-goals", async (c) => {
+  const org = await business(c);
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
+  const parsed = parseLeadGoals(await c.req.json().catch(() => null));
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return c.json({ goals: await saveLeadGoals(org.id, parsed.value) });
+});
+
 leadsRoute.get("/:slug/lead-report-schedule", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);

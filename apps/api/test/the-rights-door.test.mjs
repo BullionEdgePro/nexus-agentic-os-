@@ -24,6 +24,8 @@ mock.module("@nexus/db", {
     leadVisible: async (org, viewer, id) => (calls.push(["leadVisible", viewer.team]), visible),
     assignLead: async (org, id, emp) => (calls.push(["assignLead", id, emp]), true),
     capturedLeads: async (org, viewer) => (calls.push(["capturedLeads", viewer]), []),
+    remDashboard: async () => ({}),
+    saveLeadGoals: async () => ({}),
     capturedLeadTotals: async () => ({ all: { count: 0, amountAed: 0 }, byStatus: {} }),
     listSequences: async () => [],
     leadForms: async () => [],

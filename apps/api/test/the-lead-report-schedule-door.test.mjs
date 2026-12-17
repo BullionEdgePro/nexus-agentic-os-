@@ -19,6 +19,8 @@ mock.module("@nexus/db", {
     setReportSchedule: async (...args) => void calls.push(["setReportSchedule", ...args]),
     assignLead: nope("assignLead"),
     capturedLeads: nope("capturedLeads"),
+    remDashboard: async () => ({}),
+    saveLeadGoals: async () => ({}),
     capturedLeadTotals: nope("capturedLeadTotals"),
     createLeadForm: nope("createLeadForm"),
     leadForms: nope("leadForms"),
