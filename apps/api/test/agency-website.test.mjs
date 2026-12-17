@@ -102,3 +102,16 @@ test("the site is off until switched on; on, it shows the business and its off-p
   assert.equal(await lib.publicWebsite("site-a"), null);
   assert.equal((await lib.websiteSettings(ORG)).leadFormId, form.rows[0].id, "switching off keeps the form");
 });
+
+test("two admins switching the site on at the same instant make one Website enquiries form (REM polish, 17 Dec 2026)", db, async () => {
+  await owner.query(`delete from agency_websites where organization_id = $1`, [ORG]);
+  await owner.query(`delete from lead_forms where organization_id = $1`, [ORG]);
+  const actor = { adminId: null };
+  const ids = await Promise.all([1, 2, 3].map(() => lib.ensureWebsiteLeadForm(ORG, actor)));
+  assert.equal(new Set(ids).size, 1, "everyone gets the same form");
+  const forms = await owner.query(`select id from lead_forms where organization_id = $1`, [ORG]);
+  assert.equal(forms.rowCount, 1);
+  assert.equal((await lib.websiteSettings(ORG)).leadFormId, ids[0]);
+  assert.equal((await lib.websiteSettings(ORG)).enabled, false, "making the form does not switch the site on by itself");
+  assert.equal(await lib.ensureWebsiteLeadForm(ORG, actor), ids[0], "later calls keep the same form");
+});

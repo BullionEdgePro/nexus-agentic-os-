@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
   captureLead,
-  createLeadForm,
+  ensureWebsiteLeadForm,
   findOrganizationBySlug,
   publicWebsite,
   saveWebsiteSettings,
@@ -60,8 +60,7 @@ websiteRoute.put("/:slug/website", async (c) => {
   if (parsed.value.enabled && !(await websiteSettings(m.org.id)).leadFormId) {
     const actor = m.scope.role === "operator" ? (m.scope.adminId ? { adminId: m.scope.adminId } : null) : m.scope.employeeId ? { employeeId: m.scope.employeeId } : null;
     if (!actor) return c.json({ error: ADMINS_ONLY }, 403);
-    const form = await createLeadForm(m.org.id, actor, { name: "Website enquiries", source: "Website", mode: "rotation", agentIds: [], passAfterMinutes: null, active: true });
-    formId = form.id;
+    formId = await ensureWebsiteLeadForm(m.org.id, actor);
   }
   const settings = await saveWebsiteSettings(m.org.id, parsed.value, formId);
   forgetWebsitePages(m.org.slug);

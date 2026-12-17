@@ -245,3 +245,23 @@ test("once a sequence has sent, its emails cannot be added or removed - only rew
   const saved = await lib.saveSequence(ORG, seq.id, { name: "Welcome", source: "all", active: true, steps: reworded });
   assert.equal(saved.steps[1].subject, "Any questions?");
 });
+
+test("an address that left the business's campaign emails, or bounced, gets no follow-ups either (REM polish, 17 Dec 2026)", db, async () => {
+  await lib.saveSequence(ORG, null, { name: "Welcome", source: "all", active: true, steps: STEPS });
+  await lead("Omar", "omar@x.ae", "Website");
+  await lead("Huda", "huda@x.ae", "Website");
+  await lead("Rami", "rami@x.ae", "Website");
+  await owner.query(`delete from contacts where organization_id = $1`, [ORG]);
+  await owner.query(
+    `insert into contacts (organization_id, wa_id, display_name, attributes, email_campaigns_opted_out_at, email_bounced_at)
+     values ($1, '971500000201', 'Omar', '{"email":" OMAR@x.ae "}', now(), null),
+            ($1, '971500000202', 'Huda', '{"email":"huda@x.ae"}', null, now()),
+            ($1, '971500000203', 'Rami', '{"email":"rami@x.ae"}', null, null)`,
+    [ORG]
+  );
+  try {
+    assert.deepEqual((await mine()).map((w) => w.leadName), ["Rami"]);
+  } finally {
+    await owner.query(`delete from contacts where organization_id = $1`, [ORG]);
+  }
+});

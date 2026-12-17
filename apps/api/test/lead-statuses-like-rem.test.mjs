@@ -204,3 +204,37 @@ test("AED is written short as REM writes it, without losing a digit", async () =
     [999999, "1M"], [850000, "850K"], [100000, "100K"], [12500, "12,500"], [2000000000, "2B"], [1250000000, "1.25B"], [0, "0"]];
   for (const [n, want] of cases) assert.equal(shortAed(n), want, `${n}`);
 });
+
+// ---- REM polish (17 Dec 2026) --------------------------------------------------------------
+
+test("the tiles count every lead the viewer sees, not only the 200 the list loads", db, async () => {
+  const form = (await owner.query(`select id from lead_forms where organization_id = $1 limit 1`, [SFS])).rows[0].id;
+  await owner.query(
+    `insert into captured_leads (organization_id, form_id, name, phone, source, assigned_employee_id, assigned_at, tried_employee_ids, status, amount_aed)
+     select $1, $2, 'Bulk ' || g, '9715' || lpad(g::text, 8, '0'), 'Website', $3, now(), array[$3]::uuid[], case when g % 2 = 0 then 'interested' else 'uncontacted' end, 1000
+       from generate_series(1, 205) g`,
+    [SFS, form, AISHA]
+  );
+  await addLead({ name: "Bilal's", holder: BILAL, tried: [BILAL], status: "sale_closed", amount: 5000 });
+  assert.equal((await lib.capturedLeads(SFS, admin)).length, 200, "the list still loads 200");
+  const all = await lib.capturedLeadTotals(SFS, admin);
+  assert.deepEqual(all.all, { count: 206, amountAed: 210000 });
+  assert.deepEqual(all.byStatus.interested, { count: 102, amountAed: 102000 });
+  assert.deepEqual(all.byStatus.uncontacted, { count: 103, amountAed: 103000 });
+  assert.deepEqual(all.byStatus.sale_closed, { count: 1, amountAed: 5000 });
+  const bilal = await lib.capturedLeadTotals(SFS, asBilal);
+  assert.deepEqual(bilal.all, { count: 1, amountAed: 5000 }, "an agent's tiles count only what their list would show");
+});
+
+test("a lead's AED can be cleared, even when its listing has a price", db, async () => {
+  const lead = await addLead({ name: "Clear me", unit: UNIT, amount: 900000 });
+  assert.equal(await lib.setLeadStatus(SFS, asAisha, lead, { amountAed: null }), true);
+  let row = (await lib.capturedLeads(SFS, admin)).find((l) => l.id === lead);
+  assert.equal(row.amountAed, null, "cleared stays cleared, the listing price does not come back");
+  assert.equal((await lib.capturedLeadTotals(SFS, admin)).all.amountAed, 0);
+  assert.equal(await lib.setLeadStatus(SFS, asAisha, lead, { amountAed: 750000 }), true);
+  row = (await lib.capturedLeads(SFS, admin)).find((l) => l.id === lead);
+  assert.equal(row.amountAed, 750000);
+  const fresh = await addLead({ name: "Never set", unit: UNIT });
+  assert.equal((await lib.capturedLeads(SFS, admin)).find((l) => l.id === fresh).amountAed, 1400000, "a lead never given an amount still shows its listing's price");
+});

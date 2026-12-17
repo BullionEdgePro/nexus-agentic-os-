@@ -1,8 +1,9 @@
 import { portalProblems, websiteShows, type OffPlanProject, type WebsiteSettingsFields } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
+import { createLeadForm } from "./lead-capture.js";
 import { listOffPlan } from "./offplan.js";
 import { listingContext } from "./portal-listings.js";
-import { unitsWhere, type Viewer } from "./workflow-board.js";
+import { unitsWhere, type Actor, type Viewer } from "./workflow-board.js";
 
 /**
  * The agency website (16 Dec 2026, migration 132). Off until an admin switches
@@ -52,6 +53,28 @@ export async function websiteSettings(organizationId: string): Promise<WebsiteSe
     return r
       ? { enabled: r.enabled, headline: r.headline ?? null, about: r.about ?? null, leadFormId: r.lead_form_id ? String(r.lead_form_id) : null }
       : { enabled: false, headline: null, about: null, leadFormId: null };
+  });
+}
+
+/**
+ * The website's "Website enquiries" lead form, made once (REM polish, 17 Dec
+ * 2026): two admins switching the site on at the same instant used to make
+ * two forms. A per-business lock makes the second wait and find the first.
+ * Making the form does not switch the site on; saveWebsiteSettings does that.
+ */
+export async function ensureWebsiteLeadForm(organizationId: string, actor: Actor): Promise<string> {
+  return withTenant(organizationId, async () => {
+    const pool = getPool();
+    await pool.query(`select pg_advisory_xact_lock(hashtext('agency-website-form:' || $1::text))`, [organizationId]);
+    const { rows } = await pool.query(`select lead_form_id from agency_websites where organization_id = $1`, [organizationId]);
+    if (rows[0]?.lead_form_id) return String(rows[0].lead_form_id);
+    const form = await createLeadForm(organizationId, actor, { name: "Website enquiries", source: "Website", mode: "rotation", agentIds: [], passAfterMinutes: null, active: true });
+    await pool.query(
+      `insert into agency_websites (organization_id, enabled, lead_form_id) values ($1, false, $2)
+       on conflict (organization_id) do update set lead_form_id = $2, updated_at = now()`,
+      [organizationId, form.id]
+    );
+    return form.id;
   });
 }
 

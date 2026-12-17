@@ -25,6 +25,7 @@ mock.module("@nexus/db", {
     setReportSchedule: nope("setReportSchedule"),
     assignLead: nope("assignLead"),
     capturedLeads: nope("capturedLeads"),
+    capturedLeadTotals: nope("capturedLeadTotals"),
     createLeadForm: nope("createLeadForm"),
     leadForms: nope("leadForms"),
     leadReport: nope("leadReport"),

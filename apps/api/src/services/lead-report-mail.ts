@@ -57,8 +57,8 @@ export async function sendLeadReportNow(org: { id: string; name: string; slug: s
   const schedule = await reportSchedule(org.id);
   if (schedule.recipients.length === 0) return { error: "Save at least one address first." };
   const { sentTo, error } = await sendTo(org, schedule.recipients);
-  await markReportSent(org.id, sentTo.length ? null : error);
-  if (sentTo.length && error) await markReportSent(org.id, error);
+  if (sentTo.length) await markReportSent(org.id, null, { manual: true });
+  if (error) await markReportSent(org.id, error);
   if (!sentTo.length) return { error: error ?? "The report could not be sent." };
   return { sentTo };
 }

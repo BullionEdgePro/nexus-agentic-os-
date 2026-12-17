@@ -125,6 +125,12 @@ export async function sequenceWork(limit = 500): Promise<SequenceWork[]> {
             and l.created_at >= s.active_since
             and l.email is not null and l.email <> ''
             and l.email_opted_out_at is null
+            -- Left the business's campaign emails, or bounced: no follow-ups either (REM polish, 17 Dec 2026).
+            and not exists (
+              select 1 from contacts ct
+               where ct.organization_id = l.organization_id
+                 and lower(nullif(trim(ct.attributes->>'email'), '')) = lower(trim(l.email))
+                 and (ct.email_campaigns_opted_out_at is not null or ct.email_bounced_at is not null))
             and l.status <> all($2::text[])
             and (not s.stop_when_contacted or (l.status = 'uncontacted' and l.contacted_at is null))
             and (s.source = 'all' or (s.source = 'bayut' and ${PORTAL}) or (s.source = 'form' and not ${PORTAL}))

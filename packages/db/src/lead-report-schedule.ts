@@ -14,7 +14,7 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v ? String(v)
 export async function reportSchedule(organizationId: string): Promise<StoredReportSchedule> {
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
-      `select frequency, recipients, last_sent_at, last_error from lead_report_schedules where organization_id = $1`,
+      `select frequency, recipients, greatest(last_sent_at, last_manual_at) as last_sent_at, last_error from lead_report_schedules where organization_id = $1`,
       [organizationId]
     );
     const r = rows[0];
@@ -63,11 +63,14 @@ export async function reportSchedulesOn(): Promise<
 }
 
 /** Records a send: null error = sent now; an error is kept (and the report stays due, so the next hour tries again). */
-export async function markReportSent(organizationId: string, error: string | null): Promise<void> {
+export async function markReportSent(organizationId: string, error: string | null, how?: { manual: true }): Promise<void> {
   await withTenant(organizationId, async () => {
     await getPool().query(
       error === null
-        ? `update lead_report_schedules set last_sent_at = now(), last_error = null where organization_id = $1`
+        ? how?.manual
+          ? // An admin's "Send now" leaves the 8:00 report due (REM polish, 17 Dec 2026).
+            `update lead_report_schedules set last_manual_at = now(), last_error = null where organization_id = $1`
+          : `update lead_report_schedules set last_sent_at = now(), last_error = null where organization_id = $1`
         : `update lead_report_schedules set last_error = $2 where organization_id = $1`,
       error === null ? [organizationId] : [organizationId, error.slice(0, 500)]
     );

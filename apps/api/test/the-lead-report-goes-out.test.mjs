@@ -17,7 +17,7 @@ const REPORT = { byStatus: [{ status: "uncontacted", leads: 2, amountAed: 290000
 mock.module("@nexus/db", {
   exports: {
     reportSchedulesOn: async () => schedules,
-    markReportSent: async (org, error) => void marked.push([org, error]),
+    markReportSent: async (org, error, how) => void marked.push(how ? [org, error, how] : [org, error]),
     leadReport: async (org, viewer, days) => {
       assert.deepEqual(viewer, { employeeId: null, seesAll: true });
       assert.equal(days, 7);
@@ -89,7 +89,7 @@ test("one address refused: the others still get it, and the failure is named", a
 test("Send now sends the saved schedule's addresses straight away and says to whom", async () => {
   const result = await sendLeadReportNow({ id: "org-sfs", name: "SFS International", slug: "sfs-international" });
   assert.deepEqual(result, { sentTo: ["boss@sfs.ae"] });
-  assert.deepEqual(marked, [["org-sfs", null]]);
+  assert.deepEqual(marked, [["org-sfs", null, { manual: true }]], "a manual send is recorded apart from the 8:00 one (REM polish, 17 Dec 2026)");
 });
 
 import { readFileSync } from "node:fs";

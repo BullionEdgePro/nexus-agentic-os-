@@ -25,8 +25,11 @@ export function FollowUpsCard({
   onDelete,
   busy = false,
   message = "",
+  businessMailbox,
 }: {
   sequences: FollowUp[];
+  /** False: no business mailbox, so follow-ups for leads whose agent has none wait (REM polish, 17 Dec 2026). */
+  businessMailbox?: boolean;
   onSave: (id: string | null, fields: LeadSequenceFields, done: () => void) => void;
   onDelete: (id: string, done: () => void) => void;
   busy?: boolean;
@@ -46,6 +49,11 @@ export function FollowUpsCard({
           </button>
         )}
       </header>
+      {businessMailbox === false ? (
+        <p className="ld-follow-warn" role="status">
+          No business mailbox is connected, so follow-ups wait for any lead whose agent has no mailbox of their own. Connect one in Channels.
+        </p>
+      ) : null}
       {editing ? (
         <FollowUpEditor
           initial={editing === "new" ? null : editing}

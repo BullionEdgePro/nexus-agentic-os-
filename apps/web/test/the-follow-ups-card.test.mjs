@@ -70,3 +70,9 @@ test("the Leads page shows the card to admins only, under the report email", () 
   assert.match(page, /\{runsSettings \? \(\s*<FollowUpsCard/);
   assert.ok(page.indexOf("<ReportEmailCard") < page.indexOf("<FollowUpsCard"));
 });
+
+test("with no business mailbox the card warns that follow-ups wait (REM polish, 17 Dec 2026)", () => {
+  assert.match(card({ sequences: [SEQ], businessMailbox: false }), /No business mailbox is connected/);
+  assert.doesNotMatch(card({ sequences: [SEQ], businessMailbox: true }), /No business mailbox/);
+  assert.doesNotMatch(card({ sequences: [SEQ] }), /No business mailbox/, "unknown: no warning");
+});

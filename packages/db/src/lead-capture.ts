@@ -10,7 +10,7 @@ import {
   type LeadMode,
   type RotationSeat,
 } from "@nexus/shared";
-import { LEAD_STATUSES, type LeadReport, type LeadStatusChange } from "@nexus/shared";
+import { LEAD_STATUSES, leadStatus, type LeadReport, type LeadStatusChange, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import type { Actor, Viewer } from "./workflow-board.js";
@@ -303,27 +303,60 @@ export async function captureBayutEnquiries(organizationId: string, enquiries: B
   });
 }
 
+/** A lead's AED: what someone typed (or cleared), else its listing's price (REM polish, 17 Dec 2026). */
+const LEAD_AMOUNT = `case when l.amount_set then l.amount_aed else coalesce(l.amount_aed, u.price_aed) end`;
+
 const LEAD_SELECT = `
   select l.id, f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
          l.channel, l.unit_id, coalesce(u.title, u.reference) as unit_title,
          l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at,
-         l.status, l.sub_status, l.temperature, coalesce(l.amount_aed, u.price_aed) as amount_aed, l.status_changed_at
+         l.status, l.sub_status, l.temperature, ${LEAD_AMOUNT} as amount_aed, l.status_changed_at
     from captured_leads l
     join lead_forms f on f.id = l.form_id
     left join employees e on e.id = l.assigned_employee_id
     left join property_units u on u.id = l.unit_id`;
+
+/** Which leads a viewer sees, given the parameters for sees-all, employee and team: the list and the tiles agree. */
+const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
+               or l.assigned_employee_id = ${emp}::uuid
+               or l.assigned_employee_id = any(${team}::uuid[])
+               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or ${emp}::uuid = any(f.agent_ids)))
+               or (l.assigned_employee_id is null and f.mode in ('rotation', 'one') and ${emp}::uuid is not null))`;
+
+/**
+ * REM's tiles (REM polish, 17 Dec 2026): a count and an AED total per status
+ * over EVERY lead the viewer sees, not only the newest 200 the list loads.
+ */
+export async function capturedLeadTotals(organizationId: string, viewer: Viewer): Promise<{ all: LeadTotal; byStatus: Record<LeadStatusKey, LeadTotal> }> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query(
+      `select l.status, count(*)::int as n, coalesce(sum(${LEAD_AMOUNT}), 0) as amount
+         from captured_leads l
+         join lead_forms f on f.id = l.form_id
+         left join property_units u on u.id = l.unit_id
+        where l.organization_id = $1 and ${seesLead("$2", "$3", "$4")}
+        group by l.status`,
+      [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
+    );
+    const byStatus = Object.fromEntries(LEAD_STATUSES.map((s) => [s.key, { count: 0, amountAed: 0 }])) as Record<LeadStatusKey, LeadTotal>;
+    const all = { count: 0, amountAed: 0 };
+    for (const r of rows) {
+      const t = byStatus[leadStatus(r.status).key];
+      t.count += r.n;
+      t.amountAed += Number(r.amount);
+      all.count += r.n;
+      all.amountAed += Number(r.amount);
+    }
+    return { all, byStatus };
+  });
+}
 
 /** Newest first. Staff see their own leads and the open ones they may take; an admin sees all. */
 export async function capturedLeads(organizationId: string, viewer: Viewer, limit = 200): Promise<CapturedLead[]> {
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
       `${LEAD_SELECT}
-        where l.organization_id = $1
-          and ($2::boolean
-               or l.assigned_employee_id = $3::uuid
-               or l.assigned_employee_id = any($5::uuid[])
-               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids)))
-               or (l.assigned_employee_id is null and f.mode in ('rotation', 'one') and $3::uuid is not null))
+        where l.organization_id = $1 and ${seesLead("$2", "$3", "$5")}
         order by (l.contacted_at is null) desc, l.created_at desc
         limit $4`,
       [organizationId, viewer.seesAll, viewer.employeeId, limit, viewer.team ?? []]
@@ -462,7 +495,7 @@ export async function setLeadStatus(organizationId: string, viewer: Viewer, lead
     );
   }
   if (change.temperature !== undefined) sets.push(`temperature = ${arg(change.temperature)}::text`);
-  if (change.amountAed !== undefined) sets.push(`amount_aed = ${arg(change.amountAed)}::numeric`);
+  if (change.amountAed !== undefined) sets.push(`amount_aed = ${arg(change.amountAed)}::numeric`, `amount_set = true`);
   if (!sets.length) return false;
   return withTenant(organizationId, async () => {
     const { rowCount } = await getPool().query(
@@ -488,7 +521,7 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
     const mine = `($2::boolean or l.assigned_employee_id = $3::uuid or l.assigned_employee_id = any($4::uuid[]))`;
     const args = [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []];
     const status = await pool.query(
-      `select l.status, count(*)::int as leads, coalesce(sum(coalesce(l.amount_aed, u.price_aed)), 0) as amount,
+      `select l.status, count(*)::int as leads, coalesce(sum(${LEAD_AMOUNT}), 0) as amount,
               coalesce(avg(extract(epoch from now() - l.status_changed_at) / 3600), 0) as hours
          from captured_leads l left join property_units u on u.id = l.unit_id
         where l.organization_id = $1 and ${mine}

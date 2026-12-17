@@ -146,3 +146,6 @@
 .deck-root .ld-follow .ld-email-actions { flex-wrap: wrap; }
 [data-theme="dark"] .deck-root .ld-follow-state.on { background: rgba(34,197,94,.18); color: #86EFAC; }
 [data-theme="dark"] .deck-root .ld-follow-num { color: #7CC4F2; }
+
+/* REM polish (17 Dec 2026): follow-ups wait without a business mailbox. */
+.deck-root .ld-follow-warn { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #FFF7E6; border: 1px solid #F5D08A; color: #7A4B00; font-size: 13px; }

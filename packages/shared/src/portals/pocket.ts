@@ -78,9 +78,29 @@ export function pocketMessage(p: {
 }
 
 /** A link that opens WhatsApp with the text filled in — only for a phone number (6–20 digits). */
-export function whatsappLink(number: string | null, text: string): string | null {
+/**
+ * A number as digits to dial, with the country code (REM polish, 17 Dec 2026):
+ * a local UAE number (050 123 4567, 50 123 4567, 04 123 4567) gains 971, "00"
+ * is dropped, anything else stays as typed. Null for text or a too-short number.
+ */
+export function dialDigits(number: string | null | undefined): string | null {
   if (!number || /[a-z]/i.test(number)) return null;
-  const digits = number.replace(/\D/g, "");
+  let digits = number.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  else if (/^0[1-9]\d{7,8}$/.test(digits)) digits = `971${digits.slice(1)}`;
+  else if (/^5\d{8}$/.test(digits)) digits = `971${digits}`;
   if (digits.length < 6 || digits.length > 20) return null;
+  return digits;
+}
+
+/** A Call link for any number a customer gave, local UAE numbers included. */
+export function telLink(number: string | null | undefined): string | null {
+  const digits = dialDigits(number);
+  return digits ? `tel:+${digits}` : null;
+}
+
+export function whatsappLink(number: string | null, text: string): string | null {
+  const digits = dialDigits(number);
+  if (!digits) return null;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }

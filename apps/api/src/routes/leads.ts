@@ -3,6 +3,7 @@ import { can, leadActor, leadViewer, parseLeadForm, parseLeadStatusChange, parse
 import {
   assignLead,
   capturedLeads,
+  capturedLeadTotals,
   createLeadForm,
   deleteSequence,
   findOrganizationBySlug,
@@ -73,8 +74,13 @@ leadsRoute.get("/:slug/captured-leads", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   const access = await accessOf(c, org);
+  const viewer = leadViewer(access);
+  const leads = await capturedLeads(org.id, viewer);
+  const totals = await capturedLeadTotals(org.id, viewer);
   return c.json({
-    leads: await capturedLeads(org.id, leadViewer(access)),
+    leads,
+    // REM's tiles count every lead the viewer sees, not only the 200 listed (REM polish, 17 Dec 2026).
+    totals,
     admin: access.admin,
     rights: { assign: can(access, "assign_leads"), settings: can(access, "manage_lead_settings"), team: !access.admin && access.ledTeamMemberIds.length > 0 },
   });
@@ -188,11 +194,22 @@ leadsRoute.post("/:slug/lead-report-schedule/send-now", async (c) => {
 const SEQUENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_SEQUENCE = "Follow-up not found";
 
+/** Loaded when asked, so this route does not pull the whole mail stack in at start-up. A failure reads as "no mailbox". */
+async function hasBusinessMailbox(organizationId: string): Promise<boolean> {
+  try {
+    const { resolveCampaignMailbox } = await import("../services/campaign-mailbox.js");
+    return !("error" in (await resolveCampaignMailbox(organizationId, null)));
+  } catch {
+    return false;
+  }
+}
+
 leadsRoute.get("/:slug/lead-sequences", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
   if (!(await runsSettings(c, org))) return c.json({ error: ADMINS_ONLY }, 403);
-  return c.json({ sequences: await listSequences(org.id) });
+  // Follow-ups wait while there is no business mailbox to send from: the card says so (REM polish, 17 Dec 2026).
+  return c.json({ sequences: await listSequences(org.id), businessMailbox: await hasBusinessMailbox(org.id) });
 });
 
 leadsRoute.post("/:slug/lead-sequences", async (c) => {

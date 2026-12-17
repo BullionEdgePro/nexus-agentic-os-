@@ -133,6 +133,15 @@ test("the hourly job sees every business that sends, with its timezone; a send i
   assert.equal(got.lastError, null);
 });
 
+test("Send now before 8:00 does not skip the morning report, but the card shows it was sent", db, async () => {
+  await lib.setReportSchedule(ORG, { frequency: "daily", recipients: ["boss@sfs.ae"] });
+  await owner.query(`update lead_report_schedules set last_sent_at = null, last_manual_at = null where organization_id = $1`, [ORG]);
+  await lib.markReportSent(ORG, null, { manual: true });
+  const job = (await lib.reportSchedulesOn()).find((s) => s.organizationId === ORG);
+  assert.equal(job.lastSentAt, null, "the hourly job still sees today's report as due");
+  assert.ok((await lib.reportSchedule(ORG)).lastSentAt, "the admin's card says when it last went");
+});
+
 test("a switched-off business gets no report email", db, async () => {
   await lib.setReportSchedule(ORG, { frequency: "daily", recipients: ["boss@sfs.ae"] });
   await owner.query(`update organizations set is_active = false where id = $1`, [ORG]);

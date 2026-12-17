@@ -3230,7 +3230,9 @@ export function giveStaffPermissionSet(slug: BusinessSlug, employeeId: string, s
 }
 /** rights: REM teams and permission sets (16 Dec 2026) — what this viewer may do beyond their own leads. */
 export type LeadRights = { assign: boolean; settings: boolean; team: boolean };
-export function getLeads(slug: BusinessSlug): Promise<{ leads: CapturedLead[]; admin: boolean; rights?: LeadRights }> {
+/** totals: REM's tiles over every lead the viewer sees, not only the 200 listed (REM polish, 17 Dec 2026). */
+export type LeadTotals = { all: { count: number; amountAed: number }; byStatus: Record<string, { count: number; amountAed: number }> };
+export function getLeads(slug: BusinessSlug): Promise<{ leads: CapturedLead[]; totals?: LeadTotals; admin: boolean; rights?: LeadRights }> {
   return request(`/api/organizations/${slug}/captured-leads`);
 }
 export function takeLead(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
@@ -3257,7 +3259,7 @@ export function sendLeadReportNow(slug: BusinessSlug): Promise<{ sentTo: string[
 }
 /** REM's email follow-up sequences (16 Dec 2026): admins only. */
 export type LeadFollowUp = LeadSequenceFields & { id: string; activeSince: string | null; sent: number; failed: number };
-export function getLeadSequences(slug: BusinessSlug): Promise<{ sequences: LeadFollowUp[] }> {
+export function getLeadSequences(slug: BusinessSlug): Promise<{ sequences: LeadFollowUp[]; businessMailbox?: boolean }> {
   return request(`/api/organizations/${slug}/lead-sequences`);
 }
 export function saveLeadSequence(slug: BusinessSlug, id: string | null, fields: LeadSequenceFields): Promise<{ sequence: LeadFollowUp }> {
