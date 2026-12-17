@@ -223,9 +223,10 @@ export interface AutomationRun {
   ranAt: string;
 }
 
-/** What the automations have actually done, newest first. The audit trail. */
+/** What the automations have actually done, newest first. The audit trail.
+ * `null` means every business (an admin on "All businesses"). */
 export async function listAutomationRuns(
-  organizationId: string,
+  organizationId: string | null,
   limit = 50
 ): Promise<AutomationRun[]> {
   const { rows } = await getPool().query<{
@@ -239,7 +240,7 @@ export async function listAutomationRuns(
   }>(
     `select id, automation_id, action, subject_kind, subject_id, failed_reason, ran_at
        from automation_runs
-      where organization_id = $1
+      where ($1::uuid is null or organization_id = $1)
       order by ran_at desc
       limit $2`,
     [organizationId, limit]

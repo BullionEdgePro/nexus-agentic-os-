@@ -64,6 +64,18 @@ export default function AgreementsPage() {
     if (known) void load();
   }, [known, load]);
 
+  // A new form opens below the list of forms: bring it into view and put the
+  // cursor in its first field, so the menu's Create new template (and New
+  // form) visibly does something (17 Dec 2026 QA).
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open !== "new") return;
+    const box = editorRef.current;
+    if (!box) return;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+    box.querySelector<HTMLInputElement>("input, textarea")?.focus({ preventScroll: true });
+  }, [open]);
+
   const editing = open === "new" ? null : (templates ?? []).find((t) => t.id === open) ?? null;
   return (
     <div className={`deck-root ${fontVariables}`}>
@@ -104,6 +116,7 @@ export default function AgreementsPage() {
               </button>
             ) : null}
             {admin && open ? (
+              <div ref={editorRef}>
               <TemplateEditor
                 key={open}
                 template={editing}
@@ -114,6 +127,7 @@ export default function AgreementsPage() {
                   setOpen(r.template.id);
                 }}
               />
+              </div>
             ) : null}
             {!admin ? <p className="wf-board-hint">Only an admin can change these forms.</p> : null}
           </section>

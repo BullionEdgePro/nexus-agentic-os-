@@ -203,7 +203,11 @@ export function OffPlanEditor(props: {
           {field("After handover %", "postHandover", { inputMode: "numeric" })}
           {field("Months after handover", "postHandoverMonths", { inputMode: "numeric" })}
         </div>
-        <p className={`op-total${total === 100 ? " ok" : ""}`}>{total === 100 ? "Adds up to 100%" : `Adds up to ${total}% — it must be 100%`}</p>
+        {total === 0 ? (
+          <p className="op-total hint">The four parts must add up to 100%</p>
+        ) : (
+          <p className={`op-total${total === 100 ? " ok" : ""}`}>{total === 100 ? "Adds up to 100%" : `Adds up to ${total}% — it must be 100%`}</p>
+        )}
       </fieldset>
       {field("Brochure link", "brochureUrl", { placeholder: "https://", type: "url" })}
       <label className="op-field">

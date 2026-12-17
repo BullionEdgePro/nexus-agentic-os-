@@ -3237,7 +3237,7 @@ export type LeadRights = { assign: boolean; settings: boolean; team: boolean };
 export type LeadTotals = { all: { count: number; amountAed: number }; byStatus: Record<string, { count: number; amountAed: number }> };
 /** view: REM's Pool leads (nobody has them yet) and Data leads (past Bayut enquiries); live by default (17 Dec 2026). */
 export function getLeads(slug: BusinessSlug, view?: "live" | "pool" | "data"): Promise<{ leads: CapturedLead[]; totals?: LeadTotals; admin: boolean; rights?: LeadRights }> {
-  return request(`/api/organizations/${slug}/captured-leads${view && view !== "live" ? `?view=${view}` : ""}`);
+  return request(`/api/organizations/${slug}/captured-leads?view=${view ?? "live"}`);
 }
 export function takeLead(slug: BusinessSlug, leadId: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/take`, { method: "POST" });

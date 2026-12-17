@@ -42,7 +42,11 @@ test("the editor shows the plan's running total and warns until it is 100%", () 
   for (const s of ["Project name", "Developer", "Area", "Handover", "Starting price (AED)", "Bedrooms", "Booking %", "During construction %", "On handover %", "After handover %", "Months after handover", "Brochure link"]) {
     assert.ok(html.includes(s), `missing ${s}`);
   }
-  assert.match(html, /Adds up to 0% — it must be 100%/);
+  // Nothing typed yet: a calm hint, not a red warning (17 Dec QA).
+  assert.match(html, /class="op-total hint"[^>]*>The four parts must add up to 100%/);
+  assert.doesNotMatch(html, /Adds up to 0%/);
+  const half = renderToStaticMarkup(createElement(OffPlanEditor, { project: { ...project, plan: { booking: 10, construction: 0, handover: 0, postHandover: 0 }, postHandoverMonths: 0 }, busy: false, message: "", onSave() {}, onCancel() {} }));
+  assert.match(half, /class="op-total"[^>]*>Adds up to 10% — it must be 100%/);
   const edit = renderToStaticMarkup(createElement(OffPlanEditor, { project, busy: false, message: "", onSave() {}, onCancel() {} }));
   assert.match(edit, /Adds up to 100%/);
   assert.doesNotMatch(edit, /it must be 100%/);

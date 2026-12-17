@@ -189,9 +189,12 @@ test("the pages answer the menu's links", () => {
   assert.match(read("app/deck/bayut/page.tsx"), /purposeFromSearch\(window\.location\.search\)/);
   assert.match(read("app/deck/off-plan/page.tsx"), /asksForNew\(window\.location\.search\)/);
   assert.match(read("app/deck/agreements/page.tsx"), /asksForNew\(window\.location\.search\)/);
+  // The new form opens below the list: bring it into view and put the cursor in it (17 Dec QA).
+  assert.match(read("app/deck/agreements/page.tsx"), /scrollIntoView\(/);
+  assert.match(read("app/deck/agreements/page.tsx"), /\.focus\(\{ preventScroll: true \}\)/);
   assert.match(read("app/deck/workflow/board/board-panel.tsx"), /asksToAddUnit\(window\.location\.search\)/);
   assert.match(read("lib/workflow/board-link.ts"), /params\.get\("add"\) === "unit"/);
-  assert.match(read("lib/api.ts"), /captured-leads\$\{view && view !== "live" \? `\?view=\$\{view\}` : ""\}/);
+  assert.match(read("lib/api.ts"), /captured-leads\?view=\$\{view \?\? "live"\}/);
 });
 
 test("the leads page switches between live, pool and data leads in place", () => {
@@ -212,4 +215,6 @@ test("What's new: newest first, and the version is the newest release", () => {
   }
   assert.equal(NEXUS_VERSION, RELEASES[0].date.replaceAll("-", "."));
   assert.match(read("app/deck/whats-new/page.tsx"), /RELEASES\.map/);
+  // PageHead already wraps `about` in a <p>; a <p> inside it broke the page (hydration error, 17 Dec QA).
+  assert.doesNotMatch(read("app/deck/whats-new/page.tsx"), /about=\{<p>/);
 });

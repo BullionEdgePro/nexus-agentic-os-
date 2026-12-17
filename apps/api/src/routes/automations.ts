@@ -116,6 +116,10 @@ automationsRoute.get("/runs", async (c) => {
   const scope = scopeOf(c);
   // What ran, for whom: the admin's log (22 Oct 2026).
   if (scope.role !== "operator") return c.json({ error: "Only the owner can see automation runs." }, 403);
+  // "All businesses" on Workspace asks with no business: every business's
+  // runs, like the rules list (17 Dec 2026; it used to answer 404).
+  const slug = c.req.query("business");
+  if (!slug) return c.json({ runs: await listAutomationRuns(null) });
   const where = await businessFor(c, scope);
   if ("error" in where) return c.json({ error: where.error }, where.status);
   return c.json({ runs: await listAutomationRuns(where.organizationId) });

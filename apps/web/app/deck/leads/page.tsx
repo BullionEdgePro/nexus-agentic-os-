@@ -237,7 +237,7 @@ export default function LeadsPage() {
                 const opened = openId ? leads.find((l) => l.id === openId) ?? null : null;
                 return (
                   <div className={`ld-split${opened ? " open" : ""}`}>
-                    <LeadTable leads={shown} selectedId={opened?.id ?? null} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />
+                    <LeadTable leads={shown} view={view} selectedId={opened?.id ?? null} onOpen={(id) => setOpenId((o) => (o === id ? null : id))} />
                     {opened ? (
                       <LeadPanel
                         lead={opened}

@@ -17,7 +17,7 @@ export default function WhatsNewPage() {
   return (
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root">
-        <PageHead title="What's new" about={<p>Every change to Nexus, newest first. You are on version {NEXUS_VERSION}.</p>} />
+        <PageHead title="What's new" about={<>Every change to Nexus, newest first. You are on version {NEXUS_VERSION}.</>} />
         <ol className="wn-list">
           {RELEASES.map((r, i) => (
             <li key={r.date} className="wn-release">

@@ -17,9 +17,15 @@ const TEMP_WORDS = { hot: "Hot", warm: "Warm", cold: "Cold" } as const;
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dubai" });
 
-export function LeadTable(props: { leads: CapturedLead[]; selectedId: string | null; onOpen: (id: string) => void }) {
+const EMPTY_WORDS = {
+  live: "New ones arrive here from your lead forms, QR codes, website and the portals.",
+  pool: "Leads nobody has taken yet show up here.",
+  data: "Past Bayut enquiries show up here once agents bring theirs in with Connect my Bayut, under Connections.",
+} as const;
+
+export function LeadTable(props: { leads: CapturedLead[]; selectedId: string | null; onOpen: (id: string) => void; view?: keyof typeof EMPTY_WORDS }) {
   if (props.leads.length === 0) {
-    return <p className="wf-board-empty">No leads match. New ones arrive here from your lead forms, QR codes, website and the portals.</p>;
+    return <p className="wf-board-empty">No leads match. {EMPTY_WORDS[props.view ?? "live"]}</p>;
   }
   return (
     <div className="rem-table-wrap">

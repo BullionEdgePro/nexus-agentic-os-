@@ -49,6 +49,13 @@ test("the table has REM's columns and one row per lead, with pills, AED and the 
 test("the open row is marked, and an empty list says where leads come from", () => {
   assert.match(renderToStaticMarkup(createElement(LeadTable, { leads: [lead()], selectedId: "l1", onOpen() {} })), /aria-selected="true"/);
   assert.match(renderToStaticMarkup(createElement(LeadTable, { leads: [], selectedId: null, onOpen() {} })), /No leads match/);
+  // Pool and Data leads say what belongs in them, not where new leads come from (17 Dec QA).
+  const empty = (view) => renderToStaticMarkup(createElement(LeadTable, { leads: [], selectedId: null, onOpen() {}, view }));
+  assert.match(empty("pool"), /Leads nobody has taken yet show up here/);
+  assert.doesNotMatch(empty("pool"), /lead forms, QR codes/);
+  assert.match(empty("data"), /Past Bayut enquiries show up here/);
+  assert.match(empty("data"), /Connect my Bayut/);
+  assert.match(empty("live"), /lead forms, QR codes, website and the portals/);
 });
 
 test("the panel shows the one lead with the same buttons and rights as the list", () => {

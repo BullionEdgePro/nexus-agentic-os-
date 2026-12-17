@@ -36,6 +36,7 @@
 .deck-root .op-planset legend { font-weight: 700; color: var(--ink); padding: 0 4px; }
 .deck-root .op-total { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #BE123C; }
 .deck-root .op-total.ok { color: #0A66C2; }
+.deck-root .op-total.hint { color: var(--slate, #475569); font-weight: 500; }
 .deck-root .op-msg { margin: 0; color: #BE123C; font-size: 13px; }
 [data-theme="dark"] .deck-root .op-facts strong { color: #1C9EEB; }
 [data-theme="dark"] .deck-root .op-card { box-shadow: inset 0 0 0 1px var(--hairline); }
