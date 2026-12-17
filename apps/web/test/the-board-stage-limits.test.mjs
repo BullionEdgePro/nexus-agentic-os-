@@ -63,3 +63,11 @@ test("folded empty steps stay plain chips, with no limit button", () => {
   const css = readFileSync(new URL("../app/deck/workflow/workflow.css", import.meta.url), "utf8");
   assert.match(css, /\.wf-board-empty-steps \.kit-col-limit/);
 });
+
+test("a search or My cards shows fewer cards, but the limit still counts the whole column (REM polish, 17 Dec 2026)", () => {
+  const html = render({ count: 2, held: 6, limit: 5 });
+  assert.match(html, />6 \/ 5</);
+  assert.match(html, /over-limit/);
+  const src = readFileSync(new URL("../app/deck/workflow/board/board-view.tsx", import.meta.url), "utf8");
+  assert.match(src, /held=\{/);
+});

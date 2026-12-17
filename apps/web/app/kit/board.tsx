@@ -33,6 +33,7 @@ export function BoardColumn({
   tone,
   title,
   count,
+  held,
   active = false,
   aed,
   limit,
@@ -43,6 +44,8 @@ export function BoardColumn({
   tone: Tone;
   title: string;
   count: number;
+  /** Every card in the column, also those a search or My cards hides: what a stage limit counts (REM polish, 17 Dec 2026). */
+  held?: number;
   /** A card is being dragged over this column and may drop here. */
   active?: boolean;
   /** REM's pipeline columns (16 Dec 2026): the column's AED total, shown under its name. */
@@ -53,8 +56,9 @@ export function BoardColumn({
   onLimit?: () => void;
   children: ReactNode;
 }) {
-  const over = overLimit(count, limit);
-  const label = limit != null ? `${title}, ${count} of a limit of ${limit}${over ? ", over the limit" : ""}` : `${title}, ${count}`;
+  const inColumn = held ?? count;
+  const over = overLimit(inColumn, limit);
+  const label = limit != null ? `${title}, ${inColumn} of a limit of ${limit}${over ? ", over the limit" : ""}` : `${title}, ${count}`;
   return (
     <section
       className={`kit-col tone-head-${tone}${active ? " active" : ""}${over ? " over-limit" : ""}`}
@@ -69,7 +73,7 @@ export function BoardColumn({
           {title}
           {aed ? <span className="kit-col-aed">{shortAed(aed)} AED</span> : null}
         </h3>
-        <span className="kit-col-count">{limit != null ? `${count} / ${limit}` : count}</span>
+        <span className="kit-col-count">{limit != null ? `${inColumn} / ${limit}` : count}</span>
         {onLimit ? (
           <button type="button" className="kit-col-limit" onClick={onLimit} aria-label={`Set a limit for ${title}`} title="Stage limit">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
@@ -78,7 +82,7 @@ export function BoardColumn({
           </button>
         ) : null}
       </header>
-      {over ? <p className="kit-col-over">{count - (limit ?? 0)} over the limit</p> : null}
+      {over ? <p className="kit-col-over">{inColumn - (limit ?? 0)} over the limit</p> : null}
       <div className="kit-col-cards">{children}</div>
       <div className="kit-col-drop" aria-hidden="true" />
     </section>

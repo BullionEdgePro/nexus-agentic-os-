@@ -91,7 +91,8 @@ export function WorkflowBoardView({
   const mine = (card: BoardCard) => isMine(card, board.viewer);
   const words = searchWords(search);
   const searching = words.length > 0;
-  const cards: BoardCard[] = [...board.units, ...board.deals].filter((c) => (!onlyMine || mine(c)) && cardMatches(c, words));
+  const allCards: BoardCard[] = [...board.units, ...board.deals];
+  const cards: BoardCard[] = allCards.filter((c) => (!onlyMine || mine(c)) && cardMatches(c, words));
   // Only the dragged card's own lane opens its empty steps (final review, 25 Nov 2026).
   const dragLane = draggedLane(cards, drag.dragging);
   const waiting = [...cards].sort((a, b) => Date.parse(a.inStepSince) - Date.parse(b.inStepSince)).slice(0, 3);
@@ -160,10 +161,11 @@ export function WorkflowBoardView({
               tone={tone}
               title={step.name}
               count={here.length}
+              held={allCards.filter((c) => c.step === step.id).length}
               active={drag.over === step.id}
               aed={columnAed(here)}
               limit={board.stageLimits?.[step.id] ?? null}
-              onLimit={onLimit ? () => onLimit({ id: step.id, name: step.name, count: here.length, limit: board.stageLimits?.[step.id] ?? null }) : undefined}
+              onLimit={onLimit ? () => onLimit({ id: step.id, name: step.name, count: allCards.filter((c) => c.step === step.id).length, limit: board.stageLimits?.[step.id] ?? null }) : undefined}
             >
               {here.map((card) => (
                 <WorkflowCard

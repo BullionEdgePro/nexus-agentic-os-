@@ -1,7 +1,8 @@
 "use client";
 
 import { readableError } from "@/lib/api";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { serialQueue } from "@/lib/serial-queue";
 import {
   LABELS,
   LABEL_WORDS,
@@ -169,7 +170,29 @@ export function EntryPanel(props: {
     setProblem(null);
     p.catch((err: unknown) => setProblem(readableError(err)));
   };
-  const checklist: ChecklistItem[] = e.checklist;
+  // REM polish (17 Dec 2026): status buttons wait for the first tap, and checklist
+  // ticks build on the newest list and save one at a time, so a quick tick is never lost.
+  const [statusBusy, setStatusBusy] = useState(false);
+  const setStatus = (status: string) => {
+    if (statusBusy) return;
+    setStatusBusy(true);
+    run(props.onStatus(status).finally(() => setStatusBusy(false)));
+  };
+  const queue = useRef(serialQueue()).current;
+  const [items, setItems] = useState<ChecklistItem[]>(e.checklist);
+  const latest = useRef(items);
+  latest.current = items;
+  // While the panel is open its own list is the truth; another entry starts from the saved one.
+  useEffect(() => {
+    setItems(e.checklist);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e.kind, e.id]);
+  const saveList = (next: ChecklistItem[]) => {
+    latest.current = next;
+    setItems(next);
+    return queue(() => props.onPlan({ checklist: next }));
+  };
+  const checklist: ChecklistItem[] = items;
   const open = e.kind === "task" ? e.status === "open" : e.status === "confirmed";
 
   return (
@@ -218,11 +241,11 @@ export function EntryPanel(props: {
                     <input
                       type="checkbox"
                       checked={c.done}
-                      onChange={() => run(props.onPlan({ checklist: checklist.map((x, j) => (j === i ? { ...x, done: !x.done } : x)) }))}
+                      onChange={() => run(saveList(latest.current.map((x, j) => (j === i ? { ...x, done: !x.done } : x))))}
                     />{" "}
                     <span dir="auto">{c.text}</span>
                   </label>
-                  <button type="button" className="cal-remove" aria-label={`Remove ${c.text}`} onClick={() => run(props.onPlan({ checklist: checklist.filter((_, j) => j !== i) }))}>
+                  <button type="button" className="cal-remove" aria-label={`Remove ${c.text}`} onClick={() => run(saveList(latest.current.filter((_, j) => j !== i)))}>
                     ×
                   </button>
                 </li>
@@ -233,7 +256,7 @@ export function EntryPanel(props: {
               onSubmit={(ev) => {
                 ev.preventDefault();
                 if (!newItem.trim()) return;
-                run(props.onPlan({ checklist: [...checklist, { text: newItem.trim(), done: false }] }).then(() => setNewItem("")));
+                run(saveList([...latest.current, { text: newItem.trim(), done: false }]).then(() => setNewItem("")));
               }}
             >
               <input value={newItem} maxLength={140} placeholder="Add an item" onChange={(ev) => setNewItem(ev.target.value)} />
@@ -264,15 +287,15 @@ export function EntryPanel(props: {
           <div className="kit-pills">
             {open ? (
               <>
-                <button type="button" className="kit-pill" onClick={() => run(props.onStatus("done"))}>
+                <button type="button" className="kit-pill" disabled={statusBusy} onClick={() => setStatus("done")}>
                   Mark done
                 </button>
-                <button type="button" className="kit-pill quiet" onClick={() => run(props.onStatus("cancelled"))}>
+                <button type="button" className="kit-pill quiet" disabled={statusBusy} onClick={() => setStatus("cancelled")}>
                   Cancel task
                 </button>
               </>
             ) : (
-              <button type="button" className="kit-pill quiet" onClick={() => run(props.onStatus("open"))}>
+              <button type="button" className="kit-pill quiet" disabled={statusBusy} onClick={() => setStatus("open")}>
                 Open again
               </button>
             )}
@@ -308,13 +331,13 @@ export function EntryPanel(props: {
           ) : null}
           {open ? (
             <div className="kit-pills">
-              <button type="button" className="kit-pill" onClick={() => run(props.onStatus("completed"))}>
+              <button type="button" className="kit-pill" disabled={statusBusy} onClick={() => setStatus("completed")}>
                 Mark done
               </button>
-              <button type="button" className="kit-pill quiet" onClick={() => run(props.onStatus("no_show"))}>
+              <button type="button" className="kit-pill quiet" disabled={statusBusy} onClick={() => setStatus("no_show")}>
                 No show
               </button>
-              <button type="button" className="kit-pill quiet" onClick={() => run(props.onStatus("cancelled"))}>
+              <button type="button" className="kit-pill quiet" disabled={statusBusy} onClick={() => setStatus("cancelled")}>
                 Cancel appointment
               </button>
             </div>

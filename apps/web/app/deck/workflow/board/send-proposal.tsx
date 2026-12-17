@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { BusinessSlug, DealProposal, ProposalCurrency, ProposalLanguage } from "@nexus/shared";
+import { PROPOSAL_MAX_UNITS, type BusinessSlug, type DealProposal, type ProposalCurrency, type ProposalLanguage } from "@nexus/shared";
 import { getDealProposals, sendProposal, stopProposal, readableError } from "@/lib/api";
 
 /**
@@ -60,10 +60,15 @@ export function SendProposal(props: {
       .finally(() => setBusy(false));
   };
 
+  // A second tap waits for the first (REM polish, 17 Dec 2026).
+  const [stopping, setStopping] = useState<string | null>(null);
   const stop = (id: string) => {
+    if (stopping) return;
+    setStopping(id);
     stopProposal(props.slug, props.dealId, id)
       .then(() => setList((l) => (l ?? []).map((p) => (p.id === id ? { ...p, active: false, revokedAt: new Date().toISOString() } : p))))
-      .catch(() => setError("Could not stop that link. Try again."));
+      .catch(() => setError("Could not stop that link. Try again."))
+      .finally(() => setStopping(null));
   };
 
   return (
@@ -96,8 +101,15 @@ export function SendProposal(props: {
             <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} /> Show prices
           </label>
           <button type="button" className="kit-pill" disabled={busy} onClick={send}>
-            {busy ? "Making the link…" : `Send ${props.offeredCount === 1 ? "1 unit" : `${props.offeredCount} units`}`}
+            {busy
+              ? "Making the link…"
+              : props.offeredCount > PROPOSAL_MAX_UNITS
+                ? `Send ${PROPOSAL_MAX_UNITS} of ${props.offeredCount} units`
+                : `Send ${props.offeredCount === 1 ? "1 unit" : `${props.offeredCount} units`}`}
           </button>
+          {props.offeredCount > PROPOSAL_MAX_UNITS ? (
+            <p className="wf-board-hint">A proposal holds up to {PROPOSAL_MAX_UNITS} units: the first {PROPOSAL_MAX_UNITS} you offered go. Send another link for the rest.</p>
+          ) : null}
         </div>
       ) : null}
       {error ? (
@@ -148,8 +160,8 @@ export function SendProposal(props: {
                 {p.active ? "" : " · stopped"}
               </span>
               {p.active && props.canSend ? (
-                <button type="button" className="kit-pill quiet" onClick={() => stop(p.id)}>
-                  Stop link
+                <button type="button" className="kit-pill quiet" disabled={stopping !== null} onClick={() => stop(p.id)}>
+                  {stopping === p.id ? "Stopping…" : "Stop link"}
                 </button>
               ) : null}
             </li>

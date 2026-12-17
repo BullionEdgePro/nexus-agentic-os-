@@ -226,7 +226,7 @@ export function LeadReports({ report, admin }: { report: LeadReport; admin: bool
         <header className="kit-chart-head">
           <div>
             <h3>Status breakdown</h3>
-            <p className="kit-chart-note">How many leads sit in each status, and how long they typically stay there.</p>
+            <p className="kit-chart-note">All time: how many leads sit in each status now, and how long they typically stay there.</p>
           </div>
         </header>
         {rows.length === 0 ? (
@@ -266,7 +266,7 @@ export function LeadReports({ report, admin }: { report: LeadReport; admin: bool
         <header className="kit-chart-head">
           <div>
             <h3>Leads trend</h3>
-            <p className="kit-chart-note">New leads per day; the darker part of each bar is sales closed that day.</p>
+            <p className="kit-chart-note">Last {report.days.length} days: new leads per day; the darker part of each bar is sales closed that day.</p>
           </div>
         </header>
         <BarChart
@@ -280,7 +280,7 @@ export function LeadReports({ report, admin }: { report: LeadReport; admin: bool
           <header className="kit-chart-head">
             <div>
               <h3>Received vs passed on by agent</h3>
-              <p className="kit-chart-note">How many leads each person received, and how many moved on to someone else.</p>
+              <p className="kit-chart-note">All time: how many leads each person received, and how many moved on to someone else.</p>
             </div>
           </header>
           <ul className="ld-agents-chart">

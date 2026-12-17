@@ -171,3 +171,13 @@ test("a team leader can move their team's leads and sees per-agent figures for t
   assert.equal(report.days.length, 7);
   assert.deepEqual((await lib.leadReport(ORG, await viewerFor(AGENT), 7)).agents, []);
 });
+
+test("two admins saving the same new team at the same instant: one team, the other told the name is taken (REM polish, 17 Dec 2026)", db, async () => {
+  await owner.query(`update employees set team_id = null where organization_id = $1`, [ORG]);
+  await owner.query(`delete from staff_teams where organization_id = $1`, [ORG]);
+  const results = await Promise.all([1, 2, 3].map(() => lib.saveTeam(ORG, null, { name: "Downtown", leaderId: null, memberIds: [AGENT] })));
+  assert.equal(results.filter((r) => typeof r === "object" && r).length, 1);
+  assert.equal(results.filter((r) => r === "taken").length, 2);
+  const n = await owner.query(`select count(*)::int as n from staff_teams where organization_id = $1`, [ORG]);
+  assert.equal(n.rows[0].n, 1);
+});

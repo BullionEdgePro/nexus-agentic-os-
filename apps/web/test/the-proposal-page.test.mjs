@@ -112,3 +112,12 @@ test("the deal window's Send proposal: choices, the link, and the list", () => {
   const none = renderToStaticMarkup(createElement(SendProposal, { slug: "sfs", dealId: "d1", offeredCount: 0, canSend: true, initial: [] }));
   assert.ok(none.includes("Offer a unit first"));
 });
+
+test("over 20 offered units, the button and a note say only the first 20 go (REM polish, 17 Dec 2026)", () => {
+  const html = renderToStaticMarkup(createElement(SendProposal, { slug: "sfs", dealId: "d1", offeredCount: 23, canSend: true, initial: [] }));
+  assert.match(html, />Send 20 of 23 units</);
+  assert.match(html, /A proposal holds up to 20 units/);
+  const ok = renderToStaticMarkup(createElement(SendProposal, { slug: "sfs", dealId: "d1", offeredCount: 3, canSend: true, initial: [] }));
+  assert.match(ok, />Send 3 units</);
+  assert.doesNotMatch(ok, /holds up to 20/);
+});
