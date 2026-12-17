@@ -398,7 +398,7 @@
 
 .deck-root .main { grid-row: 2 / 3; overflow: auto; padding: 22px 26px 40px; }
 .deck-root .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 6px; }
-.deck-root .page-head h1 { font-family: var(--display); font-size: clamp(30px, 3.2vw, 44px); font-weight: 700; letter-spacing: -0.025em; line-height: 1.02; }
+.deck-root .page-head h1 { font-family: var(--display); font-size: 26px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
 .deck-root .page-head .eyebrow { margin-bottom: 8px; }
 .deck-root .page-head .meta { display: flex; gap: 9px; align-items: center; }
 .deck-root .main > .dither { margin: 16px -26px 20px; width: calc(100% + 52px); }
@@ -840,7 +840,7 @@
 .deck-root .eyebrow { color: var(--signal-text); }
 .deck-root .pill { background: var(--paper); border-color: var(--hairline-strong); }
 .deck-root .dot.live { background: var(--sky-deep); animation: nx-pulse-ring 2.4s ease-out infinite; }
-.deck-root .page-head h1 { letter-spacing: -.025em; }
+.deck-root .page-head h1 { letter-spacing: -0.01em; }
 
 /* --- cards: white on ice, a sky edge on hover ---------------------- */
 .deck-root .card,

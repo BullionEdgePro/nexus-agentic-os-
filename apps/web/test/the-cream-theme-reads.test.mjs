@@ -105,16 +105,16 @@ test("the phone's status bar takes REM navy", () => {
   assert.match(read("../app/layout.tsx"), /themeColor: "#052844"/);
 });
 
-test("page titles are the video's big, tight two-liners", () => {
+test("page titles are REM's: one line, 26 px bold Inter, plain spacing (REM polish, 17 Dec 2026)", () => {
   const rules = [...deck.matchAll(/([^{}]*page-head h1[^{}]*)\{([^}]*)\}/g)];
   assert.ok(rules.length > 0, "no page-head h1 rule");
   const main = rules.find(([, sel]) => sel.trim() === ".deck-root .page-head h1");
   assert.ok(main, "no .deck-root .page-head h1 rule");
-  assert.match(main[2], /font-size:\s*clamp\(30px,\s*3\.2vw,\s*44px\)/);
-  assert.match(main[2], /letter-spacing:\s*-0\.025em/);
-  assert.match(main[2], /line-height:\s*1\.02/);
+  assert.match(main[2], /font-size:\s*26px/);
+  assert.match(main[2], /letter-spacing:\s*-0\.01em/);
+  assert.match(main[2], /line-height:\s*1\.2/);
   for (const [, sel, body] of rules) {
     const size = body.match(/font-size:\s*([^;]+)/);
-    if (size) assert.equal(size[1].trim(), "clamp(30px, 3.2vw, 44px)", `${sel.trim()} sets its own title size`);
+    if (size) assert.equal(size[1].trim(), "26px", `${sel.trim()} sets its own title size`);
   }
 });

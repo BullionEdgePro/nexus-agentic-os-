@@ -621,14 +621,14 @@ html[data-rail="icons"] .deck-root.shell .shell-rail a:not(.rail-brand):is(:hove
   .deck-root.shell .app > .main { padding: 8px 16px 32px; }
 }
 
-/* ---------- page titles: the video's big, tight two-liners ----------
+/* ---------- page titles: REM's one-line 26 px titles (REM polish, 17 Dec 2026) ----------
    Every screen's own header names its page; inside the frame they all take
    the same title type as the overview (deck.css .page-head h1), so the look
    holds from page to page. Part 2 restyles the rest of each header. */
 .deck-root.shell .shell-main :is(.act-head, .mc-head, .team-head, .hq-head, .sw-head, .rules-head, .rt-head, .cl-head, .bd-head) h1 {
   font-family: var(--display);
-  font-size: clamp(30px, 3.2vw, 44px);
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.02;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
 }
