@@ -547,6 +547,8 @@ html[data-theme="dark"] .wf-match-fit.stretch { color: #f0c27a; }
 .doc-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .doc-meta { font-size: 12px; color: var(--slate); }
 .doc-list li .kit-pill, .agr-template-list li .kit-pill { margin-left: auto; }
+.doc-list li .doc-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.doc-list li .doc-actions .kit-pill { margin-left: 0; cursor: pointer; }
 .doc-add, .agr-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .doc-add .wf-board-hint { flex-basis: 100%; margin: 0; }
 .agr-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--pebble); border-radius: 14px; margin-bottom: 8px; }

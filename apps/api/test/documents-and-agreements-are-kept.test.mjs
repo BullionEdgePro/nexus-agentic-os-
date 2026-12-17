@@ -271,3 +271,52 @@ test("QA m10: a signer keeps their signed copy after the 30 days", db, async () 
   assert.ok(seen && seen.view.me.signedAt, "they still see what they signed");
   assert.equal(await lib.signAgreement(token, { typedName: "Omar Ali", png: PNG }, { ip: null, userAgent: null }), "signed");
 });
+
+test("replace a file: whoever added it, or an admin, puts a new version in its place; the old one is kept out of sight", db, async () => {
+  const first = (await lib.addDocument(SFS, aisha, asAisha, onSara, passport())).document;
+  const png = new Uint8Array(Buffer.from(PNG, "base64"));
+
+  // Another agent cannot see Sara's papers at all, so cannot replace them.
+  assert.equal(await lib.replaceDocument(SFS, { employeeId: BILAL }, asBilal, first.id, { fileName: "x.png", bytes: png }), null);
+
+  const replaced = await lib.replaceDocument(SFS, aisha, asAisha, first.id, { fileName: "Sara passport renewed.png", bytes: png });
+  assert.equal(replaced.document.fileName, "Sara passport renewed.png");
+  assert.equal(replaced.document.kind, "passport", "keeps the same kind");
+  assert.equal(replaced.document.mime, "image/png");
+  assert.notEqual(replaced.document.id, first.id);
+  assert.equal(replaced.document.canRemove, true);
+
+  const list = await lib.listDocuments(SFS, asAisha, onSara);
+  assert.deepEqual(list.map((d) => d.id), [replaced.document.id], "only the new version shows");
+  assert.equal(await lib.documentFile(SFS, asAisha, first.id), null);
+  assert.deepEqual([...(await lib.documentFile(SFS, asAisha, replaced.document.id)).bytes], [...png]);
+  const old = (await owner.query(`select removed_at, removed_by_employee_id from customer_documents where id = $1`, [first.id])).rows[0];
+  assert.ok(old.removed_at, "the old version's row stays, marked removed");
+  assert.equal(old.removed_by_employee_id, AISHA);
+
+  // An admin (here a business admin who sees the whole business) may replace anyone's.
+  const byAdmin = await lib.replaceDocument(SFS, { employeeId: BILAL }, admin, replaced.document.id, { fileName: "final.pdf", bytes: PDF });
+  assert.equal(byAdmin.document.fileName, "final.pdf");
+  // A replaced (removed) version can no longer be replaced.
+  assert.equal(await lib.replaceDocument(SFS, aisha, asAisha, replaced.document.id, { fileName: "late.pdf", bytes: PDF }), null);
+});
+
+test("replace a file: only the one who added it among staff; real files only; works at the 50 limit", db, async () => {
+  // Aisha is Sara's agent but did not add this one: Bilal added it as an admin.
+  const byBilal = (await lib.addDocument(SFS, { employeeId: BILAL }, admin, onSara, passport())).document;
+  assert.match((await lib.replaceDocument(SFS, aisha, asAisha, byBilal.id, { fileName: "a.pdf", bytes: PDF })).refused, /admin or whoever added it/);
+
+  const mine = (await lib.addDocument(SFS, aisha, asAisha, onUnit, passport({ kind: "floor_plan", fileName: "plan.pdf" }))).document;
+  assert.match((await lib.replaceDocument(SFS, aisha, asAisha, mine.id, { fileName: "a.exe", bytes: new Uint8Array([0x4d, 0x5a, 1, 2]) })).refused, /PDF, JPEG, PNG or WebP/);
+  assert.match((await lib.replaceDocument(SFS, aisha, asAisha, mine.id, { fileName: "empty.pdf", bytes: new Uint8Array() })).refused, /10 MB/);
+  for (let i = 0; i < 49; i++) {
+    await owner.query(
+      `insert into customer_documents (organization_id, unit_id, kind, file_name, mime, size_bytes, bytes) values ($1, $2, 'other', 'x.pdf', 'application/pdf', 4, '\\x25504446')`,
+      [SFS, UNIT]
+    );
+  }
+  const swapped = await lib.replaceDocument(SFS, aisha, asAisha, mine.id, { fileName: "plan v2.pdf", bytes: PDF });
+  assert.equal(swapped.document.fileName, "plan v2.pdf", "a swap keeps the count the same, so the limit does not block it");
+  assert.equal(swapped.document.kind, "floor_plan");
+  assert.equal(await lib.replaceDocument(SFS, aisha, asAisha, "not-a-uuid", { fileName: "a.pdf", bytes: PDF }), null);
+});

@@ -8,6 +8,7 @@ import {
   findOrganizationBySlug,
   listDocuments,
   removeDocument,
+  replaceDocument,
   saveAgreementTemplate,
   sendAgreement,
   startAgreement,
@@ -96,6 +97,25 @@ agreementsRoute.get("/:slug/documents/:id", async (c) => {
     "cache-control": "private, no-store",
     "x-content-type-options": "nosniff",
   });
+});
+
+/** Replace a file with a new version (17 Dec 2026): an admin or whoever added it. */
+agreementsRoute.put("/:slug/documents/:id/file", async (c) => {
+  const org = await findOrganizationBySlug(c.req.param("slug"));
+  if (!org) return c.json({ error: "Organization not found" }, 404);
+  const scope = scopeOf(c);
+  const actor = actorOf(scope);
+  if (!actor) return c.json({ error: "Sign in again to replace a document." }, 403);
+  const upload = await readDocumentUpload(c);
+  if (!upload.ok) return c.json({ error: upload.error }, upload.status);
+  if (!upload.file) return c.json({ error: "Choose a file to put in its place." }, 400);
+  const replaced = await replaceDocument(org.id, actor, viewerOf(scope), c.req.param("id"), {
+    fileName: upload.file.name,
+    bytes: new Uint8Array(await upload.file.arrayBuffer()),
+  });
+  if (!replaced) return c.json({ error: NOT_YOURS }, 404);
+  if ("refused" in replaced) return c.json({ error: replaced.refused }, 400);
+  return c.json({ document: replaced.document });
 });
 
 agreementsRoute.delete("/:slug/documents/:id", async (c) => {

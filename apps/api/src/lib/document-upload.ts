@@ -68,8 +68,8 @@ export async function readDocumentUpload(c: Context): Promise<DocumentUploadRead
 }
 
 const isDocumentUpload = (c: Context) =>
-  c.req.method === "POST" &&
-  /\/documents\/(contact|unit)\/[^/]+$/.test(c.req.path) &&
+  ((c.req.method === "POST" && /\/documents\/(contact|unit)\/[^/]+$/.test(c.req.path)) ||
+    (c.req.method === "PUT" && /\/documents\/[^/]+\/file$/.test(c.req.path))) &&
   (c.req.header("content-type") ?? "").startsWith("multipart/form-data");
 
 /** Mounted before the tenant context: reads the file before a transaction is open. */

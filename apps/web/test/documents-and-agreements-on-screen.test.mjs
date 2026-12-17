@@ -45,6 +45,20 @@ test("a customer's documents: kind, name, size, who added it; Remove only where 
   assert.ok(!html.includes("Floor plan"), "a customer's kinds, not a unit's");
 });
 
+test("Replace sits beside Remove on the documents this person may change, and takes the same files as Add", () => {
+  const html = renderToStaticMarkup(
+    createElement(DocumentsSection, {
+      slug: "sfs", owner: "contact", ownerId: "c1", canAdd: false,
+      initial: [doc({}), doc({ id: "d2", fileName: "EID front.jpg", canRemove: false })],
+    })
+  );
+  assert.equal((html.match(/>Replace</g) ?? []).length, 1, "only on the one this person may change");
+  assert.match(html, /aria-label="Replace Sara passport.pdf with a new file"/);
+  assert.ok(!html.includes("Replace EID front.jpg"));
+  assert.equal((html.match(/accept="application\/pdf,image\/jpeg,image\/png,image\/webp"/g) ?? []).length, 1, "a file picker on the replaceable one");
+  assert.match(html, /class="doc-actions"/);
+});
+
 test("a unit's documents offer a unit's kinds, and an empty list says so", () => {
   const html = renderToStaticMarkup(createElement(DocumentsSection, { slug: "sfs", owner: "unit", ownerId: "u1", canAdd: true, initial: [] }));
   assert.ok(html.includes("No documents yet."));

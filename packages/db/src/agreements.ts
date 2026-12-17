@@ -193,6 +193,54 @@ export async function removeDocument(organizationId: string, viewer: Viewer, act
   });
 }
 
+/**
+ * Replace a file with a new version (17 Dec 2026): an admin or whoever added
+ * it. The new file keeps the old one's kind and place; the old row is kept,
+ * marked removed, in the same statement, so a swap never counts against the
+ * 50-document limit and never leaves both or neither.
+ */
+export async function replaceDocument(
+  organizationId: string,
+  actor: Actor,
+  viewer: Viewer,
+  documentId: string,
+  file: { fileName: string; bytes: Uint8Array }
+): Promise<{ document: CustomerDocument } | { refused: string } | null> {
+  if (!UUID.test(documentId)) return null; // a bad id in the address finds nothing (QA S1)
+  return withTenant(organizationId, async () => {
+    const d = await liveDocument(organizationId, documentId);
+    if (!d || !(await mayUse(organizationId, viewer, d.owner))) return null;
+    if (!viewer.seesAll && d.uploaded_by_employee_id !== me(viewer)) {
+      return { refused: "Only an admin or whoever added it can replace a document." };
+    }
+    if (file.bytes.byteLength === 0 || file.bytes.byteLength > DOCUMENT_MAX_BYTES) return { refused: "A document can be at most 10 MB." };
+    const mime = sniffDocument(file.bytes);
+    if (!mime) return { refused: "Only PDF, JPEG, PNG or WebP files can be kept." };
+    const { rows } = await getPool().query<DocRow>(
+      `with old as (
+         update customer_documents set removed_at = now(), removed_by_employee_id = $3, removed_by_admin_id = $4
+          where id = $2 and organization_id = $1 and removed_at is null
+          returning contact_id, unit_id, kind),
+       d as (
+         insert into customer_documents (organization_id, contact_id, unit_id, kind, file_name, mime, size_bytes, bytes, uploaded_by_employee_id, uploaded_by_admin_id)
+         select $1, old.contact_id, old.unit_id, old.kind, $5, $6, $7, $8, $3, $4 from old
+         returning *)
+       select ${DOC_FIELDS} from d left join employees e on e.id = d.uploaded_by_employee_id`,
+      [
+        organizationId,
+        documentId,
+        employeeOf(actor),
+        adminOf(actor),
+        cleanFileName(file.fileName, mime),
+        mime,
+        file.bytes.byteLength,
+        Buffer.from(file.bytes),
+      ]
+    );
+    return rows[0] ? { document: toDocument(rows[0], viewer) } : null;
+  });
+}
+
 // ---------------------------------------------------------------- templates
 
 type TemplateRow = {

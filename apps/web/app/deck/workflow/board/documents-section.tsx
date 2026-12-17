@@ -9,13 +9,14 @@ import {
   type CustomerDocument,
   type DocumentKind,
 } from "@nexus/shared";
-import { documentUrl, getDocuments, readableError, removeDocument, uploadDocument, type DocumentOwnerKind } from "@/lib/api";
+import { documentUrl, getDocuments, readableError, removeDocument, replaceDocument, uploadDocument, type DocumentOwnerKind } from "@/lib/api";
 
 /**
  * Documents (16 Dec 2026): a customer's papers (Emirates ID, passport, visa,
  * offer, contract, title deed, NOC) in their deal's window, a unit's (floor
  * plan, brochure, title deed, NOC) in the unit's. Each opens as a download;
- * whoever added one, or an admin, can remove it.
+ * whoever added one, or an admin, can replace it with a new version
+ * (17 Dec) or remove it.
  * Spec: docs/superpowers/specs/2026-12-16-documents-and-agreements-design.md
  */
 
@@ -36,6 +37,8 @@ export function DocumentsSection(props: {
   const [kind, setKind] = useState<DocumentKind>(kinds[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -59,6 +62,22 @@ export function DocumentsSection(props: {
       .finally(() => {
         setBusy(false);
         if (fileRef.current) fileRef.current.value = "";
+      });
+  };
+  const replace = (d: CustomerDocument, file: File | undefined, input: HTMLInputElement) => {
+    if (!file) return;
+    setSwapping(d.id);
+    setError(null);
+    setNotice(null);
+    replaceDocument(props.slug, d.id, file)
+      .then((r) => {
+        setList((l) => (l ?? []).map((x) => (x.id === d.id ? r.document : x)));
+        setNotice(`${d.fileName} replaced with ${r.document.fileName}.`);
+      })
+      .catch((e: unknown) => setError(readableError(e)))
+      .finally(() => {
+        setSwapping(null);
+        input.value = "";
       });
   };
   const remove = (d: CustomerDocument) => {
@@ -89,9 +108,21 @@ export function DocumentsSection(props: {
                 {d.uploadedBy ? ` · ${d.uploadedBy}` : ""}
               </span>
               {d.canRemove ? (
-                <button type="button" className="kit-pill quiet" onClick={() => remove(d)}>
-                  Remove
-                </button>
+                <span className="doc-actions">
+                  <label className="kit-pill quiet" aria-label={`Replace ${d.fileName} with a new file`}>
+                    {swapping === d.id ? "Replacing…" : "Replace"}
+                    <input
+                      type="file"
+                      accept="application/pdf,image/jpeg,image/png,image/webp"
+                      hidden
+                      disabled={swapping !== null}
+                      onChange={(e) => replace(d, e.target.files?.[0], e.target)}
+                    />
+                  </label>
+                  <button type="button" className="kit-pill quiet" onClick={() => remove(d)} disabled={swapping === d.id}>
+                    Remove
+                  </button>
+                </span>
               ) : null}
             </li>
           ))}
@@ -119,6 +150,11 @@ export function DocumentsSection(props: {
           </label>
           <p className="wf-board-hint">PDF, JPEG, PNG or WebP · up to 10 MB</p>
         </div>
+      ) : null}
+      {notice ? (
+        <p className="wf-board-hint" role="status">
+          {notice}
+        </p>
       ) : null}
       {error ? (
         <p className="wf-board-portal-warn" role="alert">

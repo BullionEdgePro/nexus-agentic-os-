@@ -4674,6 +4674,13 @@ export function documentUrl(slug: BusinessSlug, documentId: string): string {
   return `${API_URL}/api/organizations/${slug}/documents/${encodeURIComponent(documentId)}`;
 }
 
+/** Put a new version in a document's place (17 Dec 2026): an admin or whoever added it. */
+export function replaceDocument(slug: BusinessSlug, documentId: string, file: File): Promise<{ document: CustomerDocument }> {
+  const form = new FormData();
+  form.set("file", file, file.name);
+  return request(`/api/organizations/${slug}/documents/${encodeURIComponent(documentId)}/file`, { method: "PUT", body: form });
+}
+
 export function removeDocument(slug: BusinessSlug, documentId: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
 }
