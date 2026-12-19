@@ -8,6 +8,7 @@ import { RemDashboard } from "./rem-dashboard";
 import { DeskDashboard } from "./desk-dashboard";
 import { ChatDashboard } from "./chat-dashboard";
 import { BusinessLogo } from "./business-brand";
+import { readFocus, setFocusBusiness, storedFocus } from "@/lib/focus-business";
 
 /**
  * The admin home's dashboards (19 Dec 2026): SFS keeps REM's leads dashboard,
@@ -38,8 +39,16 @@ export function BusinessDashboards() {
       setPreviewing(true);
       return;
     }
+    // The address, else the business the side menu is on (19 Dec 2026), else SFS.
     const asked = new URLSearchParams(window.location.search).get("dashboard");
-    setSlug(asked && DASHBOARD_BUSINESSES.includes(asked) ? asked : (DASHBOARD_BUSINESSES[0] ?? ""));
+    const remembered = readFocus(storedFocus());
+    setSlug(
+      asked && DASHBOARD_BUSINESSES.includes(asked)
+        ? asked
+        : remembered && DASHBOARD_BUSINESSES.includes(remembered)
+          ? remembered
+          : (DASHBOARD_BUSINESSES[0] ?? ""),
+    );
   }, []);
 
   const pick = (next: string) => {
@@ -47,6 +56,8 @@ export function BusinessDashboards() {
     const url = new URL(window.location.href);
     url.searchParams.set("dashboard", next);
     window.history.replaceState(null, "", url);
+    // The side menu follows: only this business's doors (19 Dec 2026).
+    setFocusBusiness(next);
   };
 
   if (!slug) return null;

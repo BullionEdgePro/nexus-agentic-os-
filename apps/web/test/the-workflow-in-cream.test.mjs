@@ -218,7 +218,8 @@ test("staff see the item only when their business has a workflow; admins reach i
   assert.match(read("lib/nav.tsx"), /needsWorkflow[\s\S]{0,120}workflowFor\(/);
   assert.match(read("app/console-shell.tsx"), /<RailLinks role=\{role\} mySlug=\{me\?\.organizationSlug \?\? null\} email=\{signedInAs \?\? null\} \/>/);
   // The search palette offers the same doors as the rail, so it hides the item the same way.
-  assert.match(read("app/command-palette.tsx"), /needsWorkflow[\s\S]{0,120}workflowFor\(/);
+  // Through the rail's own list (visibleNav) since 19 Dec 2026.
+  assert.match(read("app/command-palette.tsx"), /visibleNav\(as, slug, false, picked\)/);
   // Admins reach it as a Workflow tab of its own since 3 Nov 2026, where a link to the page was.
   assert.match(read("app/deck/hq/[slug]/tabs.tsx"), /export function tabsFor[\s\S]{0,120}workflowFor\(slug\)/);
 });

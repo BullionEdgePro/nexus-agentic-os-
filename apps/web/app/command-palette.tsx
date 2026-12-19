@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NAV, menuScope } from "@/lib/nav";
-import { deskFor, workflowFor } from "@nexus/shared";
+import { menuScope, visibleNav } from "@/lib/nav";
+import { focusHref, useFocusBusiness } from "@/lib/focus-business";
 import { getMyClients, viewingAs, type MyClient } from "@/lib/api";
 import { useCommandActions } from "@/lib/command-actions";
 import "./command-palette.css";
@@ -48,22 +48,18 @@ export function CommandPalette({ role, mySlug = null }: { role: "operator" | "em
   // A Juris Prime preview finds that business's staff screens, as the rail shows (menuScope).
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => setPreview(viewingAs()), []);
+  const picked = useFocusBusiness(role === "operator" && preview === null);
 
   // Screens: the same list the rail draws from, hiding the same doors the role
   // cannot open, filtered by the query as you type.
   const screenHits = useMemo<ScreenHit[]>(() => {
     const { role: as, slug } = menuScope(role, mySlug, preview);
-    const visible =
-      as === "operator"
-        ? NAV.filter((i) => !i.staffOnly)
-        : NAV.filter((i) => !i.operatorOnly).filter(
-            // As in the rail: the workflow audit only where a workflow is drawn.
-            (i) => !i.needsWorkflow || (slug !== null && workflowFor(slug) !== null)
-          ).filter((i) => !i.needsDesk || (slug !== null && deskFor(slug) !== null));
+    // The rail's own list (visibleNav), with the admin's picked business (19 Dec 2026).
+    const visible = visibleNav(as, slug, false, picked);
     const query = q.trim().toLowerCase();
     const matches = query ? visible.filter((i) => i.label.toLowerCase().includes(query)) : visible;
-    return matches.map((i) => ({ kind: "screen", href: i.href, label: i.label, icon: i.icon }));
-  }, [role, mySlug, preview, q]);
+    return matches.map((i) => ({ kind: "screen", href: focusHref(i.href, picked), label: i.label, icon: i.icon }));
+  }, [role, mySlug, preview, picked, q]);
 
   // Clients: staff only, and only once there is something to search for — an
   // empty query would fetch the whole book into a jump list nobody asked for.

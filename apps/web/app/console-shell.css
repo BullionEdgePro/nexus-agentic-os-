@@ -198,6 +198,25 @@ html[data-rail="icons"] .deck-root.shell .rail-collapse svg { transform: scaleX(
   color: inherit;
 }
 
+/* ---------- the admin's Business picker (19 Dec 2026) ---------- */
+/* Which business the menu is on: only its doors show, each opening on it. */
+.deck-root.shell .rail-business {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 30px 8px 12px;
+  border: 1px solid var(--dock-line);
+  border-radius: 10px;
+  background: var(--dock-wash) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 14px;
+  color: var(--dock-ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  appearance: none;
+  cursor: pointer;
+}
+.deck-root.shell .rail-business:hover { background-color: var(--dock-wash-strong); }
+html[data-rail="icons"] .deck-root.shell .rail-business { display: none; }
+
 /* ---------- section headings and links ---------- */
 /* REM's section headings (17 Dec 2026): small capitals with a chevron, a
    button that folds the section's doors away and opens them again. */

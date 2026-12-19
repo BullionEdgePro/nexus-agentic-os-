@@ -48,6 +48,11 @@ export interface NavItem {
    * a screen saying there is no desk, so the door is not offered.
    */
   needsDesk?: boolean;
+  /**
+   * A staffOnly door an admin also gets while a business that has it is picked
+   * (the Desk for Juris Prime; the admin's menu follows the business, 19 Dec 2026).
+   */
+  focusToo?: boolean;
   /** What staff call the same screen, when it differs (Inbox is "Chat"). */
   staffLabel?: string;
 }
@@ -499,6 +504,8 @@ export const NAV: NavItem[] = [
     label: "Desk",
     staffOnly: true,
     needsDesk: true,
+    // An admin with Juris Prime picked gets it too: /deck/desk opens any desk for an admin.
+    focusToo: true,
     // JurisPrime's client files, one card per client per service lane (1 Dec
     // 2026). Staff of a business with a desk only; admins reach every desk from
     // Business HQ's Desk tab, as they reach the Workflow.
@@ -753,10 +760,17 @@ export type RailSection<T> = { title: string; items: T[] };
  * Menu and the ⌘K palette, from one place so they can never disagree. Moved here
  * from console-shell.tsx (17 Dec 2026) so it can be tested without the styles.
  */
-export function visibleNav(role: "operator" | "employee", mySlug: string | null, businessAdmin = false): NavItem[] {
+export function visibleNav(role: "operator" | "employee", mySlug: string | null, businessAdmin = false, picked: string | null = null): NavItem[] {
   const items =
     role === "operator"
-      ? NAV.filter((item) => !item.staffOnly)
+      ? picked
+        ? // The admin's menu with one business picked (19 Dec 2026): only that
+          // business's doors -- real estate where it has a workflow, the Desk
+          // where it keeps one. With none picked, the whole menu, as before.
+          NAV.filter((item) => !item.staffOnly || (item.focusToo === true && (!item.needsDesk || deskFor(picked) !== null)))
+            .filter((item) => !item.needsWorkflow || workflowFor(picked) !== null)
+            .filter((item) => !item.needsDesk || deskFor(picked) !== null)
+        : NAV.filter((item) => !item.staffOnly)
       : NAV.filter((item) => !item.operatorOnly || (businessAdmin && item.businessAdminToo))
           // Real-estate screens only for staff whose business has a workflow drawn.
           .filter((item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null))

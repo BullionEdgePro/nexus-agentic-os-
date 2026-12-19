@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { signOutHere } from "@/lib/sign-out";
 import { activeHref, railSections, toneOf } from "@/lib/nav";
+import { focusHref } from "@/lib/focus-business";
 import "./phone-menu.css";
 
 /**
@@ -21,7 +22,8 @@ import "./phone-menu.css";
  * door with its tile, two to a row. It was a flat list of 17 text links in a
  * different order, and the tab bar covered its bottom.
  */
-export function PhoneMenu({ items }: { items: Array<{ href: string; label: string; icon?: ReactNode }> }) {
+// `focus`: the admin's picked business, which every door opens on (19 Dec 2026).
+export function PhoneMenu({ items, focus }: { items: Array<{ href: string; label: string; icon?: ReactNode }>; focus?: string | null }) {
   const [open, setOpen] = useState(false);
   const current = activeHref(usePathname() ?? "/");
   const { main, more } = railSections(items);
@@ -70,7 +72,7 @@ export function PhoneMenu({ items }: { items: Array<{ href: string; label: strin
                     {section.items.map((item) => (
                       <a
                         key={item.href}
-                        href={item.href}
+                        href={focusHref(item.href, focus ?? null)}
                         className={item.href === current ? "on" : undefined}
                         aria-current={item.href === current ? "page" : undefined}
                       >

@@ -52,7 +52,7 @@ test("that menu has no real-estate door, and has the Desk", () => {
 test("the side menu, the phone menu and ⌘K all follow the preview", () => {
   const shell = read("app/console-shell.tsx");
   assert.match(shell, /menuScope\(role, mySlug, preview\)/, "the rail");
-  assert.match(shell, /<PhoneMenu items=\{visibleNav\(adminMenu\.role, adminMenu\.slug\)\}/, "the admin's phone menu");
+  assert.match(shell, /<PhoneMenu items=\{visibleNav\(adminMenu\.role, adminMenu\.slug, false, phonePicked\)\}/, "the admin's phone menu");
   assert.match(read("app/command-palette.tsx"), /menuScope\(role, mySlug, preview\)/, "⌘K");
 });
 

@@ -28,7 +28,7 @@ test("plain staff do not, and owner-only doors stay the owner's", () => {
 
 test("the rail and the phone menu ask Me whether she is the business's admin", () => {
   const shell = readFileSync(new URL("../app/console-shell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /visibleNav\(menu\.role, menu\.slug, adminDoors\)/);
+  assert.match(shell, /visibleNav\(menu\.role, menu\.slug, adminDoors, picked\)/);
   assert.match(shell, /visibleNav\("employee", me\?\.organizationSlug \?\? null, adminDoors\)/);
 });
 

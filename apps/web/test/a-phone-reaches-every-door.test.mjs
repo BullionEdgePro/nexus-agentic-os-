@@ -34,5 +34,5 @@ test("the dock and the phone menu share one list", () => {
   const rail = SHELL.slice(SHELL.indexOf("export function RailLinks("), SHELL.indexOf("export function RailLinks(") + 4000);
   // menuScope: the same list, or a Juris Prime preview's staff list (19 Dec 2026),
   // with a business admin's own doors (audit 19 Dec 2026, B7).
-  assert.match(rail, /const visible = visibleNav\(menu\.role, menu\.slug, adminDoors\);/);
+  assert.match(rail, /const visible = visibleNav\(menu\.role, menu\.slug, adminDoors, picked\);/);
 });

@@ -23,6 +23,8 @@ import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header
 import { fontVariables } from "@/lib/fonts";
 import { getMe, viewingAs, type Me } from "@/lib/api";
 import { railFootLabel } from "@/lib/business-admin";
+import { focusHref, setFocusBusiness, useFocusBusiness } from "@/lib/focus-business";
+import { TENANTS } from "@/lib/tenants";
 import "./deck/deck.css";
 import "./console-shell.css";
 import "./motion.css";
@@ -100,6 +102,9 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => setPreview(viewingAs()), []);
   const menu = menuScope(role, mySlug, preview);
+  // The admin's menu follows the business being looked at (19 Dec 2026): only
+  // its doors, each opening on it. Not in a preview, never for staff.
+  const picked = useFocusBusiness(menu.role === "operator" && preview === null);
 
   // Whether a staff member is their business's admin (migration 119) is read
   // from Me, which the API answers from the staff record -- never the cookie.
@@ -118,7 +123,7 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   }, [role]);
   // A business admin's own doors (audit 19 Dec 2026, B7); never in the owner's preview.
   const adminDoors = role === "employee" && me?.businessAdmin === true;
-  const visible = visibleNav(menu.role, menu.slug, adminDoors);
+  const visible = visibleNav(menu.role, menu.slug, adminDoors, picked);
   const foot = railFootLabel(role, me);
   const shownName = (role === "employee" && me?.fullName) || foot.name;
   const shownEmail = role === "employee" ? (me?.email ?? null) : email;
@@ -126,9 +131,9 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   // REM's pin on hover: pinned doors sit in their own section at the top.
   const [pins, setPins] = useState<string[]>([]);
   useEffect(() => {
-    const allowed = visibleNav(menu.role, menu.slug, adminDoors).map((item) => item.href);
+    const allowed = visibleNav(menu.role, menu.slug, adminDoors, picked).map((item) => item.href);
     try { setPins(readPins(window.localStorage.getItem(PINS_KEY), allowed)); } catch { /* blocked storage: no pins */ }
-  }, [menu.role, menu.slug, adminDoors]);
+  }, [menu.role, menu.slug, adminDoors, picked]);
   const pin = (href: string) => {
     const next = togglePin(pins, href);
     setPins(next);
@@ -162,7 +167,7 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
     return (
       <Fragment key={item.href}>
         <a
-          href={item.href}
+          href={focusHref(item.href, picked)}
           title={labelFor(item)}
           className={item.href === current ? "on" : undefined}
           // The current page is announced, not merely coloured.
@@ -212,10 +217,31 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   };
 
   const sections = railSections(visible);
+
+  // The Business picker: remember the choice, then stay on this page for the
+  // new business, or go to its dashboard when this page is not one of its doors.
+  const pickBusiness = (next: string | null) => {
+    setFocusBusiness(next);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("business");
+    url.searchParams.delete("dashboard");
+    const stays = visibleNav("operator", null, false, next).some((item) => item.href === current);
+    window.location.assign(stays ? focusHref(url.pathname + url.search + url.hash, next) : focusHref("/", next));
+  };
   const pinned = pins.map((href) => visible.find((item) => item.href === href)).filter((item): item is NavItem => item !== undefined);
 
   return (
     <>
+      {menu.role === "operator" && preview === null ? (
+        <select className="rail-business" aria-label="Business" title="Business" value={picked ?? ""} onChange={(e) => pickBusiness(e.target.value || null)}>
+          <option value="">All businesses</option>
+          {TENANTS.map((tenant) => (
+            <option key={tenant.slug} value={tenant.slug}>
+              {tenant.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
       {pinned.length > 0 ? section({ title: "Pinned", items: pinned }) : null}
       {[...sections.main, ...sections.more].map(section)}
 
@@ -428,6 +454,8 @@ export function ConsoleShell({
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => setPreview(viewingAs()), []);
   const adminMenu = menuScope("operator", null, preview);
+  // The admin's phone Menu follows the picked business like the rail (19 Dec 2026).
+  const phonePicked = useFocusBusiness(role === "operator" && preview === null);
   // Whether this member of staff runs their business, from Me (never the cookie),
   // so the phone Menu has her admin doors too (audit 19 Dec 2026, B7).
   const [adminDoors, setAdminDoors] = useState(false);
@@ -511,7 +539,7 @@ export function ConsoleShell({
             for the tabs at the bottom. Shown only at phone width. */}
         {role === "operator" ? (
           <div className="shell-phone-tools shell-phone-tools-admin">
-            <PhoneMenu items={visibleNav(adminMenu.role, adminMenu.slug)} />
+            <PhoneMenu items={visibleNav(adminMenu.role, adminMenu.slug, false, phonePicked)} focus={phonePicked} />
             <ViewAsStaff />
             <ThemeToggle compact />
             <SoundToggle />

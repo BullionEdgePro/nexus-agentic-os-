@@ -30,7 +30,7 @@ test("the shell gives both roles their tabs, and the admin a phone Menu with Vie
   const admin = /role === "operator" \? \(\s*<div className="shell-phone-tools shell-phone-tools-admin">([\s\S]*?)<\/div>/.exec(S);
   assert.ok(admin, "no phone tools for the admin");
   // The owner's list, or a Juris Prime preview's staff list (menuScope, 19 Dec 2026).
-  assert.match(admin[1], /<PhoneMenu items=\{visibleNav\(adminMenu\.role, adminMenu\.slug\)\} \/>/);
+  assert.match(admin[1], /<PhoneMenu items=\{visibleNav\(adminMenu\.role, adminMenu\.slug, false, phonePicked\)\} focus=\{phonePicked\} \/>/);
   assert.match(S, /const adminMenu = menuScope\("operator", null, preview\);/);
   assert.match(admin[1], /<ViewAsStaff \/>/);
   assert.match(admin[1], /<ThemeToggle compact \/>/);
