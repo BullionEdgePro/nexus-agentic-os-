@@ -39,14 +39,14 @@ export function aed(n: number): string {
   if (a >= 1e3) return `AED ${trim(n / 1e3)}K`;
   return `AED ${Math.round(n)}`;
 }
-function duration(s: number): string {
+export function duration(s: number): string {
   if (s < 60) return `${Math.round(s)}s`;
   if (s < 3600) return `${Math.round(s / 60)}m`;
   const h = Math.floor(s / 3600);
   const m = Math.round((s % 3600) / 60);
   return m ? `${h}h ${m}m` : `${h}h`;
 }
-function ago(iso: string, now: Date): string {
+export function ago(iso: string, now: Date): string {
   const mins = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60000));
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins} min ago`;
@@ -55,11 +55,11 @@ function ago(iso: string, now: Date): string {
   const days = Math.round(hours / 24);
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // ---- small parts ------------------------------------------------------------------------
 
-function Info({ about }: { about: string }) {
+export function Info({ about }: { about: string }) {
   return (
     <button type="button" className="dash-info" title={about} aria-label={about}>
       i
@@ -67,7 +67,7 @@ function Info({ about }: { about: string }) {
   );
 }
 
-function CardHead({ title, sub, about, children }: { title: string; sub?: ReactNode; about: string; children?: ReactNode }) {
+export function CardHead({ title, sub, about, children }: { title: string; sub?: ReactNode; about: string; children?: ReactNode }) {
   return (
     <header className="dash-card-head">
       <div>
@@ -81,7 +81,7 @@ function CardHead({ title, sub, about, children }: { title: string; sub?: ReactN
   );
 }
 
-function Spark({ points, tone }: { points: number[]; tone: string }) {
+export function Spark({ points, tone }: { points: number[]; tone: string }) {
   if (points.length < 2) return null;
   const max = Math.max(...points, 1);
   const w = 72;
@@ -135,7 +135,7 @@ function FigureCard({ f, days }: { f: DashFigure; days: number }) {
   );
 }
 
-function Empty({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
+export function Empty({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
   return (
     <div className="dash-empty">
       <span className="dash-empty-icon" aria-hidden="true">
@@ -147,7 +147,7 @@ function Empty({ icon, title, children }: { icon: string; title: string; childre
   );
 }
 
-function Meter({ value, of, tone = "#1C9EEB" }: { value: number; of: number; tone?: string }) {
+export function Meter({ value, of, tone = "#1C9EEB" }: { value: number; of: number; tone?: string }) {
   const pct = of > 0 ? Math.min(100, Math.round((value / of) * 100)) : 0;
   return (
     <span className="dash-meter" role="img" aria-label={`${pct}%`}>

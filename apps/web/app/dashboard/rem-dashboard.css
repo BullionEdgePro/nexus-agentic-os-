@@ -3,7 +3,8 @@
  * docs/superpowers/specs/2026-12-17-rem-dashboard-audit.md
  * Glass-white cards (radius 24, soft lift), sky pills, Inter, small-caps labels.
  */
-.dash {
+/* The business switch above the dashboard (19 Dec 2026) shares its colours. */
+.dash, .dash-biz-switch {
   --dash-ink: #0F172A;
   --dash-muted: #64748B;
   --dash-soft: #475569;
@@ -361,3 +362,14 @@
 [data-theme="dark"] .dash-risk-icon.rose { background: rgba(244, 63, 94, .14); color: #FDA4AF; }
 [data-theme="dark"] .dash-skel { background: linear-gradient(90deg, rgba(255, 255, 255, .04) 25%, rgba(255, 255, 255, .08) 50%, rgba(255, 255, 255, .04) 75%); background-size: 200% 100%; }
 [data-theme="dark"] .dash-problem { background: rgba(244, 63, 94, .12); color: #FDA4AF; }
+
+/* Juris Prime's dashboard (19 Dec 2026): the business switch, desk tags and lane names. */
+.dash-biz-switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.dash-tag.opened { background: #FFF1F2; color: #BE123C; }
+.dash-tag.moved { background: #FFFBEB; color: #B45309; }
+.dash-tag.closed { background: #ECFDF5; color: #047857; }
+.dash-tag.reopened { background: #EEF2FF; color: #4338CA; }
+.dash-tag.late { background: #FFF1F2; color: #BE123C; }
+.dash-tag.soon { background: #F0F9FF; color: var(--dash-sky-ink); }
+.dash-lane + .dash-lane { margin-top: 12px; }
+.dash-lane-name { margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--dash-muted); }

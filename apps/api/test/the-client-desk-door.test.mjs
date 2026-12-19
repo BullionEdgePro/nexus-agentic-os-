@@ -38,6 +38,7 @@ mock.module("@nexus/db", {
     closeFile: stub("closeFile"),
     reopenFile: stub("reopenFile"),
     fileHistory: stub("fileHistory"),
+    deskDashboard: stub("deskDashboard"),
   },
 });
 
@@ -212,4 +213,23 @@ test("a client's files and a file's history", async () => {
   assert.deepEqual(await (await send(STAFF, "GET", `${D}/files/f1/history`)).json(), [{ kind: "open" }]);
   answers.fileHistory = null;
   assert.equal((await send(STAFF, "GET", `${D}/files/f1/history`)).status, 404);
+});
+
+test("the dashboard (19 Dec 2026): the whole desk for admins, a staff member's own replies, 7 to 90 days", async () => {
+  answers.deskDashboard = { figures: [] };
+  const staff = await send(STAFF, "GET", `${D}/dashboard?days=7`);
+  assert.equal(staff.status, 200);
+  assert.deepEqual(await staff.json(), { dashboard: { figures: [] } });
+  assert.deepEqual(calls.at(-1)[1], [JPL.id, JPL.slug, { employeeId: "emp-1", seesAll: false }, 7]);
+
+  await send(ADMIN, "GET", `${D}/dashboard?days=999`);
+  assert.deepEqual(calls.at(-1)[1], [JPL.id, JPL.slug, { employeeId: null, seesAll: true }, 30], "an unknown period reads as 30 days");
+
+  await send({ ...STAFF, businessAdmin: true }, "GET", `${D}/dashboard`);
+  assert.equal(calls.at(-1)[1][2].seesAll, true, "a business admin sees the whole business");
+
+  calls.length = 0;
+  const none = await send(STAFF, "GET", "/sfs-international/desk/dashboard");
+  assert.equal(none.status, 404);
+  assert.equal(calls.length, 0);
 });

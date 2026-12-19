@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import {
   closeFile,
   createService,
+  deskDashboard,
   fileHistory,
   filesForContact,
   findOrganizationBySlug,
@@ -16,8 +17,8 @@ import {
   type FileFields,
   type ServiceFields,
 } from "@nexus/db";
-import { deskFor, LANES, type LaneId } from "@nexus/shared";
-import type { SessionScope } from "../lib/session.js";
+import { dashPeriod, deskFor, LANES, type LaneId } from "@nexus/shared";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 
 /**
  * The client desk (1 Dec 2026): JurisPrime staff move clients' files through a
@@ -189,6 +190,21 @@ clientDeskRoute.get("/:slug/desk", async (c) => {
   const { organization, answer: no } = await deskBusiness(c);
   if (!organization) return no;
   return c.json(await getDesk({ organizationId: organization.id, slug: organization.slug, timezone: organization.timezone }));
+});
+
+// Juris Prime's dashboard, REM style (19 Dec 2026): the whole desk for everyone,
+// as the desk itself; reply times, waiting customers and the agenda are a staff
+// member's own. 7, 30 or 90 days.
+clientDeskRoute.get("/:slug/desk/dashboard", async (c) => {
+  const { organization, answer: no } = await deskBusiness(c);
+  if (!organization) return no;
+  const scope = scopeOf(c);
+  const viewer =
+    seesWholeBusiness(scope)
+      ? { employeeId: scope.role === "operator" ? null : (scope.employeeId ?? null), seesAll: true }
+      : { employeeId: scope.employeeId ?? null, seesAll: false };
+  const dashboard = await deskDashboard(organization.id, organization.slug, viewer, dashPeriod(c.req.query("days")));
+  return c.json({ dashboard });
 });
 
 clientDeskRoute.get("/:slug/desk/services", async (c) => {

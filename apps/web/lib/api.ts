@@ -4726,6 +4726,10 @@ export function voidAgreement(slug: BusinessSlug, agreementId: string): Promise<
 export function getDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").RemDashboard }> {
   return request(`/api/organizations/${slug}/dashboard?days=${days}`);
 }
+/** Juris Prime's dashboard, REM style (19 Dec 2026): a desk business's cards. */
+export function getDeskDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").DeskDashboard }> {
+  return request(`/api/organizations/${slug}/desk/dashboard?days=${days}`);
+}
 export function saveLeadGoals(slug: BusinessSlug, goals: { newLeads: string | number | null; closedLeads: string | number | null; dealValueAed: string | number | null }): Promise<{ goals: import("@nexus/shared").LeadGoals }> {
   return request(`/api/organizations/${slug}/lead-goals`, { method: "PUT", body: JSON.stringify(goals) });
 }

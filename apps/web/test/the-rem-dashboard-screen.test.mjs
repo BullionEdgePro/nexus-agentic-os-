@@ -142,8 +142,11 @@ test("each card explains itself with an ⓘ", () => {
 test("staff land on the dashboard first; the admin overview opens with it too", () => {
   const home = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(home, /<RemDashboard[\s\S]*?<MyDay compact/);
+  // Since 19 Dec 2026 the admin home picks the business first; SFS still gets REM's dashboard.
   const deck = readFileSync(new URL("../app/deck-console.tsx", import.meta.url), "utf8");
-  assert.match(deck, /<RemDashboard/);
+  assert.match(deck, /<BusinessDashboards \/>/);
+  const sw = readFileSync(new URL("../app/dashboard/business-dashboards.tsx", import.meta.url), "utf8");
+  assert.match(sw, /<RemDashboard/);
 });
 
 test("the 12-week chart: no sales says so plainly; its scale never repeats a label", () => {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { OverviewMetrics } from "@nexus/shared";
 import { getOverview, getStaffWork, type StaffWorkAttention } from "@/lib/api";
 import { BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
-import { RemDashboard } from "./dashboard/rem-dashboard";
+import { BusinessDashboards } from "./dashboard/business-dashboards";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import { SystemHealth } from "./system-health";
@@ -373,7 +373,8 @@ export default function DeckConsole() {
               card of it. Its status wall and reports used to sit lower down as
               "Leads management"; the dashboard carries them now. The platform
               overview for every business follows. */}
-          {LEADS_BUSINESS ? <RemDashboard slug={LEADS_BUSINESS} /> : null}
+          {/* Juris Prime and Juris Prime Legal have theirs too, from the desk (19 Dec 2026). */}
+          {LEADS_BUSINESS ? <BusinessDashboards /> : null}
 
           <div className={`page-head${LEADS_BUSINESS ? " adm-platform-head" : ""}`}>
             <div>

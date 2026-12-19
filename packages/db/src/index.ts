@@ -48,6 +48,7 @@ export * from "./workflow-audit.js";
 export * from "./workflow-board.js";
 export * from "./live-listings.js";
 export * from "./client-desk.js";
+export * from "./desk-dashboard.js";
 export * from "./portal-listings.js";
 export * from "./pf-connection.js";
 export * from "./bayut-connection.js";

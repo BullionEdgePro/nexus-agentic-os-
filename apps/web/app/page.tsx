@@ -6,8 +6,9 @@ import DeckConsole from "./deck-console";
 import TeamWorkspace from "./deck/team/team-workspace";
 import { ConsoleShell } from "./console-shell";
 import { MyDay } from "./my-day";
-import { BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
+import { BUSINESSES_WITH_DESK, BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
 import { RemDashboard } from "./dashboard/rem-dashboard";
+import { DeskDashboard } from "./dashboard/desk-dashboard";
 import "./kit/kit.css";
 import "./dashboard/rem-dashboard.css";
 
@@ -64,6 +65,12 @@ export default async function Home() {
       {BUSINESSES_WITH_WORKFLOW.includes(session.organizationSlug) ? (
         <>
           <RemDashboard slug={session.organizationSlug as BusinessSlug} />
+          <MyDay compact />
+        </>
+      ) : BUSINESSES_WITH_DESK.includes(session.organizationSlug) ? (
+        // Juris Prime's own dashboard, from the Client Desk (19 Dec 2026).
+        <>
+          <DeskDashboard slug={session.organizationSlug as BusinessSlug} />
           <MyDay compact />
         </>
       ) : (
