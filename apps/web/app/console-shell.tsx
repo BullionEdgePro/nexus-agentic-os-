@@ -221,10 +221,13 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   // The Business picker: remember the choice, then stay on this page for the
   // new business, or go to its dashboard when this page is not one of its doors.
   const pickBusiness = (next: string | null) => {
-    setFocusBusiness(next);
+    // The address is cleared first: while it still names a business, the menu
+    // would read that back instead of the choice (live check, 20 Dec 2026).
     const url = new URL(window.location.href);
     url.searchParams.delete("business");
     url.searchParams.delete("dashboard");
+    window.history.replaceState(null, "", url);
+    setFocusBusiness(next);
     const stays = visibleNav("operator", null, false, next).some((item) => item.href === current);
     window.location.assign(stays ? focusHref(url.pathname + url.search + url.hash, next) : focusHref("/", next));
   };

@@ -97,3 +97,11 @@ test("the rail has the Business picker, and the dashboard switch sets it", () =>
   assert.match(dash, /setFocusBusiness\(next\);/);
   assert.match(dash, /readFocus\(storedFocus\(\)\)/);
 });
+
+test("picking All businesses on a page for one business sticks (live check, 20 Dec 2026)", () => {
+  // The address still named SFS when the choice was saved, so the menu read it
+  // back and stayed on SFS. The address is cleared first, then the choice saved.
+  const shell = read("app/console-shell.tsx");
+  const pick = shell.slice(shell.indexOf("const pickBusiness = "), shell.indexOf("const pickBusiness = ") + 900);
+  assert.match(pick, /url\.searchParams\.delete\("dashboard"\);\s*window\.history\.replaceState\(null, "", url\);\s*setFocusBusiness\(next\);/);
+});
