@@ -6,14 +6,20 @@ import { TENANTS } from "@/lib/tenants";
 import { viewingAs } from "@/lib/api";
 import { RemDashboard } from "./rem-dashboard";
 import { DeskDashboard } from "./desk-dashboard";
+import { ChatDashboard } from "./chat-dashboard";
+import { BusinessLogo } from "./business-brand";
 
 /**
  * The admin home's dashboards (19 Dec 2026): SFS keeps REM's leads dashboard,
  * Juris Prime and Juris Prime Legal get theirs from the Client Desk. One switch
  * picks the business; the choice rides in the address (?dashboard=juris-prime)
- * so a link or a reload opens the same one.
+ * so a link or a reload opens the same one. Every other business (Zipicka, ABR)
+ * gets the chat dashboard, from its chats, appointments and tasks (19 Dec 2026).
  */
-export const DASHBOARD_BUSINESSES: readonly string[] = [...BUSINESSES_WITH_WORKFLOW, ...BUSINESSES_WITH_DESK];
+export const CHAT_DASHBOARD_BUSINESSES: readonly string[] = TENANTS.map((t) => t.slug as string).filter(
+  (s) => !BUSINESSES_WITH_WORKFLOW.includes(s) && !BUSINESSES_WITH_DESK.includes(s)
+);
+export const DASHBOARD_BUSINESSES: readonly string[] = [...BUSINESSES_WITH_WORKFLOW, ...BUSINESSES_WITH_DESK, ...CHAT_DASHBOARD_BUSINESSES];
 
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
@@ -21,12 +27,12 @@ export function BusinessDashboards() {
   // Decided after mount (preview, then the address, then SFS), so nothing loads for the wrong business first.
   const [slug, setSlug] = useState<string>("");
 
-  // On "View as staff" for Juris Prime the home is that business's dashboard,
-  // and only that one: the other businesses' are outside what its staff may read.
+  // On "View as staff" for Juris Prime, Zipicka or ABR the home is that business's
+  // dashboard, and only that one: the other businesses' are outside what its staff may read.
   const [previewing, setPreviewing] = useState(false);
   useEffect(() => {
     const preview = viewingAs();
-    if (preview && BUSINESSES_WITH_DESK.includes(preview)) {
+    if (preview && (BUSINESSES_WITH_DESK.includes(preview) || CHAT_DASHBOARD_BUSINESSES.includes(preview))) {
       setSlug(preview);
       setPreviewing(true);
       return;
@@ -49,12 +55,19 @@ export function BusinessDashboards() {
         <nav className="dash-biz-switch" aria-label="Dashboard for">
           {DASHBOARD_BUSINESSES.map((s) => (
             <button key={s} type="button" aria-pressed={slug === s} className={`dash-chip${slug === s ? " on" : ""}`} onClick={() => pick(s)}>
+              <BusinessLogo slug={s} size={18} />
               {nameOf(s)}
             </button>
           ))}
         </nav>
       )}
-      {BUSINESSES_WITH_DESK.includes(slug) ? <DeskDashboard key={slug} slug={slug as BusinessSlug} /> : <RemDashboard key={slug} slug={slug as BusinessSlug} />}
+      {BUSINESSES_WITH_DESK.includes(slug) ? (
+        <DeskDashboard key={slug} slug={slug as BusinessSlug} />
+      ) : CHAT_DASHBOARD_BUSINESSES.includes(slug) ? (
+        <ChatDashboard key={slug} slug={slug as BusinessSlug} />
+      ) : (
+        <RemDashboard key={slug} slug={slug as BusinessSlug} />
+      )}
     </>
   );
 }

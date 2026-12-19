@@ -373,3 +373,17 @@
 .dash-tag.soon { background: #F0F9FF; color: var(--dash-sky-ink); }
 .dash-lane + .dash-lane { margin-top: 12px; }
 .dash-lane-name { margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--dash-muted); }
+/* Zipicka's and ABR's dashboard (19 Dec 2026): chat tags and the busy-hours chart. */
+.dash-tag.chat { background: #FFF1F2; color: #BE123C; }
+.dash-hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; gap: 3px; height: 120px; margin: 6px 0 4px; }
+.dash-hours span { display: block; min-height: 2px; border-radius: 4px 4px 0 0; background: #1C9EEB; opacity: .85; }
+.dash-hours span.peak { background: #6366F1; opacity: 1; }
+.dash-hours-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--dash-muted); }
+[data-theme="dark"] .dash-tag.chat { background: rgba(244, 63, 94, .14); color: #FDA4AF; }
+/* Each business's logo at the head of its dashboard (19 Dec 2026). */
+.dash-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.dash-logo { flex: none; display: block; border-radius: 13px; box-shadow: 0 6px 16px rgba(15, 23, 42, .16); }
+.dash-brand-text { display: grid; gap: 1px; min-width: 0; }
+.dash-brand-text strong { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; color: var(--dash-ink); }
+.dash-brand-text small { font-size: 12px; color: var(--dash-muted); }
+.dash-chip .dash-logo { width: 18px; height: 18px; border-radius: 5px; box-shadow: none; margin-right: 6px; vertical-align: -4px; display: inline-block; }

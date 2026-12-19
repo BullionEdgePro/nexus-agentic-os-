@@ -15,6 +15,7 @@ import {
 import { getDeskDashboard, readableError } from "@/lib/api";
 import { Avatar } from "@/app/kit/avatar";
 import { CardHead, Empty, Info, Spark, aed, ago, duration, plural } from "./rem-dashboard";
+import { BusinessBrand } from "./business-brand";
 
 /**
  * Juris Prime's dashboard, REM style (19 Dec 2026): what needs you now, seven
@@ -115,6 +116,7 @@ export function DeskDashboardView(props: {
       {/* ---- head ---- */}
       <header className="dash-head">
         <div>
+          <BusinessBrand slug={d.slug} />
           <p className="dash-date">{dateLine}</p>
           <h1 className="dash-greeting">{d.firstName ? `${greetingAt(hour)}, ${d.firstName}` : greetingAt(hour)}</h1>
           <p className="dash-lede">Here is how the desk is doing.</p>

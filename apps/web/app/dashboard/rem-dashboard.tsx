@@ -18,6 +18,7 @@ import {
 import type { BusinessSlug } from "@nexus/shared";
 import { getDashboard, readableError, saveLeadGoals } from "@/lib/api";
 import { Avatar } from "@/app/kit/avatar";
+import { BusinessBrand } from "./business-brand";
 
 /**
  * REM's dashboard for Nexus (17 Dec 2026), for staff and admins alike: what
@@ -294,6 +295,8 @@ const QUIET_AFTER: [number, string][] = [
 
 export function RemDashboardView(props: {
   data: Dashboard;
+  /** The business, for its logo at the head. */
+  slug?: string;
   now: Date;
   canSetGoals: boolean;
   onPeriod: (days: DashPeriod) => void;
@@ -343,6 +346,7 @@ export function RemDashboardView(props: {
       {/* ---- head ---- */}
       <header className="dash-head">
         <div>
+          {props.slug ? <BusinessBrand slug={props.slug} /> : null}
           <p className="dash-date">{dateLine}</p>
           <h1 className="dash-greeting">{d.firstName ? `${greetingAt(hour)}, ${d.firstName}` : greetingAt(hour)}</h1>
           <p className="dash-lede">{lede}</p>
@@ -966,6 +970,7 @@ export function RemDashboard({ slug }: { slug: BusinessSlug }) {
         </p>
       ) : null}
       <RemDashboardView
+        slug={slug}
         data={data.dashboard}
         now={now}
         canSetGoals={data.canSetGoals}

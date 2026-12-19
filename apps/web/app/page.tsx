@@ -9,6 +9,7 @@ import { MyDay } from "./my-day";
 import { BUSINESSES_WITH_DESK, BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
 import { RemDashboard } from "./dashboard/rem-dashboard";
 import { DeskDashboard } from "./dashboard/desk-dashboard";
+import { ChatDashboard } from "./dashboard/chat-dashboard";
 import "./kit/kit.css";
 import "./dashboard/rem-dashboard.css";
 
@@ -74,7 +75,11 @@ export default async function Home() {
           <MyDay compact />
         </>
       ) : (
-        <MyDay />
+        // Every other business (Zipicka, ABR): the chat dashboard (19 Dec 2026).
+        <>
+          <ChatDashboard slug={session.organizationSlug as BusinessSlug} />
+          <MyDay compact />
+        </>
       )}
       <TeamWorkspace
         lockedTo={{
