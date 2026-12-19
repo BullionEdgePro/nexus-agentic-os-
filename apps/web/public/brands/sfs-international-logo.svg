@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 46" role="img" aria-label="SFS International Real Estate"><defs><linearGradient id="sfsGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ecc983"/><stop offset=".55" stop-color="#d4a253"/><stop offset="1" stop-color="#b07f36"/></linearGradient></defs><g fill="url(#sfsGold)">
+<path d="M33 4.2a3.2 3.2 0 0 1 4 0L66 28.6V35H59.6L35 14.4 10.4 35H4v-6.4l9-7.55V9.5a1.5 1.5 0 0 1 1.5-1.5h5a1.5 1.5 0 0 1 1.5 1.5v4.85z"/>
+<path d="M28.6 23.2h5.6v5.6h-5.6zM35.8 23.2h5.6v5.6h-5.6zM28.6 30.4h5.6v5.6h-5.6zM35.8 30.4h5.6v5.6h-5.6z"/>
+<path d="M59.6 28.6H107.4l4.6 3.2-4.6 3.2H59.6z"/>
+<path d="M83 34.4h7v9.2a.8.8 0 0 1-.8.8h-5.4a.8.8 0 0 1-.8-.8z"/>
+<path d="M91.6 34.4h7v6.2a.8.8 0 0 1-.8.8h-5.4a.8.8 0 0 1-.8-.8z"/>
+<path d="M100.2 34.4h7v3.2a.8.8 0 0 1-.8.8h-5.4a.8.8 0 0 1-.8-.8z"/>
+</g></svg>

@@ -380,10 +380,46 @@
 .dash-hours span.peak { background: #6366F1; opacity: 1; }
 .dash-hours-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--dash-muted); }
 [data-theme="dark"] .dash-tag.chat { background: rgba(244, 63, 94, .14); color: #FDA4AF; }
-/* Each business's logo at the head of its dashboard (19 Dec 2026). */
-.dash-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+/* Each business's REAL logo at the head of its dashboard (20 Dec 2026; a drawn
+   emblem 19 Dec). The logo sits on a white plate -- every logo is made for a
+   light ground -- ringed and lit in the logo's own two colours (--brand-a,
+   --brand-b, set per business), with a slow shine across it. */
+.dash-brand { --brand-a: #475569; --brand-b: #1E293B; display: flex; align-items: center; gap: 16px; margin: 0 0 14px; }
 .dash-logo { flex: none; display: block; border-radius: 13px; box-shadow: 0 6px 16px rgba(15, 23, 42, .16); }
-.dash-brand-text { display: grid; gap: 1px; min-width: 0; }
-.dash-brand-text strong { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; color: var(--dash-ink); }
+.dash-logo-img { background: #fff; object-fit: contain; padding: 3px; box-sizing: border-box; }
+.dash-brand-plate {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  padding: 8px 16px; border-radius: 18px; border: 2px solid transparent; overflow: hidden; isolation: isolate;
+  background: linear-gradient(#fff, #fff) padding-box, linear-gradient(135deg, var(--brand-a), var(--brand-b)) border-box;
+  box-shadow: 0 14px 30px -14px var(--brand-a), 0 4px 10px -6px var(--brand-b);
+}
+/* A soft wash of the brand behind the logo, under the white. */
+.dash-brand-plate::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: .09;
+  background: radial-gradient(120% 140% at 0% 0%, var(--brand-a), transparent 60%), radial-gradient(120% 140% at 100% 100%, var(--brand-b), transparent 60%);
+}
+/* The shine: a light band that crosses the plate every few seconds. */
+.dash-brand-plate::after {
+  content: ""; position: absolute; top: -40%; bottom: -40%; left: -60%; width: 36%;
+  transform: rotate(18deg); pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .85), transparent);
+  animation: dash-brand-shine 7s ease-in-out 1.2s infinite;
+}
+.dash-brand[data-plate="dark"] .dash-brand-plate { background: linear-gradient(var(--brand-b), var(--brand-b)) padding-box, linear-gradient(135deg, var(--brand-a), var(--brand-b)) border-box; }
+.dash-brand[data-plate="dark"] .dash-brand-plate::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .18), transparent); }
+@keyframes dash-brand-shine { 0% { left: -60%; } 16% { left: 130%; } 100% { left: 130%; } }
+@media (prefers-reduced-motion: reduce) { .dash-brand-plate::after { animation: none; display: none; } }
+.dash-brand[data-shape="wide"] .dash-brand-logo { display: block; height: 46px; width: auto; max-width: 210px; object-fit: contain; }
+.dash-brand[data-shape="square"] .dash-brand-logo { display: block; height: 56px; width: 56px; object-fit: contain; }
+.dash-brand-text { display: grid; gap: 2px; min-width: 0; }
+.dash-brand-text strong { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; color: var(--dash-ink); }
 .dash-brand-text small { font-size: 12px; color: var(--dash-muted); }
+.dash-brand-site { justify-self: start; font-size: 12px; font-weight: 600; color: var(--brand-a); text-decoration: none; }
+.dash-brand-site:hover { text-decoration: underline; }
+[data-theme="dark"] .dash-brand-site { color: color-mix(in srgb, var(--brand-a) 45%, #fff); }
 .dash-chip .dash-logo { width: 18px; height: 18px; border-radius: 5px; box-shadow: none; margin-right: 6px; vertical-align: -4px; display: inline-block; }
+.dash-chip .dash-logo-img { padding: 1px; }
+@media (max-width: 560px) {
+  .dash-brand[data-shape="wide"] .dash-brand-logo { height: 36px; max-width: 150px; }
+  .dash-brand[data-shape="square"] .dash-brand-logo { height: 44px; width: 44px; }
+}
