@@ -59,3 +59,9 @@ test("only an admin adds, changes or deletes; bad input is a 400 that says why",
   assert.equal((await send(ADMIN, "DELETE", `/sfs-international/offplan-projects/${P}`)).status, 200);
   assert.deepEqual(calls.filter((c) => c[0] !== "list").map((c) => c[0]), ["save", "save", "save", "delete"]);
 });
+
+test("deleting with an id that is not one is a 404, and never reaches the database (audit 19 Dec 2026)", async () => {
+  const res = await send(ADMIN, "DELETE", "/sfs-international/offplan-projects/not-an-id");
+  assert.equal(res.status, 404);
+  assert.deepEqual(calls.filter((c) => c[0] === "delete"), []);
+});

@@ -27,12 +27,13 @@ export function BusinessDashboards() {
   // Decided after mount (preview, then the address, then SFS), so nothing loads for the wrong business first.
   const [slug, setSlug] = useState<string>("");
 
-  // On "View as staff" for Juris Prime, Zipicka or ABR the home is that business's
-  // dashboard, and only that one: the other businesses' are outside what its staff may read.
+  // On "View as staff" the home is the previewed business's dashboard, and only
+  // that one: the others are outside what its staff may read, and asking for them
+  // under the preview is refused (audit 19 Dec 2026: an SFS preview showed the switch).
   const [previewing, setPreviewing] = useState(false);
   useEffect(() => {
     const preview = viewingAs();
-    if (preview && (BUSINESSES_WITH_DESK.includes(preview) || CHAT_DASHBOARD_BUSINESSES.includes(preview))) {
+    if (preview && DASHBOARD_BUSINESSES.includes(preview)) {
       setSlug(preview);
       setPreviewing(true);
       return;
@@ -62,7 +63,7 @@ export function BusinessDashboards() {
         </nav>
       )}
       {BUSINESSES_WITH_DESK.includes(slug) ? (
-        <DeskDashboard key={slug} slug={slug as BusinessSlug} />
+        <DeskDashboard key={slug} slug={slug as BusinessSlug} owner={!previewing} />
       ) : CHAT_DASHBOARD_BUSINESSES.includes(slug) ? (
         <ChatDashboard key={slug} slug={slug as BusinessSlug} />
       ) : (

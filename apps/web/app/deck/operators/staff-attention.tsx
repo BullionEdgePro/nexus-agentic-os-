@@ -101,7 +101,7 @@ export function StaffAttention({ business }: { business: BusinessSlug }) {
         <ul className="sa-list">
           {data.items.map((item) => {
             const rowKey = `${item.kind}:${item.id}`;
-            const action = attentionAction(item);
+            const action = attentionAction(item, business);
             const line = attentionLine(item);
             const snoozable = item.kind === "new_customer" || item.kind === "waiting";
             return (

@@ -34,8 +34,12 @@ const FINISHED = [...LEAD_FINISHED];
 const AMOUNT = `case when l.amount_set then l.amount_aed else coalesce(l.amount_aed, u.price_aed) end`;
 /** The last thing that happened to a lead. */
 const LAST = `greatest(l.status_changed_at, coalesce(l.contacted_at, l.created_at), l.created_at)`;
-/** Leads the viewer may see: $2 sees all, $3 the viewer, $4 their team. */
-const SEES = `($2::boolean or l.assigned_employee_id = $3::uuid or l.assigned_employee_id = any($4::uuid[]))`;
+/**
+ * Leads the viewer may see: $2 sees all, $3 the viewer, $4 their team. Live leads
+ * only: the past Bayut leads (Data leads, migration 135) stay off the dashboard,
+ * as they stay off Live leads (audit 19 Dec 2026).
+ */
+const SEES = `(not l.from_history and ($2::boolean or l.assigned_employee_id = $3::uuid or l.assigned_employee_id = any($4::uuid[])))`;
 
 const num = (v: unknown) => (v == null ? 0 : Number(v));
 
@@ -112,10 +116,14 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
                  where l.organization_id = $1 and ${SEES} and l.status = 'sale_closed'
                    and (l.status_changed_at at time zone (select tz from o))::date = d.day) as won_aed,
               (select count(*)::int from captured_leads l
-                 where l.organization_id = $1 and ${SEES} and l.status <> all($8::text[])
+                 where l.organization_id = $1 and ${SEES}
+                   -- Open at the end of that day: still open, or finished only after it (audit 19 Dec 2026).
+                   and (l.status <> all($8::text[]) or (l.status_changed_at at time zone (select tz from o))::date > d.day)
                    and (l.created_at at time zone (select tz from o))::date <= d.day) as active,
               (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id
-                 where l.organization_id = $1 and ${SEES} and l.status <> all($8::text[])
+                 where l.organization_id = $1 and ${SEES}
+                   -- Open at the end of that day: still open, or finished only after it (audit 19 Dec 2026).
+                   and (l.status <> all($8::text[]) or (l.status_changed_at at time zone (select tz from o))::date > d.day)
                    and (l.created_at at time zone (select tz from o))::date <= d.day) as pipeline
          from d order by d.day`,
       [...args, nowIso, tz, days, FINISHED]
@@ -254,7 +262,10 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
                   where l.organization_id = $1 and l.assigned_employee_id = e.id
                     and l.status = 'sale_closed' and l.status_changed_at > $5::timestamptz - ($6::int * interval '1 day')) as won_aed,
                 greatest(
-                  (select max(m.created_at) from messages m where m.organization_id = $1 and m.employee_id = e.id
+                  -- A person's reply: typed in the inbox (sender_id) or from their own phone (employee_id),
+                  -- in the business that served the chat. Never the AI's, which carries the chat's employee.
+                  (select max(m.created_at) from messages m where m.serving_organization_id = $1
+                      and m.sender_type = 'human_agent' and coalesce(m.employee_id::text, m.sender_id) = e.id::text
                       and m.direction = 'outbound' and m.created_at > $5::timestamptz - interval '30 days'),
                   (select max(t.completed_at) from tasks t where t.organization_id = $1 and t.completed_by = e.id),
                   (select max(l.status_changed_at) from captured_leads l where l.organization_id = $1 and l.assigned_employee_id = e.id
@@ -344,14 +355,16 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     // ---- coaching: replies, streak, viewings ------------------------------------------------
     const mine = viewer.seesAll ? null : viewer.employeeId;
     const replyDays = await pool.query(
-      `select distinct (m.created_at at time zone $3)::date as day
+      `select distinct to_char((m.created_at at time zone $3)::date, 'YYYY-MM-DD') as day
          from messages m
-        where m.organization_id = $1 and m.direction = 'outbound' and m.employee_id is not null
-          and ($2::uuid is null or m.employee_id = $2::uuid)
+        where m.serving_organization_id = $1 and m.direction = 'outbound' and m.sender_type = 'human_agent'
+          and coalesce(m.employee_id::text, m.sender_id) is not null
+          and ($2::uuid is null or coalesce(m.employee_id::text, m.sender_id) = $2::text)
           and m.created_at > $4::timestamptz - interval '60 days'`,
       [organizationId, mine, tz, nowIso]
     );
-    const daysWithReplies = new Set(replyDays.rows.map((r) => String(r.day instanceof Date ? r.day.toISOString().slice(0, 10) : r.day).slice(0, 10)));
+    // The day as text from the database: a Date would be read in the server's own zone and shift a day.
+    const daysWithReplies = new Set(replyDays.rows.map((r) => String(r.day)));
     let streakDays = 0;
     const todayLocal = new Date(dayStart.getTime() + 12 * 3600e3);
     for (let i = 0; i < 60; i++) {
@@ -363,8 +376,9 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     const replies = (
       await pool.query(
         `select count(*)::int as n from messages m
-          where m.organization_id = $1 and m.direction = 'outbound' and m.employee_id is not null
-            and ($2::uuid is null or m.employee_id = $2::uuid) and m.created_at > $3::timestamptz - interval '7 days'`,
+          where m.serving_organization_id = $1 and m.direction = 'outbound' and m.sender_type = 'human_agent'
+            and coalesce(m.employee_id::text, m.sender_id) is not null
+            and ($2::uuid is null or coalesce(m.employee_id::text, m.sender_id) = $2::text) and m.created_at > $3::timestamptz - interval '7 days'`,
         [organizationId, mine, nowIso]
       )
     ).rows[0];

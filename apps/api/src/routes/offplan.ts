@@ -50,5 +50,8 @@ offPlanRoute.delete("/:slug/offplan-projects/:id", async (c) => {
   const a = await access(c);
   if (a instanceof Response) return a;
   if (!a.canEdit) return c.json({ error: ADMINS_ONLY }, 403);
-  return (await deleteOffPlan(a.org.id, c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Project not found" }, 404);
+  // Checked as PUT is: a malformed id was a Postgres error, so a 500 (audit 19 Dec 2026).
+  const id = c.req.param("id");
+  if (!ID.test(id)) return c.json({ error: "Project not found" }, 404);
+  return (await deleteOffPlan(a.org.id, id)) ? c.json({ ok: true }) : c.json({ error: "Project not found" }, 404);
 });

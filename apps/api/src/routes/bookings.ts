@@ -34,6 +34,8 @@ import { logger } from "../lib/logger.js";
  */
 
 const VALID_STATUS = new Set<string>(["confirmed", "cancelled", "completed", "no_show", "all"]);
+/** Matches no staff member: a staff view with nobody behind it ("View as staff"). */
+const NO_ONE = "00000000-0000-0000-0000-000000000000";
 const SETTABLE_STATUS = new Set<string>(["confirmed", "cancelled", "completed", "no_show"]);
 
 function scopeOf(c: { get: (k: string) => unknown }): SessionScope {
@@ -80,14 +82,18 @@ bookingsRoute.get("/", async (c) => {
   // asking whether yesterday's viewing went ahead has to have somewhere to look.
   const upcomingOnly = c.req.query("upcoming") === "1";
 
+  // Theirs, and the heading counts theirs too. "View as staff" has no staff
+  // member behind it, so it sees no one's rather than everyone's (audit 19 Dec 2026).
+  const who = mine ? (scope.employeeId ?? NO_ONE) : null;
+
   const [bookings, counts] = await Promise.all([
     listBookings({
       organizationId,
-      employeeId: mine ? scope.employeeId ?? null : null,
+      employeeId: who,
       status: status as BookingStatus | "all",
       upcomingOnly,
     }),
-    countBookings(organizationId),
+    countBookings(organizationId, who),
   ]);
 
   return c.json({ bookings, counts });
@@ -123,6 +129,7 @@ bookingsRoute.post("/", async (c) => {
   try {
     const booking = await createBooking({
       organizationId,
+      within: scope.role === "operator" ? null : organizationId,
       conversationId: typeof body.conversationId === "string" ? body.conversationId : null,
       contactId: typeof body.contactId === "string" ? body.contactId : null,
       employeeId: typeof body.employeeId === "string" ? body.employeeId : null,

@@ -160,7 +160,8 @@ test("the missing-number nudge names the consequence, not the field", () => {
 test("the day is rendered above the workspace, not instead of it", () => {
   // The lead form is genuinely useful and keeps its place; it was only ever
   // the wrong FIRST thing.
-  const day = HOME.indexOf("<MyDay />");
+  // Every home now shows the day compact under its business's dashboard (19 Dec 2026).
+  const day = HOME.indexOf("<MyDay compact />");
   const workspace = HOME.indexOf("<TeamWorkspace");
   assert.ok(day > -1 && workspace > day, "the workspace no longer follows the day");
 });

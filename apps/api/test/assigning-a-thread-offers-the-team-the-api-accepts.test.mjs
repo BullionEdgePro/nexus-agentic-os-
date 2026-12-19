@@ -40,7 +40,7 @@ test("the details endpoint offers an assignable roster scoped to the SERVING org
   assert.match(handler, /routing\?\.routedOrganizationId \?\? details\.organizationId/);
   // And returns a distinct assignableTeam, not just `team`.
   assert.match(handler, /assignableTeam/);
-  assert.match(handler, /return c\.json\(\{ details, collaborators, team, assignableTeam \}\)/);
+  assert.match(handler, /return c\.json\(\{ details, collaborators, team, assignableTeam, servingSlug \}\)/);
 });
 
 test("the roster the picker shows is the exact set the assign endpoint accepts", () => {

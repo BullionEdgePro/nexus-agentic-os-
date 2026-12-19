@@ -30,12 +30,12 @@ async function clear() {
   await owner.query(`delete from lead_goals where organization_id = $1`, [SFS]);
 }
 async function addLead(over = {}) {
-  const l = { name: "Sara", holder: AISHA, status: "uncontacted", amount: null, unit: null, source: "Bayut", created: "now()", changed: "now()", temp: null, ...over };
+  const l = { name: "Sara", holder: AISHA, status: "uncontacted", amount: null, unit: null, source: "Bayut", created: "now()", changed: "now()", temp: null, history: false, ...over };
   const form = (await owner.query(`select id from lead_forms where organization_id = $1 limit 1`, [SFS])).rows[0].id;
   await owner.query(
-    `insert into captured_leads (organization_id, form_id, name, phone, source, assigned_employee_id, assigned_at, tried_employee_ids, status, amount_aed, amount_set, unit_id, temperature, created_at, status_changed_at)
-     values ($1, $2, $3, '971501112233', $4, $5, now(), array[$5]::uuid[], $6, $7::numeric, $7::numeric is not null, $8, $9, ${l.created}, ${l.changed})`,
-    [SFS, form, l.name, l.source, l.holder, l.status, l.amount, l.unit, l.temp]
+    `insert into captured_leads (organization_id, form_id, name, phone, source, assigned_employee_id, assigned_at, tried_employee_ids, status, amount_aed, amount_set, unit_id, temperature, created_at, status_changed_at, from_history)
+     values ($1, $2, $3, '971501112233', $4, $5, now(), array[$5]::uuid[], $6, $7::numeric, $7::numeric is not null, $8, $9, ${l.created}, ${l.changed}, $10)`,
+    [SFS, form, l.name, l.source, l.holder, l.status, l.amount, l.unit, l.temp, l.history]
   );
 }
 
@@ -179,4 +179,55 @@ test("funnel, sources and the listings spotlight", db, async () => {
   assert.equal(d.won.pendingAed, 900000, "negotiating and qualified leads are pending");
   assert.equal(d.trajectory.length, 12);
   assert.equal(d.pipeline.find((p) => p.status === "interested").leads, 1);
+});
+
+test("past Bayut leads (Data leads) stay off the dashboard, as they stay off Live leads", db, async () => {
+  await addLead({ name: "Aisha live", amount: 1000000 });
+  await addLead({ name: "Old Bayut", amount: 9000000, history: true });
+  await addLead({ name: "Old Bayut 5 days", amount: 7000000, history: true, created: "now() - interval '5 days'", changed: "now() - interval '5 days'" });
+  const d = await lib.remDashboard(SFS, admin, 30);
+  assert.equal(fig(d, "active").value, 1);
+  assert.equal(fig(d, "pipeline").value, 1000000);
+  assert.equal(fig(d, "new").value, 1);
+  assert.equal(d.pending.cooling, 0, "a past lead never cools on the dashboard");
+  const report = await lib.leadReport(SFS, admin, 30);
+  assert.ok(!JSON.stringify(report).includes("9000000"), "the report leaves them out too");
+});
+
+test("replies typed in the inbox count for coaching and last active; the AI's replies do not", db, async () => {
+  const OWNER_BIZ = id(2);
+  const CONTACT = id(61);
+  const CHAT = id(62);
+  await owner.query(`delete from organizations where id = $1`, [OWNER_BIZ]);
+  await owner.query(`insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id) values ($1, 'rd-shared', 'Shared number', '913402', '813402')`, [OWNER_BIZ]);
+  try {
+    // The shared number belongs to another business; the chat was routed to SFS.
+    await owner.query(`insert into contacts (id, organization_id, wa_id, display_name) values ($1, $2, '971507013461', 'Routed')`, [CONTACT, OWNER_BIZ]);
+    await owner.query(`insert into conversations (id, organization_id, contact_id, status, employee_id, routed_organization_id) values ($1, $2, $3, 'open', $4, $5)`, [CHAT, OWNER_BIZ, CONTACT, AISHA, SFS]);
+    await owner.query(
+      `insert into messages (organization_id, serving_organization_id, conversation_id, contact_id, direction, sender_type, sender_id, employee_id, body, created_at) values
+         ($1, $2, $3, $4, 'outbound', 'human_agent', $5, null, 'typed in the inbox', now() - interval '1 hour'),
+         ($1, $2, $3, $4, 'outbound', 'ai_agent', null, $5::uuid, 'the AI, on Aisha''s chat', now() - interval '2 hours')`,
+      [OWNER_BIZ, SFS, CHAT, CONTACT, AISHA]
+    );
+    const mine = await lib.remDashboard(SFS, asAisha, 30);
+    assert.equal(mine.coaching.repliesThisWeek, 1);
+    assert.equal(mine.coaching.streakDays >= 1, true);
+    const all = await lib.remDashboard(SFS, admin, 30);
+    const aisha = all.people.find((p) => p.name === "Aisha Khan");
+    assert.ok(aisha.lastActiveAt, "her inbox reply makes her active");
+    assert.ok(Date.now() - new Date(aisha.lastActiveAt).getTime() < 2 * 3600e3 - 60e3, "the AI's later-looking reply is not hers");
+  } finally {
+    await owner.query(`delete from organizations where id = $1`, [OWNER_BIZ]);
+  }
+});
+
+test("the active-leads line keeps yesterday as it was: a lead closed today still counted active before today", db, async () => {
+  await addLead({ name: "Closed today", status: "sale_closed", amount: 2000000, created: "now() - interval '10 days'", changed: "now()" });
+  const d = await lib.remDashboard(SFS, admin, 7);
+  const active = fig(d, "active");
+  assert.equal(active.value, 0, "not active now");
+  assert.equal(active.spark[5], 1, "yesterday it was");
+  assert.equal(active.spark[6], 0, "today it is not");
+  assert.equal(fig(d, "pipeline").spark[5], 2000000);
 });

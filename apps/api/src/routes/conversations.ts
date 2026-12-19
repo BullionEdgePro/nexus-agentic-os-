@@ -770,7 +770,9 @@ conversationsRoute.get("/:id/details", async (c) => {
     .filter((id) => nameById.has(id))
     .map((id) => ({ id, name: nameById.get(id)! }));
 
-  return c.json({ details, collaborators, team, assignableTeam });
+  // The serving business's slug: a link that names only the chat opens the inbox on it (audit 19 Dec 2026).
+  const servingSlug = (await findOrganizationById(servingOrgId))?.slug ?? null;
+  return c.json({ details, collaborators, team, assignableTeam, servingSlug });
 });
 
 /**

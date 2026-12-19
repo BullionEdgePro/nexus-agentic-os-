@@ -1,4 +1,5 @@
 import { getPool, isolated, withServingTenant } from "./client.js";
+import { contactServedBy } from "./contacts.js";
 
 /**
  * Appointments the agent can actually make.
@@ -321,18 +322,25 @@ export interface BookingCounts {
  * let closed history inflate it until the figure stops meaning anything, which
  * is the same reasoning countTasks uses for open work.
  */
-export async function countBookings(organizationId?: string | null): Promise<BookingCounts> {
+/**
+ * The heading's counts: the business's, or one staff member's own when
+ * `employeeId` is given. "Today" is each business's own day, not the database's
+ * (UTC), so 00:00-04:00 in Dubai no longer counts yesterday (audit 19 Dec 2026).
+ */
+export async function countBookings(organizationId?: string | null, employeeId?: string | null): Promise<BookingCounts> {
   const { rows } = await getPool().query<{ upcoming: string; today: string; unassigned: string }>(
     `select
-       count(*) filter (where status = 'confirmed' and ends_at >= now())::text as upcoming,
-       count(*) filter (where status = 'confirmed'
-                          and starts_at >= date_trunc('day', now())
-                          and starts_at <  date_trunc('day', now()) + interval '1 day')::text as today,
-       count(*) filter (where status = 'confirmed' and ends_at >= now()
-                          and employee_id is null)::text as unassigned
-     from bookings
-     where ($1::uuid is null or organization_id = $1)`,
-    [organizationId ?? null]
+       count(*) filter (where b.status = 'confirmed' and b.ends_at >= now())::text as upcoming,
+       count(*) filter (where b.status = 'confirmed'
+                          and (b.starts_at at time zone coalesce(nullif(o.timezone, ''), 'Asia/Dubai'))::date
+                            = (now() at time zone coalesce(nullif(o.timezone, ''), 'Asia/Dubai'))::date)::text as today,
+       count(*) filter (where b.status = 'confirmed' and b.ends_at >= now()
+                          and b.employee_id is null)::text as unassigned
+     from bookings b
+     join organizations o on o.id = b.organization_id
+     where ($1::uuid is null or b.organization_id = $1)
+       and ($2::uuid is null or b.employee_id = $2)`,
+    [organizationId ?? null, employeeId ?? null]
   );
   return {
     upcoming: Number(rows[0]?.upcoming ?? 0),
@@ -351,6 +359,11 @@ export interface CreateBookingInput {
   endsAt: string;
   subject?: string | null;
   notes?: string | null;
+  /**
+   * A staff member's own business (audit 19 Dec 2026): the conversation and the
+   * customer must be its own (routed to it counts). Null for an admin.
+   */
+  within?: string | null;
 }
 
 const SUBJECT_MAX = 200;
@@ -441,6 +454,20 @@ export async function createBooking(input: CreateBookingInput): Promise<BookingR
 
   if (!organizationId) {
     throw new Error("A booking must belong to a business — pass a conversation or an organization.");
+  }
+
+  // A staff member files work into their own business only (audit 19 Dec 2026):
+  // the conversation's serving business must be theirs, and so must the customer
+  // (theirs, or a person whose chat was routed to them).
+  if (input.within) {
+    if (organizationId !== input.within) throw new Error("That conversation does not exist, or is not visible from here.");
+    if (contactId) {
+      const { rows: ok } = await getPool().query(
+        `select 1 from contacts ct where ct.id = $1 and ${contactServedBy("$2")}`,
+        [contactId, input.within]
+      );
+      if (!ok[0]) throw new Error("That person is not a customer of this business.");
+    }
   }
   if (!contactId) {
     // Enforced by the column as well. Said here because "not null violation on

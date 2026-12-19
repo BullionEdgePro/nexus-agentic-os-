@@ -570,7 +570,8 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
   const span = Math.min(Math.max(Math.trunc(days) || 30, 7), 180);
   return withTenant(organizationId, async () => {
     const pool = getPool();
-    const mine = `($2::boolean or l.assigned_employee_id = $3::uuid or l.assigned_employee_id = any($4::uuid[]))`;
+    // Live leads only: past Bayut leads (Data leads) are not this period's work (audit 19 Dec 2026).
+    const mine = `(not l.from_history and ($2::boolean or l.assigned_employee_id = $3::uuid or l.assigned_employee_id = any($4::uuid[])))`;
     const args = [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []];
     const status = await pool.query(
       `select l.status, count(*)::int as leads, coalesce(sum(${LEAD_AMOUNT}), 0) as amount,
@@ -607,6 +608,7 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
                from employees e
                left join captured_leads l on l.organization_id = e.organization_id
                     and (e.id = any(l.tried_employee_ids) or l.assigned_employee_id = e.id)
+                    and not l.from_history
               where e.organization_id = $1 and e.is_active
                 and ($2::boolean or e.id = $3::uuid or e.id = any($4::uuid[]))
               group by e.id, e.full_name

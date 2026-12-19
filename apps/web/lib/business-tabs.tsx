@@ -175,10 +175,34 @@ export function pageBusinessFor(
   return { business: (v.mySlug as BusinessSlug | null) ?? fallback, ready: true };
 }
 
+/**
+ * The business a link names (?business=), if it is one this person can see; else
+ * null. Audit 19 Dec 2026: the owner's "Chats and notes" link from Clients named
+ * SFS and Customers opened Zipicka anyway.
+ */
+export function askedBusiness(
+  asked: string | null,
+  businesses: ReadonlyArray<{ slug: string }>,
+): BusinessSlug | null {
+  return asked && businesses.some((business) => business.slug === asked) ? (asked as BusinessSlug) : null;
+}
+
 /** `pageBusinessFor` with the state it needs. `setBusiness` is an admin's switch; staff cannot switch. */
 export function usePageBusiness(fallback: BusinessSlug) {
   const visible = useVisibleBusinesses();
   const [chosen, setChosen] = useState<BusinessSlug | null>(null);
-  const { business, ready } = pageBusinessFor(visible, chosen, fallback);
-  return { business, ready, setBusiness: setChosen as (slug: BusinessSlug) => void, isOperator: visible.isOperator };
+  /** The link's ?business=, read once in the browser (not during the server render). */
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => {
+    setAsked(new URLSearchParams(window.location.search).get("business"));
+  }, []);
+  const { business, ready } = pageBusinessFor(visible, chosen ?? askedBusiness(asked, visible.businesses), fallback);
+  return {
+    business,
+    ready,
+    setBusiness: setChosen as (slug: BusinessSlug) => void,
+    isOperator: visible.isOperator,
+    myEmployeeId: visible.myEmployeeId,
+    businessAdmin: visible.businessAdmin,
+  };
 }

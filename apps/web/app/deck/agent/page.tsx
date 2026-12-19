@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BusinessTabs } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
@@ -69,13 +69,18 @@ export default function AgentPage() {
   const [keywords, setKeywords] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
 
+  // The business last asked for: an answer for one the owner has since left is
+  // dropped, or its prompt and keywords would show, and save, under this one (audit 19 Dec 2026).
+  const asked = useRef<string>("");
   const load = useCallback(async (slug: BusinessSlug) => {
+    asked.current = slug;
     setLoading(true);
     setLoadError("");
     setError("");
     setSaved("");
     try {
       const data = await getAgentConfig(slug);
+      if (asked.current !== slug) return;
       setConfig(data.config);
       setHistory(data.history);
       setLimits(data.limits);
@@ -85,10 +90,11 @@ export default function AgentPage() {
       setCollisions(data.collisions);
       setKeywords((data.settings?.routingKeywords ?? []).join("\n"));
     } catch (err) {
+      if (asked.current !== slug) return;
       setConfig(null);
       setLoadError(readableError(err, "The agent's settings could not be loaded."));
     } finally {
-      setLoading(false);
+      if (asked.current === slug) setLoading(false);
     }
   }, []);
 

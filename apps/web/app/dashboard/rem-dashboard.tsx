@@ -125,7 +125,7 @@ function FigureCard({ f, days }: { f: DashFigure; days: number }) {
           {change != null ? (
             <span className={`dash-change ${good ? "up" : "down"}`}>{change > 0 ? `+${change}%` : change < 0 ? `−${Math.abs(change)}%` : "0%"}</span>
           ) : null}
-          <span>{change != null ? `vs prior ${days} days` : f.key === "waiting" ? "right now" : `last ${days} days`}</span>
+          <span>{change != null ? `vs prior ${days} days` : f.key === "waiting" || f.key === "active" || f.key === "pipeline" ? "right now" : `last ${days} days`}</span>
         </span>
         <Spark points={f.spark} tone={def.tone} />
       </div>
@@ -332,7 +332,10 @@ export function RemDashboardView(props: {
   const funnelMax = Math.max(1, d.funnel[0]?.leads ?? 0);
   const newCount = d.funnel[0]?.leads ?? 0;
   const wonCount = d.funnel[d.funnel.length - 1]?.leads ?? 0;
-  const goals = d.goals;
+  // The goals are the business's: only the whole-business view is measured against
+  // them. A staff member's or team's own month is shown plainly (audit 19 Dec 2026).
+  const businessView = d.scope === "business";
+  const goals = businessView ? d.goals : { newLeads: null, closedLeads: null, dealValueAed: null };
   const anyGoal = goals.newLeads != null || goals.closedLeads != null || goals.dealValueAed != null;
   const weeklyGoal = goals.dealValueAed ? Math.round((goals.dealValueAed * 12) / 52) : null;
   const monthDays = new Date(Number(fmt({ year: "numeric" })), Number(fmt({ month: "numeric" })), 0).getDate();
@@ -450,7 +453,11 @@ export function RemDashboardView(props: {
         </section>
 
         <section className="dash-card">
-          <CardHead title={`Goals for ${d.month.monthName}`} sub={`${plural(d.month.daysLeft, "day", "days")} left`} about="The business's monthly targets and how far this month has come.">
+          <CardHead
+            title={businessView ? `Goals for ${d.month.monthName}` : `${d.month.monthName}: your month so far`}
+            sub={`${plural(d.month.daysLeft, "day", "days")} left`}
+            about={businessView ? "The business's monthly targets and how far this month has come." : "Your own leads this month. The business's goals are tracked on the admin dashboard."}
+          >
             {props.canSetGoals && !editGoals ? (
               <button type="button" className="dash-btn quiet small" onClick={() => setEditGoals(true)}>
                 {anyGoal ? "Change goals" : "Set goals"}
@@ -496,6 +503,25 @@ export function RemDashboardView(props: {
                 </li>
               ) : null}
             </ul>
+          ) : !businessView ? (
+            <dl className="dash-stats">
+              <div>
+                <dt>New leads</dt>
+                <dd>{d.month.newLeads}</dd>
+              </div>
+              <div>
+                <dt>Closed</dt>
+                <dd>{d.month.closedLeads}</dd>
+              </div>
+              <div>
+                <dt>Closed value</dt>
+                <dd>{aed(d.month.dealValueAed)}</dd>
+              </div>
+              <div>
+                <dt>Your month so far</dt>
+                <dd>{plural(d.month.daysLeft, "day", "days")} left</dd>
+              </div>
+            </dl>
           ) : (
             <div className="dash-empty dash-goals-empty">
               <strong>No goals set for {d.month.monthName}</strong>

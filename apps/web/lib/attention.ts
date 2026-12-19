@@ -26,9 +26,11 @@ const DUBAI_DATE = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Dubai",
 });
 
-export function attentionAction(item: AttentionItem): { label: string; href: string } {
+export function attentionAction(item: AttentionItem, business?: string): { label: string; href: string } {
   const chat = (id: string) => `/inbox?conversation=${encodeURIComponent(id)}`;
-  const person = (id: string) => ({ label: "Open person", href: `/deck/customers?contact=${encodeURIComponent(id)}` });
+  // The person opens in the business the list is for, not the page's default (audit 19 Dec 2026).
+  const inBusiness = business ? `&business=${encodeURIComponent(business)}` : "";
+  const person = (id: string) => ({ label: "Open person", href: `/deck/customers?contact=${encodeURIComponent(id)}${inBusiness}` });
   switch (item.kind) {
     case "new_customer":
     case "waiting":

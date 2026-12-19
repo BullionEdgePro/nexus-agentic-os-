@@ -70,3 +70,12 @@ test("Juris Prime staff land on the dashboard; the admin home switches between b
   assert.match(sw, /BUSINESSES_WITH_DESK/);
   assert.match(sw, /searchParams\.set\("dashboard"/);
 });
+
+test("an empty Services card sends staff to the desk, and only the owner to HQ's fees (audit 19 Dec 2026)", () => {
+  const empty = data({ files: [], moves: [] });
+  const staff = renderToStaticMarkup(createElement(DeskDashboardView, { data: empty, now: NOW, onPeriod() {}, onRefresh() {} }));
+  assert.doesNotMatch(staff, /\/deck\/hq\//, "HQ is the owner's: staff would get a 403");
+  assert.match(staff, /href="\/deck\/desk\?business=juris-prime"/);
+  const owner = renderToStaticMarkup(createElement(DeskDashboardView, { data: empty, now: NOW, canSetFees: true, onPeriod() {}, onRefresh() {} }));
+  assert.match(owner, /href="\/deck\/hq\/juris-prime#services"/);
+});

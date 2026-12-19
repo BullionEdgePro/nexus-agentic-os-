@@ -961,6 +961,8 @@ export function getConversationDetails(
   /** The staff this thread can be ASSIGNED to — the serving business's active
    *  team, which is the exact set POST /assign accepts (see the details route). */
   assignableTeam: StaffRef[];
+  /** The business serving this chat, so a link that names only the chat opens in it. */
+  servingSlug: string | null;
 }> {
   return request(`/api/conversations/${conversationId}/details`);
 }

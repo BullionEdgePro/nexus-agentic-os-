@@ -81,6 +81,8 @@ const LANE_TONE: Record<string, string> = { legal: "#6366F1", setup: "#0EA5E9", 
 export function DeskDashboardView(props: {
   data: Dashboard;
   now: Date;
+  /** The owner: an empty Services card points to HQ's fees, which only the owner can open. */
+  canSetFees?: boolean;
   onPeriod: (days: DashPeriod) => void;
   onRefresh: () => void;
   refreshing?: boolean;
@@ -243,7 +245,7 @@ export function DeskDashboardView(props: {
             </ul>
           ) : (
             <Empty icon="🧾" title="No service work yet">
-              <a href={`/deck/hq/${d.slug}#services`}>Set fees and documents</a>
+              {props.canSetFees ? <a href={`/deck/hq/${d.slug}#services`}>Set fees and documents</a> : <a href={desk}>Open the desk</a>}
             </Empty>
           )}
         </section>
@@ -401,7 +403,7 @@ export function DeskDashboardView(props: {
 
 // ---- the loader --------------------------------------------------------------------------------
 
-export function DeskDashboard({ slug }: { slug: BusinessSlug }) {
+export function DeskDashboard({ slug, owner = false }: { slug: BusinessSlug; owner?: boolean }) {
   const [days, setDays] = useState<DashPeriod>(30);
   const [data, setData] = useState<Dashboard | null>(null);
   const [problem, setProblem] = useState("");
@@ -471,6 +473,7 @@ export function DeskDashboard({ slug }: { slug: BusinessSlug }) {
       <DeskDashboardView
         data={data}
         now={now}
+        canSetFees={owner}
         refreshing={busy}
         onPeriod={setDays}
         onRefresh={() => void load(days)}

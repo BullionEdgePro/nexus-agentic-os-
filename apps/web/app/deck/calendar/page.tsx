@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BUSINESSES_WITH_WORKFLOW, CALENDAR_VIEWS, moveAnchor, type BusinessSlug, type CalendarEntry, type CalendarView } from "@nexus/shared";
 import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
@@ -58,14 +58,25 @@ export default function CalendarPage() {
     if (asked) setSlug(asked as BusinessSlug);
   }, []);
 
+  // A switch of business forgets the old grid, and an answer for a view no longer
+  // asked for is dropped, so an entry is never acted on under the wrong business (audit 19 Dec 2026).
+  useEffect(() => {
+    setData(null);
+    setOpen(null);
+  }, [slug]);
+  const asked = useRef("");
   const load = useCallback(async () => {
     if (!slug) return;
+    const key = `${slug}|${view}|${date ?? ""}`;
+    asked.current = key;
     try {
       const d = await getCalendar(slug, view, date);
+      if (asked.current !== key) return;
       setData(d);
       setOpen((o) => (o ? d.entries.find((e) => e.kind === o.kind && e.id === o.id) ?? null : null));
       setProblem("");
     } catch (err) {
+      if (asked.current !== key) return;
       setProblem(readableError(err));
     }
   }, [slug, view, date]);

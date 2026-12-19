@@ -65,7 +65,7 @@ export default function CustomersPage() {
   // The exports are the admin's (the API answers staff "Not found"), so staff
   // are not offered them (24 Oct 2026).
   // Staff open their own business; an admin starts on Zipicka (26 Nov 2026).
-  const { business, ready, setBusiness, isOperator } = usePageBusiness("zipicka");
+  const { business, ready, setBusiness, isOperator, myEmployeeId, businessAdmin } = usePageBusiness("zipicka");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ContactDetail | null>(null);
   /** The list row it was opened from: where they came from, and the unit. */
@@ -216,6 +216,10 @@ export default function CustomersPage() {
             business={business}
             businessName={TENANTS.find((t) => t.slug === business)?.name ?? business}
             onImported={() => setReloadKey((n) => n + 1)}
+            // Staff may import only into their own book: the picker offered
+            // "Nobody" and colleagues, which the API refuses or hides from them
+            // (audit 19 Dec 2026, B8).
+            ownBook={!isOperator && !businessAdmin && myEmployeeId ? { employeeId: myEmployeeId } : undefined}
           />
         ) : null}
 

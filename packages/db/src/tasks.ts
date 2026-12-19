@@ -1,4 +1,5 @@
 import { withServingTenant, getPool } from "./client.js";
+import { contactServedBy } from "./contacts.js";
 
 /**
  * Follow-ups, attached to the conversation they came from.
@@ -292,15 +293,17 @@ export interface TaskCounts {
  * will still be undone next week. Counting the two together would let closed
  * history inflate the number until the operator stops believing it.
  */
-export async function countTasks(organizationId?: string | null): Promise<TaskCounts> {
+/** The heading's counts: the business's, or one staff member's own when `employeeId` is given (audit 19 Dec 2026). */
+export async function countTasks(organizationId?: string | null, employeeId?: string | null): Promise<TaskCounts> {
   const { rows } = await getPool().query<{ open: string; overdue: string; unassigned: string }>(
     `select
        count(*) filter (where status = 'open')::text as open,
        count(*) filter (where status = 'open' and due_at is not null and due_at < now())::text as overdue,
        count(*) filter (where status = 'open' and employee_id is null)::text as unassigned
      from tasks
-     where ($1::uuid is null or organization_id = $1)`,
-    [organizationId ?? null]
+     where ($1::uuid is null or organization_id = $1)
+       and ($2::uuid is null or employee_id = $2)`,
+    [organizationId ?? null, employeeId ?? null]
   );
   return {
     open: Number(rows[0]?.open ?? 0),
@@ -318,6 +321,11 @@ export interface CreateTaskInput {
   title: string;
   notes?: string | null;
   dueAt?: string | null;
+  /**
+   * A staff member's own business (audit 19 Dec 2026): the conversation and the
+   * customer must be its own (routed to it counts). Null for an admin.
+   */
+  within?: string | null;
 }
 
 const TITLE_MAX = 200;
@@ -371,6 +379,20 @@ export async function createTask(input: CreateTaskInput): Promise<TaskRecord> {
 
   if (!organizationId) {
     throw new Error("A task must belong to a business — pass a conversation or an organization.");
+  }
+
+  // A staff member files work into their own business only (audit 19 Dec 2026):
+  // the conversation's serving business must be theirs, and so must the customer
+  // (theirs, or a person whose chat was routed to them).
+  if (input.within) {
+    if (organizationId !== input.within) throw new Error("That conversation does not exist, or is not visible from here.");
+    if (contactId) {
+      const { rows: ok } = await getPool().query(
+        `select 1 from contacts ct where ct.id = $1 and ${contactServedBy("$2")}`,
+        [contactId, input.within]
+      );
+      if (!ok[0]) throw new Error("That person is not a customer of this business.");
+    }
   }
 
   if (input.employeeId) {

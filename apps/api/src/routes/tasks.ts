@@ -42,6 +42,8 @@ import { describeNow, localStamp, zonedLocalToUtc } from "../lib/zoned-time.js";
  */
 
 const VALID_STATUS = new Set<string>(["open", "done", "cancelled", "all"]);
+/** Matches no staff member: a staff view with nobody behind it ("View as staff"). */
+const NO_ONE = "00000000-0000-0000-0000-000000000000";
 
 function scopeOf(c: { get: (k: string) => unknown }): SessionScope {
   // Fail closed, matching require-tenant-scope: an unrecognised caller is
@@ -85,14 +87,17 @@ tasksRoute.get("/", async (c) => {
   // used to be opt-in and the web pages never sent it.
   // ...and so does their business's own admin (migration 119), for that business.
   const mine = !seesWholeBusiness(scope);
+  // Theirs, and the heading counts theirs too. "View as staff" has no staff
+  // member behind it, so it sees no one's rather than everyone's (audit 19 Dec 2026).
+  const who = mine ? (scope.employeeId ?? NO_ONE) : null;
 
   const [tasks, counts] = await Promise.all([
     listTasks({
       organizationId,
-      employeeId: mine ? scope.employeeId ?? null : null,
+      employeeId: who,
       status: status as TaskStatus | "all",
     }),
-    countTasks(organizationId),
+    countTasks(organizationId, who),
   ]);
 
   return c.json({ tasks, counts });
@@ -129,6 +134,7 @@ tasksRoute.post("/", async (c) => {
   try {
     const task = await createTask({
       organizationId,
+      within: scope.role === "operator" ? null : organizationId,
       conversationId: typeof body.conversationId === "string" ? body.conversationId : null,
       contactId: typeof body.contactId === "string" ? body.contactId : null,
       employeeId: typeof body.employeeId === "string" ? body.employeeId : null,

@@ -50,13 +50,20 @@ export default function TeamChatPage() {
   const businessParam = isOperator ? business || null : null;
   const ready = known && (!isOperator || !!business);
 
+  // An answer for a business the owner has since left is dropped: it would become
+  // the room and composer under the new business's name (audit 19 Dec 2026).
+  const asked = useRef("");
   const loadThreads = useCallback(async () => {
     if (!ready) return;
+    const key = businessParam ?? "";
+    asked.current = key;
     try {
       const next = await getTeamThreads(businessParam ?? undefined);
+      if (asked.current !== key) return;
       setData(next);
       setLoadError("");
     } catch (err) {
+      if (asked.current !== key) return;
       setLoadError(readableError(err, "Team chat could not be loaded."));
     }
   }, [ready, businessParam]);

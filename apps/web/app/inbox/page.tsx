@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ConversationSummary, ConversationChannel, MessageDto, TimelineItem } from "@nexus/shared";
 import { isBusinessScopedUserId, whatsAppAddressLabel } from "@nexus/shared";
-import { suggestReply, polishText, syncGmailInbox, readableError, attachmentUrl, getTeam } from "@/lib/api";
+import { suggestReply, polishText, syncGmailInbox, readableError, attachmentUrl, getTeam, getConversationDetails } from "@/lib/api";
 import { useInboxStore } from "@/lib/store";
 import { activeFilterCount, filtersStartOpen, showsAssignee } from "@/lib/inbox-layout";
 import { hiddenFolder, showsOwnerFilter } from "@/lib/business-admin";
@@ -499,6 +499,9 @@ export default function InboxPage() {
 
   useEffect(() => {
     if (applied.current) return;
+    // Not before the businesses this person can see are known: read earlier, a
+    // ?business= was checked against an empty list and thrown away (audit 19 Dec 2026).
+    if (!known) return;
 
     const business = params.get("business");
     const conversation = params.get("conversation");
@@ -517,9 +520,19 @@ export default function InboxPage() {
     // the loaded list, so choosing a conversation before it would be undone.
     if (business && businesses.some((option) => option.slug === business)) {
       if (business !== selectedOrg) setSelectedOrg(business as typeof selectedOrg);
+    } else if (conversation && businesses.length > 1) {
+      // Most links name only the chat (Needs attention, My Day, Customers). For
+      // someone who sees several businesses, ask the chat which one serves it.
+      void getConversationDetails(conversation)
+        .then(({ servingSlug }) => {
+          if (servingSlug && servingSlug !== selectedOrg && businesses.some((option) => option.slug === servingSlug)) {
+            setSelectedOrg(servingSlug as typeof selectedOrg);
+          }
+        })
+        .catch(() => undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params]);
+  }, [params, known]);
 
   useEffect(() => {
     const pending = pendingConversation.current;

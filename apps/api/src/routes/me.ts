@@ -68,6 +68,14 @@ meRoute.get("/", async (c) => {
     });
   }
 
+  // "View as staff" (the owner's preview): a staff member of the previewed
+  // business with no staff record behind it. Answered, so pages open on that
+  // business instead of failing closed onto another (audit 19 Dec 2026). A real
+  // staff session always carries its employee id.
+  if (!scope.employeeId && scope.organizationId && scope.organizationSlug) {
+    return c.json(await previewMe(scope.sub, scope.organizationId, scope.organizationSlug));
+  }
+
   if (!scope.employeeId) {
     return c.json({ error: "Your account is not attached to a business." }, 403);
   }
@@ -266,3 +274,24 @@ meRoute.patch("/", async (c) => {
   if (!rows[0]) return c.json({ error: "This account is no longer active." }, 404);
   return c.json({ ok: true });
 });
+
+/** The /api/me answer for "View as staff": the previewed business, no staff record, nothing to edit. */
+async function previewMe(email: string, organizationId: string, organizationSlug: string) {
+  const organization = await findOrganizationById(organizationId);
+  return {
+    email,
+    role: "employee" as const,
+    preview: true,
+    employeeId: null,
+    fullName: "Staff preview",
+    employeeCode: null,
+    businessAdmin: false,
+    businessName: organization?.name ?? null,
+    businessSlug: organization?.slug ?? organizationSlug,
+    whatsappNumber: null,
+    avatarUrl: null,
+    jobTitle: null,
+    timezone: null,
+    editable: false,
+  };
+}

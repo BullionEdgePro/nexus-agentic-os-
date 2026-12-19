@@ -9,7 +9,7 @@ import {
   setAutomationActive,
   AUTOMATION_TRIGGERS,
 } from "@nexus/db";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -81,6 +81,7 @@ export async function businessForById(
   return { organizationId };
 }
 
+const OWNERS_RULES = "Automations are set by the owner.";
 export const automationsRoute = new Hono();
 
 /** What can be automated at all — the menu, built from the rules themselves. */
@@ -127,6 +128,9 @@ automationsRoute.get("/runs", async (c) => {
 
 automationsRoute.post("/", async (c) => {
   const scope = scopeOf(c);
+  // The rules are the owner's (audit 19 Dec 2026): the Workspace shows them only to the
+  // owner, and a rule acts unattended every ten minutes. Staff read, never write.
+  if (!seesWholeBusiness(scope)) return c.json({ error: OWNERS_RULES }, 403);
   const body = (await c.req.json().catch(() => null)) as {
     business?: unknown;
     triggerOperator?: unknown;
@@ -168,6 +172,9 @@ automationsRoute.post("/", async (c) => {
 
 automationsRoute.patch("/:id", async (c) => {
   const scope = scopeOf(c);
+  // The rules are the owner's (audit 19 Dec 2026): the Workspace shows them only to the
+  // owner, and a rule acts unattended every ten minutes. Staff read, never write.
+  if (!seesWholeBusiness(scope)) return c.json({ error: OWNERS_RULES }, 403);
   const body = (await c.req.json().catch(() => null)) as { isActive?: unknown } | null;
   if (!body || typeof body.isActive !== "boolean") {
     return c.json({ error: "Say whether the rule should be on or off." }, 400);
@@ -191,6 +198,9 @@ automationsRoute.patch("/:id", async (c) => {
 
 automationsRoute.delete("/:id", async (c) => {
   const scope = scopeOf(c);
+  // The rules are the owner's (audit 19 Dec 2026): the Workspace shows them only to the
+  // owner, and a rule acts unattended every ten minutes. Staff read, never write.
+  if (!seesWholeBusiness(scope)) return c.json({ error: OWNERS_RULES }, 403);
   const where = await businessForById(c, scope);
   if ("error" in where) return c.json({ error: where.error }, where.status);
 

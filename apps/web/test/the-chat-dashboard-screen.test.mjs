@@ -79,3 +79,8 @@ test("the switch offers every business, each with its own dashboard", () => {
   assert.match(src, /ChatDashboard/);
   assert.match(src, /CHAT_DASHBOARD_BUSINESSES/);
 });
+
+test("View as staff pins the home to the previewed business, whichever it is (audit 19 Dec 2026)", () => {
+  const src = readFileSync(new URL("../app/dashboard/business-dashboards.tsx", import.meta.url), "utf8");
+  assert.match(src, /if \(preview && DASHBOARD_BUSINESSES\.includes\(preview\)\)/);
+});

@@ -41,7 +41,11 @@ export async function getOverviewMetrics(): Promise<OverviewMetrics> {
   const pool = getPool();
   const [conv, msgs, res, tok, gov, intents, tenants, feed, any, daily, yesterday] = await Promise.all([
     pool.query<{ n: string }>(`select count(*)::text n from conversations where status in ('open','pending')`),
-    pool.query<{ n: string }>(`select count(*)::text n from messages where created_at >= current_date`),
+    // Since Dubai midnight: `current_date` is the database's UTC day, which
+    // restarted the count at 04:00 Dubai (audit 19 Dec 2026).
+    pool.query<{ n: string }>(
+      `select count(*)::text n from messages where created_at >= (date_trunc('day', now() at time zone 'Asia/Dubai') at time zone 'Asia/Dubai')`
+    ),
     pool.query<{ ai: string; total: string; avgms: string | null }>(
       `select count(*) filter (where resolved_by = 'ai_agent')::text ai,
               count(*)::text total,

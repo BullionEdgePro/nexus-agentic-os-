@@ -76,10 +76,12 @@ test("seven figure cards: label, figure, change against the period before, trend
 test("agenda, pipeline and goals: empty states say what to do; goals point to settings only for those who run them", () => {
   const staff = view(base());
   assert.match(staff, /Nothing booked today/);
-  assert.match(staff, /No goals set for December/);
+  // Staff see their own month, not the business's goals (audit 19 Dec 2026).
+  assert.match(staff, /December: your month so far/);
   assert.doesNotMatch(staff, />Set goals</);
-  assert.match(view(base(), { canSetGoals: true }), />Set goals</);
-  const withGoals = view(base({ goals: { newLeads: 30, closedLeads: 4, dealValueAed: 8000000 } }));
+  assert.match(view(base({ scope: "business" })), /No goals set for December/);
+  assert.match(view(base({ scope: "business" }), { canSetGoals: true }), />Set goals</);
+  const withGoals = view(base({ scope: "business", goals: { newLeads: 30, closedLeads: 4, dealValueAed: 8000000 } }));
   assert.match(withGoals, /15 of 30/);
   assert.match(withGoals, /2 of 4/);
   assert.match(withGoals, /14 days left/);
@@ -169,3 +171,24 @@ test("top performers: sales closed with no agent on them say so, not 'no sales'"
   assert.match(view(none), /No sales closed in this period yet/);
 });
 
+
+// ---- audit 19 Dec 2026 ----------------------------------------------------------------------------
+
+test("staff are not measured against the whole business's goal: no 'Behind', no '3 of 50'", () => {
+  const goals = { newLeads: 50, closedLeads: 10, dealValueAed: 20000000 };
+  const staff = view(base({ scope: "mine", goals }));
+  assert.doesNotMatch(staff, /Behind|On track/);
+  assert.doesNotMatch(staff, /15 of 50/);
+  assert.doesNotMatch(staff, /of the monthly goal/);
+  assert.match(staff, /Your month so far/);
+  const admin = view(base({ scope: "business", goals }));
+  assert.match(admin, /15 of 50/);
+  assert.match(admin, /of the monthly goal/);
+});
+
+test("Active leads and Pipeline are right-now figures and say so", () => {
+  const html = view(base());
+  const active = html.slice(html.indexOf("Active leads"), html.indexOf("Active leads") + 900);
+  assert.match(active, /right now/);
+  assert.doesNotMatch(active, /last 30 days/);
+});
