@@ -112,7 +112,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
               (select count(*)::int from captured_leads l
                  where l.organization_id = $1 and ${SEES} and l.status = 'sale_closed'
                    and (l.status_changed_at at time zone (select tz from o))::date = d.day) as won,
-              (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id
+              (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
                  where l.organization_id = $1 and ${SEES} and l.status = 'sale_closed'
                    and (l.status_changed_at at time zone (select tz from o))::date = d.day) as won_aed,
               (select count(*)::int from captured_leads l
@@ -120,7 +120,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
                    -- Open at the end of that day: still open, or finished only after it (audit 19 Dec 2026).
                    and (l.status <> all($8::text[]) or (l.status_changed_at at time zone (select tz from o))::date > d.day)
                    and (l.created_at at time zone (select tz from o))::date <= d.day) as active,
-              (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id
+              (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
                  where l.organization_id = $1 and ${SEES}
                    -- Open at the end of that day: still open, or finished only after it (audit 19 Dec 2026).
                    and (l.status <> all($8::text[]) or (l.status_changed_at at time zone (select tz from o))::date > d.day)
@@ -144,7 +144,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
                               and l.status_changed_at > $5::timestamptz - ($7::int * 2 * interval '1 day')), 0) as rev_before,
            count(*) filter (where l.status = 'uncontacted' and not l.from_history)::int as uncontacted,
            coalesce(sum(${AMOUNT}) filter (where l.status in ('negotiating', 'qualified')), 0) as pending_aed
-         from captured_leads l left join property_units u on u.id = l.unit_id
+         from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
         where l.organization_id = $1 and ${SEES}`,
         [...args, nowIso, FINISHED, days]
       )
@@ -204,7 +204,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     // ---- the pipeline by status, and the goals ------------------------------------------------
     const byStatus = await pool.query(
       `select l.status, count(*)::int as leads, coalesce(sum(${AMOUNT}), 0) as amount
-         from captured_leads l left join property_units u on u.id = l.unit_id
+         from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
         where l.organization_id = $1 and ${SEES}
         group by l.status`,
       args
@@ -217,7 +217,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
         `select count(*) filter (where l.created_at >= $5::timestamptz)::int as new_leads,
                 count(*) filter (where l.status = 'sale_closed' and l.status_changed_at >= $5::timestamptz)::int as closed,
                 coalesce(sum(${AMOUNT}) filter (where l.status = 'sale_closed' and l.status_changed_at >= $5::timestamptz), 0) as value
-           from captured_leads l left join property_units u on u.id = l.unit_id
+           from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
           where l.organization_id = $1 and ${SEES}`,
         [...args, new Date(clock.month_start).toISOString()]
       )
@@ -227,7 +227,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     const active = await pool.query(
       `select l.id, l.name, l.status, l.temperature, e.full_name as agent, ${AMOUNT} as amount, ${LAST} as last_at
          from captured_leads l
-         left join property_units u on u.id = l.unit_id
+         left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
          left join employees e on e.id = l.assigned_employee_id
         where l.organization_id = $1 and ${SEES} and l.status <> all($5::text[])
         order by ${LAST} desc
@@ -261,7 +261,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
                     and l.status_changed_at > $5::timestamptz - interval '7 days') as moved,
                 (select count(*)::int from captured_leads l where l.organization_id = $1 and l.assigned_employee_id = e.id
                     and l.status = 'sale_closed' and l.status_changed_at > $5::timestamptz - ($6::int * interval '1 day')) as won,
-                (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id
+                (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
                   where l.organization_id = $1 and l.assigned_employee_id = e.id
                     and l.status = 'sale_closed' and l.status_changed_at > $5::timestamptz - ($6::int * interval '1 day')) as won_aed,
                 greatest(
@@ -329,7 +329,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     // ---- funnel and sources for leads that came in this period ---------------------------------
     const cohort = await pool.query(
       `select l.source, l.status, ${AMOUNT} as amount
-         from captured_leads l left join property_units u on u.id = l.unit_id
+         from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
         where l.organization_id = $1 and ${SEES} and l.created_at > $5::timestamptz - ($6::int * interval '1 day')`,
       [...args, nowIso, days]
     );
@@ -400,7 +400,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
       `with w as (select generate_series(date_trunc('week', $5::timestamptz at time zone $6) - interval '11 weeks',
                                          date_trunc('week', $5::timestamptz at time zone $6), interval '1 week') as wk)
        select to_char(w.wk, 'YYYY-MM-DD') as week_start,
-              (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id
+              (select coalesce(sum(${AMOUNT}), 0) from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
                 where l.organization_id = $1 and ${SEES} and l.status = 'sale_closed'
                   and (l.status_changed_at at time zone $6) >= w.wk and (l.status_changed_at at time zone $6) < w.wk + interval '1 week') as won
          from w order by w.wk`,
@@ -411,7 +411,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     const spot = await pool.query(
       `select u.id, coalesce(nullif(u.title, ''), u.reference) as title, u.price_aed,
               count(l.id)::int as leads, count(l.id) filter (where l.temperature = 'hot')::int as hot
-         from captured_leads l join property_units u on u.id = l.unit_id
+         from captured_leads l join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
         where l.organization_id = $1 and ${SEES}
         group by u.id, u.title, u.reference, u.price_aed
         order by count(l.id) desc, title

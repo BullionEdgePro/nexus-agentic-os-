@@ -356,7 +356,7 @@ const LEAD_SELECT = `
     from captured_leads l
     join lead_forms f on f.id = l.form_id
     left join employees e on e.id = l.assigned_employee_id
-    left join property_units u on u.id = l.unit_id`;
+    left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id`;
 
 /** Which leads a viewer sees, given the parameters for sees-all, employee and team: the list and the tiles agree. */
 const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
@@ -384,7 +384,7 @@ export async function capturedLeadTotals(organizationId: string, viewer: Viewer,
       `select l.status, count(*)::int as n, coalesce(sum(${LEAD_AMOUNT}), 0) as amount
          from captured_leads l
          join lead_forms f on f.id = l.form_id
-         left join property_units u on u.id = l.unit_id
+         left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
         where l.organization_id = $1 and ${seesLead("$2", "$3", "$4")} and ${viewOf(opts.view)}
         group by l.status`,
       [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
@@ -576,7 +576,7 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
     const status = await pool.query(
       `select l.status, count(*)::int as leads, coalesce(sum(${LEAD_AMOUNT}), 0) as amount,
               coalesce(avg(extract(epoch from now() - l.status_changed_at) / 3600), 0) as hours
-         from captured_leads l left join property_units u on u.id = l.unit_id
+         from captured_leads l left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
         where l.organization_id = $1 and ${mine}
         group by l.status`,
       args

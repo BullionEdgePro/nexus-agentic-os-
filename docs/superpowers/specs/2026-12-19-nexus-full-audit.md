@@ -110,3 +110,18 @@ The first commit (47c89f5) went live on 19 Dec 2026. These eight followed it:
   - open each business's dashboard as the owner;
   - try "View as staff" for SFS and for Zipicka;
   - open a Needs-attention "Reply" link as the owner and check that it lands in the right business.
+
+## Every dashboard is its own business's (19 Dec 2026, later)
+
+Owner: "make sure it won't mix their data, it's separated for everyone".
+
+| Business | Dashboard | Reads |
+|---|---|---|
+| SFS International | REM (leads) | its leads, listings, goals, follow-ups, appointments, calls, replies |
+| Juris Prime, Juris Prime Legal | Client Desk | its client files, file moves, services, replies |
+| Zipicka, ABR | Chat | the chats it served (routed ones in, the other business's out), appointments, follow-ups, replies |
+
+- Two layers keep them apart: every query names the business, and each dashboard runs inside that business's tenant transaction, where the database's row rules hide every other business's rows.
+- New test `apps/api/test/every-business-dashboard-is-its-own.test.mjs`: two businesses with the same kinds of rows under different names; each of the five dashboards shows neither the other's names, amounts nor ids, and both read the same counts.
+- Found by that test with the row rules switched off: a lead's listing was joined by id alone (REM dashboard and Leads), so a lead pointing at another business's listing would have shown its price and title. Fixed: the join also requires `u.organization_id = l.organization_id` (13 joins). The test now passes with and without the row rules.
+- Live, read-only (19 Dec): 0 cross-business links across leads, follow-ups, appointments, desk files and moves, call logs and staff replies.
