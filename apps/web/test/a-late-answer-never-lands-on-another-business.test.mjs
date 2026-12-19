@@ -26,3 +26,15 @@ test("Team chat: a late answer for another business never becomes the room you t
   const page = src("deck/team-chat/page.tsx");
   assert.match(page, /if \(asked\.current !== key\) return;/);
 });
+
+test("Team: following ?business= from HQ never shows the first business's people under the second's tab (B5)", () => {
+  const page = src("deck/team/team-workspace.tsx");
+  assert.match(page, /shown\.current = business;/);
+  assert.match(page, /if \(shown\.current !== slug\) return;/);
+});
+
+test("Bayut / dubizzle: staff open their own business, never ?business= or SFS by default (C11)", () => {
+  const page = src("deck/bayut/page.tsx");
+  assert.match(page, /isOperator \? \(asked \?\? BUSINESSES_WITH_WORKFLOW\[0\] \?\? null\) : mySlug/);
+  assert.match(page, /Bayut and dubizzle are not set up for/);
+});

@@ -113,12 +113,16 @@ export async function deskDashboard(organizationId: string, slug: string, viewer
     // Reply times and waiting customers: the business's for an admin, the person's own for staff.
     const targetMinutes = (await getInboxSettings(organizationId)).slaMinutes;
     const times = await getStaffResponseTimes(organizationId, days, targetMinutes);
-    const timed = times.filter((t) => (viewer.seesAll || t.staffId === viewer.employeeId) && t.responses > 0 && t.averageSeconds != null);
+    // A preview (no staff record) is nobody: never the "not attributed" bucket (audit 19 Dec 2026, C7).
+    const timed = times.filter(
+      (t) => (viewer.seesAll || (viewer.employeeId != null && t.staffId === viewer.employeeId)) && t.responses > 0 && t.averageSeconds != null
+    );
     const responses = timed.reduce((a, t) => a + t.responses, 0);
     const replySeconds = responses > 0 ? Math.round(timed.reduce((a, t) => a + (t.averageSeconds ?? 0) * t.responses, 0) / responses) : null;
 
-    const attention = await listAttention(organizationId, viewer.seesAll ? null : viewer.employeeId);
-    const waiting = attention.items.filter((i) => i.kind === "waiting" || i.kind === "new_customer").length;
+    // Nobody's in a preview, and counted in full rather than from the first 200 (audit 19 Dec 2026, C7 and C9).
+    const attention = viewer.seesAll || viewer.employeeId ? await listAttention(organizationId, viewer.seesAll ? null : viewer.employeeId) : null;
+    const waiting = (attention?.kinds.waiting ?? 0) + (attention?.kinds.new_customer ?? 0);
 
     const cal = await calendarEntries(organizationId, viewer, dayStart.toISOString(), dayEnd.toISOString());
     const agenda: DashAgendaItem[] = cal.entries.slice(0, 12).map((e) => ({

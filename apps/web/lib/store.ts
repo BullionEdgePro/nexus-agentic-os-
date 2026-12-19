@@ -44,6 +44,11 @@ interface InboxState {
    */
   loadError: string;
   /**
+   * The open CHAT failed to load (19 Dec 2026). Its own field: written into
+   * `loadError` it hid the whole list behind "Could not load conversations".
+   */
+  threadError: string;
+  /**
    * A SEND (or another action on the open thread) that failed. Kept separate
    * because the consequence is different: the thread on screen is still
    * correct, and what needs saying is that the action did not happen.
@@ -104,6 +109,7 @@ export const useInboxStore = create<InboxState>((set, get) => ({
   isLoadingConversations: false,
   isLoadingMessages: false,
   loadError: "",
+  threadError: "",
   sendError: "",
   socketStatus: "connecting",
 
@@ -115,6 +121,7 @@ export const useInboxStore = create<InboxState>((set, get) => ({
       selectedConversationId: null,
       conversations: [],
       loadError: "",
+      threadError: "",
       sendError: "",
       inboxSettings: DEFAULT_INBOX_SETTINGS,
     });
@@ -175,7 +182,7 @@ export const useInboxStore = create<InboxState>((set, get) => ({
   setInboxSettings: (settings) => set({ inboxSettings: settings }),
 
   loadMessages: async (conversationId) => {
-    set({ isLoadingMessages: true, loadError: "" });
+    set({ isLoadingMessages: true, threadError: "" });
     try {
       const { messages, timeline } = await api.getMessages(conversationId);
       set((state) => ({
@@ -185,8 +192,8 @@ export const useInboxStore = create<InboxState>((set, get) => ({
     } catch (err) {
       // A thread that fails to load shows nothing rather than the previous
       // conversation's messages — somebody else's customer under this
-      // customer's name, one click away from a reply.
-      set({ loadError: readableError(err) });
+      // customer's name, one click away from a reply. The list stays as it is.
+      set({ threadError: readableError(err) });
     } finally {
       set({ isLoadingMessages: false });
     }

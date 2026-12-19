@@ -153,15 +153,18 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
     // Reply times: the business's (or the person's) replies to waiting customers.
     const targetMinutes = (await getInboxSettings(organizationId)).slaMinutes;
     const times = await getStaffResponseTimes(organizationId, days, targetMinutes);
-    const inScope = (staffId: string | null) => viewer.seesAll || staffId === viewer.employeeId || (staffId != null && team.includes(staffId));
+    // A preview (no staff record) is nobody: never the "not attributed" bucket (audit 19 Dec 2026, C7).
+    const inScope = (staffId: string | null) =>
+      viewer.seesAll || (staffId != null && (staffId === viewer.employeeId || team.includes(staffId)));
     const timed = times.filter((t) => inScope(t.staffId) && t.responses > 0 && t.averageSeconds != null);
     const responses = timed.reduce((a, t) => a + t.responses, 0);
     const avgSeconds = responses > 0 ? Math.round(timed.reduce((a, t) => a + (t.averageSeconds ?? 0) * t.responses, 0) / responses) : null;
     const onTime = responses > 0 ? Math.round((timed.reduce((a, t) => a + t.withinTarget, 0) / responses) * 100) : null;
 
-    const attention = await listAttention(organizationId, viewer.seesAll ? null : viewer.employeeId);
-    const waitingItems = attention.items.filter((i) => i.kind === "waiting" || i.kind === "new_customer");
-    const longWaiting = waitingItems.filter((i) => i.at && now.getTime() - new Date(i.at).getTime() > 24 * 3600e3).length;
+    // Nobody's in a preview, and counted in full rather than from the first 200 (audit 19 Dec 2026, C7 and C9).
+    const attention = viewer.seesAll || viewer.employeeId ? await listAttention(organizationId, viewer.seesAll ? null : viewer.employeeId) : null;
+    const waitingCount = (attention?.kinds.waiting ?? 0) + (attention?.kinds.new_customer ?? 0);
+    const longWaiting = attention?.longWaiting ?? 0;
 
     const col = (k: string) => series.rows.map((r) => num(r[k]));
     const figures: DashFigure[] = [
@@ -171,7 +174,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
       { key: "response", value: avgSeconds, prior: null, spark: [] },
       { key: "won", value: totals.won_now, prior: totals.won_before, spark: col("won") },
       { key: "revenue", value: num(totals.rev_now), prior: num(totals.rev_before), spark: col("won_aed") },
-      { key: "waiting", value: waitingItems.length, prior: null, spark: [] },
+      { key: "waiting", value: waitingCount, prior: null, spark: [] },
     ];
 
     // ---- tasks due and late ----------------------------------------------------------------
@@ -422,7 +425,7 @@ export async function remDashboard(organizationId: string, viewer: Viewer, days:
       days,
       scope,
       firstName,
-      pending: { uncontacted: totals.uncontacted, overdueTasks: tasks.overdue, dueToday: tasks.today, waiting: waitingItems.length, cooling: cooling.length },
+      pending: { uncontacted: totals.uncontacted, overdueTasks: tasks.overdue, dueToday: tasks.today, waiting: waitingCount, cooling: cooling.length },
       figures,
       agenda,
       pipeline,

@@ -40,7 +40,7 @@ import "../../kit/load-states.css";
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
 export default function BayutPage() {
-  const { isOperator, known, businessAdmin } = useVisibleBusinesses();
+  const { isOperator, known, businessAdmin, mySlug } = useVisibleBusinesses();
   const [slug, setSlug] = useState<BusinessSlug | null>(null);
   const [settings, setSettings] = useState<BayutStatusData | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
@@ -52,12 +52,19 @@ export default function BayutPage() {
   const [purpose, setPurpose] = useState<"sale" | "rent" | null>(null);
   useEffect(() => {
     setPurpose(purposeFromSearch(window.location.search));
-    const asked = new URLSearchParams(window.location.search).get("business");
-    setSlug((asked ?? BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | null);
   }, []);
+  // The owner opens the business asked for, else the first with a board; staff
+  // always their own, as on the board and leads pages (audit 19 Dec 2026, C11:
+  // a Juris staff member was sent to SFS and got "no access").
+  useEffect(() => {
+    if (!known) return;
+    const asked = new URLSearchParams(window.location.search).get("business");
+    setSlug((isOperator ? (asked ?? BUSINESSES_WITH_WORKFLOW[0] ?? null) : mySlug) as BusinessSlug | null);
+  }, [known, isOperator, mySlug]);
+  const noBayutHere = slug !== null && !(BUSINESSES_WITH_WORKFLOW as readonly string[]).includes(slug);
 
   const load = useCallback(async () => {
-    if (!slug) return;
+    if (!slug || noBayutHere) return;
     try {
       const [s, b, l] = await Promise.all([getBayutStatus(slug), getWorkflowBoard(slug), getLiveListings(slug)]);
       setSettings(s);
@@ -67,7 +74,7 @@ export default function BayutPage() {
     } catch (err) {
       setProblem(readableError(err));
     }
-  }, [slug]);
+  }, [slug, noBayutHere]);
 
   useEffect(() => {
     if (known) void load();
@@ -105,7 +112,9 @@ export default function BayutPage() {
           </div>
         ) : null}
         {problem ? <p className="wf-board-portal-warn">{problem}</p> : null}
-        {!settings || !board || !slug ? (
+        {noBayutHere ? (
+          <p className="wf-board-portal-warn">Bayut and dubizzle are not set up for {nameOf(slug ?? "")}.</p>
+        ) : !settings || !board || !slug ? (
           problem ? null : <PageLoading />
         ) : (
           <BayutListingsView

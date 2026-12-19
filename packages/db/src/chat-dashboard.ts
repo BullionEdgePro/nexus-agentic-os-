@@ -173,7 +173,10 @@ export async function chatDashboard(organizationId: string, slug: string, viewer
 
     // Reply times: the business's for an admin, the person's own for staff.
     const targetMinutes = (await getInboxSettings(organizationId)).slaMinutes;
-    const times = (await getStaffResponseTimes(organizationId, days, targetMinutes)).filter((t) => viewer.seesAll || t.staffId === viewer.employeeId);
+    const times = (await getStaffResponseTimes(organizationId, days, targetMinutes)).filter(
+      // A preview (no staff record) has none: never the "not attributed" bucket (audit 19 Dec 2026, C7).
+      (t) => viewer.seesAll || (viewer.employeeId != null && t.staffId === viewer.employeeId)
+    );
     const timed = times.filter((t) => t.responses > 0 && t.averageSeconds != null);
     const responses = timed.reduce((a, t) => a + t.responses, 0);
     const averageSeconds = responses > 0 ? Math.round(timed.reduce((a, t) => a + (t.averageSeconds ?? 0) * t.responses, 0) / responses) : null;
@@ -185,9 +188,12 @@ export async function chatDashboard(organizationId: string, slug: string, viewer
           .sort((a, b) => b.repliesSent - a.repliesSent)
       : [];
 
-    const attention = await listAttention(organizationId, viewer.seesAll ? null : viewer.employeeId);
-    const waiting = attention.items.filter((i) => i.kind === "waiting" || i.kind === "new_customer").length;
-    const newWaiting = attention.items.filter((i) => i.kind === "new_customer").length;
+    // Waiting customers: the business's for an admin, the person's own for staff,
+    // nobody's in a preview (listAttention(org, null) is the admin's list), and
+    // counted in full, not from the first 200 (audit 19 Dec 2026, C7 and C9).
+    const attention = viewer.seesAll || viewer.employeeId ? await listAttention(organizationId, viewer.seesAll ? null : viewer.employeeId) : null;
+    const newWaiting = attention?.kinds.new_customer ?? 0;
+    const waiting = (attention?.kinds.waiting ?? 0) + newWaiting;
 
     const cal = await calendarEntries(organizationId, viewer, dayStart.toISOString(), dayEnd.toISOString());
     const agenda: DashAgendaItem[] = cal.entries.slice(0, 12).map((e) => ({

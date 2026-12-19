@@ -276,6 +276,13 @@ export interface AttentionList {
   items: AttentionItem[];
   /** How many there are in all. */
   total: number;
+  /**
+   * How many of each kind, counted before the list is cut to 200, so a
+   * dashboard's "Customers waiting" is never capped at 200 (audit 19 Dec 2026).
+   */
+  kinds: Partial<Record<AttentionKind, number>>;
+  /** Customers (waiting, new) waiting more than a day, also counted before the cut. */
+  longWaiting: number;
   checkedAt: string;
 }
 

@@ -8,6 +8,7 @@ import {
   setTaskStatus,
   assignTask,
   rescheduleTask,
+  taskHolders,
   findOrganizationBySlug,
   findOrganizationById,
   findConversationById,
@@ -180,6 +181,20 @@ tasksRoute.patch("/:taskId", async (c) => {
   if (scope.role !== "operator") {
     within = scope.organizationId ?? null;
     if (!within) return c.json({ error: "Your account is not attached to a business." }, 403);
+  }
+
+  // And within the business, a member of staff changes only follow-ups that are
+  // theirs: the one it is assigned to may close, move or hand it on; a helper may
+  // close or move it, not take it or give it away. The owner and a business
+  // admin change any (audit 19 Dec 2026). 404, as for one in another business.
+  if (scope.role !== "operator" && !seesWholeBusiness(scope)) {
+    const holders = await taskHolders(taskId, within);
+    const me = scope.employeeId ?? null;
+    const holds = Boolean(me && holders && holders.employeeId === me);
+    const helps = Boolean(me && holders && holders.helperIds.includes(me));
+    if (!holds && !(helps && !("employeeId" in body))) {
+      return c.json({ error: "That task is not available to change." }, 404);
+    }
   }
 
   try {

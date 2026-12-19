@@ -1,7 +1,7 @@
 "use client";
 
 import { InboxRules } from "./inbox-rules";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
 import { whatsAppAddressLabel } from "@nexus/shared";
 import { BusinessSocialsPanel } from "./business-socials";
@@ -84,6 +84,12 @@ function channelName(channel: string): string {
 export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
   const isOperator = !lockedTo;
   const [business, setBusiness] = useState<BusinessSlug>(lockedTo?.slug ?? "zipicka");
+  /**
+   * The business on screen. Answers for any other are dropped: following
+   * ?business= from HQ asked for Zipicka first, and a slow Zipicka answer then
+   * filled the other business's tab (audit 19 Dec 2026, B5).
+   */
+  const shown = useRef<BusinessSlug>(business);
   // Business HQ links here already on a business, at the add form
   // (/deck/team?business=juris-prime#team-add, 19 Dec 2026).
   useEffect(() => {
@@ -109,6 +115,7 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
   const loadCalendars = useCallback(async (slug: BusinessSlug) => {
     try {
       const data = await getCalendars(slug);
+      if (shown.current !== slug) return;
       setCalendars(Object.fromEntries(data.calendars.map((c) => [c.employeeId, c])));
     } catch {
       // A calendar list that will not load must not blank the team screen.
@@ -138,11 +145,14 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
       setError("");
       try {
         const { employees } = await getTeam(slug);
+        if (shown.current !== slug) return;
         setTeam(employees);
         // Owner only, and never allowed to blank the roster if it fails.
         if (!lockedTo) {
           getRemovedTeamMembers(slug)
-            .then(({ employees: gone }) => setRemoved(gone))
+            .then(({ employees: gone }) => {
+              if (shown.current === slug) setRemoved(gone);
+            })
             .catch(() => setRemoved([]));
         }
         setSelected((current) => {
@@ -153,13 +163,14 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
           return employees.find((e) => e.id === current?.id) ?? null;
         });
       } catch (err) {
-        setError(readable(err));
+        if (shown.current === slug) setError(readable(err));
       }
     },
     [lockedTo]
   );
 
   useEffect(() => {
+    shown.current = business;
     setSelected(null);
     setAssigned([]);
     // A shown code belongs to one person at one business; it must not survive

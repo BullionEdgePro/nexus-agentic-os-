@@ -25,6 +25,11 @@ export interface NavItem {
   /** Operators only. An employee reaching these gets a 403 from the API. */
   operatorOnly?: boolean;
   /**
+   * An operatorOnly door the API also opens to a business admin (migration
+   * 119), so it is in her menu too (audit 19 Dec 2026, B7).
+   */
+  businessAdminToo?: boolean;
+  /**
    * Staff only — the mirror of operatorOnly, and needed for the same reason.
    * An operator has no employee record, so their own client book is not empty,
    * it does not exist. Offering them the door produces a screen explaining why
@@ -550,6 +555,7 @@ export const NAV: NavItem[] = [
     needsWorkflow: true,
     // The Leads page's Settings tab: statuses, forms and follow-ups. Admins.
     operatorOnly: true,
+    businessAdminToo: true,
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0l-8.3-8.3Z" />
@@ -599,6 +605,7 @@ export const NAV: NavItem[] = [
     needsWorkflow: true,
     // Who may add a project is the page's answer (canEdit); the door is the admin's.
     operatorOnly: true,
+    businessAdminToo: true,
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <path d="M4 21V9l5-3v15M9 21V4l7 3v14M16 11h4v10" />
@@ -613,6 +620,7 @@ export const NAV: NavItem[] = [
     needsWorkflow: true,
     // Only an admin can change the forms (the Agreements page says so).
     operatorOnly: true,
+    businessAdminToo: true,
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <path d="M14 3H6.5a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8l-5-5Z" />
@@ -651,6 +659,7 @@ export const NAV: NavItem[] = [
     label: "User roles",
     // The permission sets on Team. Admins.
     operatorOnly: true,
+    businessAdminToo: true,
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.2 7.5 9.5 4.3-1.3 7.5-5 7.5-9.5V6L12 3Z" />
@@ -662,6 +671,7 @@ export const NAV: NavItem[] = [
     href: "/deck/team#tr-teams",
     label: "Teams",
     operatorOnly: true,
+    businessAdminToo: true,
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <circle cx="12" cy="7.5" r="2.6" />
@@ -743,11 +753,11 @@ export type RailSection<T> = { title: string; items: T[] };
  * Menu and the ⌘K palette, from one place so they can never disagree. Moved here
  * from console-shell.tsx (17 Dec 2026) so it can be tested without the styles.
  */
-export function visibleNav(role: "operator" | "employee", mySlug: string | null): NavItem[] {
+export function visibleNav(role: "operator" | "employee", mySlug: string | null, businessAdmin = false): NavItem[] {
   const items =
     role === "operator"
       ? NAV.filter((item) => !item.staffOnly)
-      : NAV.filter((item) => !item.operatorOnly)
+      : NAV.filter((item) => !item.operatorOnly || (businessAdmin && item.businessAdminToo))
           // Real-estate screens only for staff whose business has a workflow drawn.
           .filter((item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null))
           // The client desk only for staff whose business keeps one (1 Dec 2026).

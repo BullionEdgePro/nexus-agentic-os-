@@ -354,6 +354,7 @@ export default function InboxPage() {
   const inboxSettings = useInboxStore((s) => s.inboxSettings);
   const loadError = useInboxStore((s) => s.loadError);
   const sendError = useInboxStore((s) => s.sendError);
+  const threadError = useInboxStore((s) => s.threadError);
   const socketStatus = useInboxStore((s) => s.socketStatus);
 
   // A clock for "waiting 2h 04m" and the late folder, ticking once a minute so
@@ -1627,6 +1628,11 @@ export default function InboxPage() {
             </div>
 
             <div className="ibx-msgs">
+              {threadError ? (
+                <p className="ibx-empty ibx-failed" role="alert">
+                  <strong>Could not open this chat.</strong> {threadError}
+                </p>
+              ) : null}
               {threadRows.map((row) =>
                 row.kind === "day" ? (
                   <div key={row.key} className="ibx-day">

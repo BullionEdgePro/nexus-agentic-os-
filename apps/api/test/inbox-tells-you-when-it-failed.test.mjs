@@ -30,10 +30,12 @@ const visible = (t) =>
   t.replace(/\{\/\*[\s\S]*?\*\/\}/g, " ").replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, " ");
 
 test("both loads record why they failed instead of rejecting into nothing", () => {
-  for (const fn of ["loadConversations", "loadMessages"]) {
+  // The open chat records its own failure (threadError) so one chat failing
+  // never hides the list (audit 19 Dec 2026, A2).
+  for (const [fn, field] of [["loadConversations", "loadError"], ["loadMessages", "threadError"]]) {
     const body = STORE.slice(STORE.indexOf(`${fn}: async`), STORE.indexOf(`${fn}: async`) + 1200);
     assert.match(body, /catch \(err\) \{/, `${fn} still has no catch`);
-    assert.match(body, /set\(\{ loadError:/, `${fn} does not record the failure`);
+    assert.match(body, new RegExp(`set\\(\\{ ${field}:`), `${fn} does not record the failure`);
   }
   assert.match(STORE, /loadError: string;/);
 });

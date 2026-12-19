@@ -146,3 +146,47 @@ test("a business with no chats at all gets an empty dashboard, not an error", db
   assert.equal(fig(d, "booked").value, 0);
   assert.equal(fig(d, "chats").spark.length, 90);
 });
+
+// ---- audit 19 Dec 2026 ------------------------------------------------------------------------------
+
+test("View as staff counts nobody's waiting customers or reply time, not the business's (C7)", db, async () => {
+  const admin = await lib.chatDashboard(ORG, "zipicka", { employeeId: null, seesAll: true }, 30);
+  assert.ok(fig(admin, "waiting").value >= 1, "the admin sees Ali waiting");
+  const preview = await lib.chatDashboard(ORG, "zipicka", { employeeId: null, seesAll: false }, 90);
+  assert.equal(fig(preview, "waiting").value, 0);
+  assert.equal(fig(preview, "response").value, null);
+  assert.equal(preview.pending.waiting, 0);
+});
+
+test("the waiting count is every customer waiting, not the attention list's first 200 (C9)", db, async () => {
+  const MANY = id(3);
+  await owner.query(`delete from organizations where id = $1`, [MANY]);
+  try {
+    await owner.query(
+      `insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id, timezone)
+       values ($1, 'cd-many', 'Many', '919203', '819203', 'Asia/Dubai')`,
+      [MANY]
+    );
+    await owner.query(
+      `with c as (
+         insert into contacts (organization_id, wa_id, display_name)
+         select $1, '97150' || lpad(g::text, 7, '0'), 'Waiting ' || g from generate_series(1, 205) g
+         returning id
+       ), v as (
+         insert into conversations (organization_id, contact_id, status, first_inbound_at, opened_at, confirmed_customer_at)
+         select $1, c.id, 'open', now() - interval '2 hours', now() - interval '2 hours', now() - interval '2 hours' from c
+         returning id, contact_id
+       )
+       insert into messages (organization_id, serving_organization_id, conversation_id, contact_id, direction, sender_type, body, created_at)
+       select $1, $1, v.id, v.contact_id, 'inbound', 'contact', 'Hello?', now() - interval '2 hours' from v`,
+      [MANY]
+    );
+    const list = await lib.withTenant(MANY, () => lib.listAttention(MANY, null));
+    assert.equal(list.items.length, 200);
+    assert.equal((list.kinds.waiting ?? 0) + (list.kinds.new_customer ?? 0), 205);
+    const d = await lib.chatDashboard(MANY, "cd-many", { employeeId: null, seesAll: true }, 7);
+    assert.equal(fig(d, "waiting").value, 205);
+  } finally {
+    await owner.query(`delete from organizations where id = $1`, [MANY]);
+  }
+});

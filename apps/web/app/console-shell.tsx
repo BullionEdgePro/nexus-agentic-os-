@@ -100,7 +100,6 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => setPreview(viewingAs()), []);
   const menu = menuScope(role, mySlug, preview);
-  const visible = visibleNav(menu.role, menu.slug);
 
   // Whether a staff member is their business's admin (migration 119) is read
   // from Me, which the API answers from the staff record -- never the cookie.
@@ -117,6 +116,9 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
       cancelled = true;
     };
   }, [role]);
+  // A business admin's own doors (audit 19 Dec 2026, B7); never in the owner's preview.
+  const adminDoors = role === "employee" && me?.businessAdmin === true;
+  const visible = visibleNav(menu.role, menu.slug, adminDoors);
   const foot = railFootLabel(role, me);
   const shownName = (role === "employee" && me?.fullName) || foot.name;
   const shownEmail = role === "employee" ? (me?.email ?? null) : email;
@@ -124,9 +126,9 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   // REM's pin on hover: pinned doors sit in their own section at the top.
   const [pins, setPins] = useState<string[]>([]);
   useEffect(() => {
-    const allowed = visibleNav(menu.role, menu.slug).map((item) => item.href);
+    const allowed = visibleNav(menu.role, menu.slug, adminDoors).map((item) => item.href);
     try { setPins(readPins(window.localStorage.getItem(PINS_KEY), allowed)); } catch { /* blocked storage: no pins */ }
-  }, [menu.role, menu.slug]);
+  }, [menu.role, menu.slug, adminDoors]);
   const pin = (href: string) => {
     const next = togglePin(pins, href);
     setPins(next);
@@ -426,6 +428,21 @@ export function ConsoleShell({
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => setPreview(viewingAs()), []);
   const adminMenu = menuScope("operator", null, preview);
+  // Whether this member of staff runs their business, from Me (never the cookie),
+  // so the phone Menu has her admin doors too (audit 19 Dec 2026, B7).
+  const [adminDoors, setAdminDoors] = useState(false);
+  useEffect(() => {
+    if (role !== "employee") return;
+    let cancelled = false;
+    getMe()
+      .then((fresh) => {
+        if (!cancelled) setAdminDoors(fresh.businessAdmin === true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [role]);
   return (
     <div className={`deck-root shell ${fontVariables}`}>
       <nav className="rail shell-rail" aria-label="Sections">
@@ -507,7 +524,7 @@ export function ConsoleShell({
           <div className="shell-phone-tools">
             {/* Every page the hidden dock would offer, with Search and Sign out
                 (audit, 4 Nov 2026): a phone had no way to sign out at all. */}
-            <PhoneMenu items={visibleNav("employee", me?.organizationSlug ?? null)} />
+            <PhoneMenu items={visibleNav("employee", me?.organizationSlug ?? null, adminDoors)} />
             <ThemeToggle compact />
             <SoundToggle />
           </div>

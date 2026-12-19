@@ -218,5 +218,12 @@ export async function listAttention(organizationId: string, viewer: string | nul
   all.sort(
     (a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
   );
-  return { items: all.slice(0, LIMIT), total: all.length, checkedAt: new Date().toISOString() };
+  // Counted before the cut, so a dashboard never says 200 for 250 (audit 19 Dec 2026).
+  const kinds: Partial<Record<AttentionKind, number>> = {};
+  for (const item of all) kinds[item.kind] = (kinds[item.kind] ?? 0) + 1;
+  const dayAgo = Date.now() - 24 * 3600e3;
+  const longWaiting = all.filter(
+    (item) => (item.kind === "waiting" || item.kind === "new_customer") && item.at && new Date(item.at).getTime() < dayAgo
+  ).length;
+  return { items: all.slice(0, LIMIT), total: all.length, kinds, longWaiting, checkedAt: new Date().toISOString() };
 }

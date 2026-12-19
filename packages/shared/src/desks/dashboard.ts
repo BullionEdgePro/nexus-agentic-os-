@@ -3,6 +3,7 @@
  * the rules that build it from the desk's own files, so the dashboard and the
  * desk never disagree. Spec: docs/superpowers/specs/2026-12-19-juris-prime-dashboard-design.md
  */
+import { businessDay } from "../business-day.js";
 import type { DashAgendaItem, DashPeriod } from "../workflows/rem-dashboard.js";
 import { deskFor, LANES } from "./lanes.js";
 import { isStuck, quoteStatus } from "./rules.js";
@@ -70,7 +71,7 @@ const done = (f: { closedReason: string | null }) => f.closedReason != null && (
 const DAY_MS = 24 * 3600e3;
 /** The business's calendar day of an instant, as YYYY-MM-DD. */
 function dayOf(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  return businessDay(iso, tz);
 }
 /** A YYYY-MM-DD day moved by whole days. */
 function addDays(day: string, n: number): string {

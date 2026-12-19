@@ -249,7 +249,9 @@ export default function CustomersPage() {
         {ready ? (
           <CustomerList
             business={business}
-            isOperator={isOperator}
+            // A business admin is served the whole business (contacts.ts ownedBy),
+            // so she gets the whole-business list too (audit 19 Dec 2026, B7).
+            isOperator={isOperator || businessAdmin}
             search={search}
             reloadKey={reloadKey}
             onOpen={(row) => void open(row)}

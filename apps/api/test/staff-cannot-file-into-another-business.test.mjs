@@ -25,6 +25,10 @@ const MY_CHAT = id(31);
 const THEIR_CHAT = id(32);
 const ROUTED_CHAT = id(33);
 const STAFF = id(11);
+const COLLEAGUE = id(12);
+const MY_TASK = id(41);
+const THEIR_TASK = id(42);
+const HELPING_TASK = id(43);
 let owner;
 let app;
 let token;
@@ -56,6 +60,15 @@ before(async () => {
   await owner.query(
     `insert into employees (id, organization_id, employee_code, full_name, whatsapp_number, is_active) values ($1, $2, 'SF1', 'Staff Mine', '971500001941', true)`,
     [STAFF, MINE]
+  );
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, whatsapp_number, is_active) values ($1, $2, 'SF2', 'Colleague', '971500001942', true)`,
+    [COLLEAGUE, MINE]
+  );
+  await owner.query(
+    `insert into tasks (id, organization_id, title, employee_id, helper_employee_ids) values
+       ($1, $4, 'Mine to do', $5, '{}'), ($2, $4, 'Colleague''s', $6, '{}'), ($3, $4, 'I help', $6, array[$5]::uuid[])`,
+    [MY_TASK, THEIR_TASK, HELPING_TASK, MINE, STAFF, COLLEAGUE]
   );
   process.env.DATABASE_URL = APP_URL;
   lib = await import("@nexus/db");
@@ -146,4 +159,26 @@ test("automations are the owner's: staff cannot create, switch off or delete a r
   }
   const list = await app.request("/api/automations", { headers: { cookie: `nexus_session=${token}` } });
   assert.equal(list.status, 200, "reading stays open, as before");
+});
+
+// ---- A5b: a member of staff changes only the follow-ups that are theirs ----------------------------
+
+const patch = async (taskId, body) => {
+  const r = await app.request(`/api/tasks/${taskId}`, { method: "PATCH", headers: { cookie: `nexus_session=${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+
+test("staff cannot close, move or take a colleague's follow-up (audit 19 Dec 2026, A5b)", db, async () => {
+  assert.equal((await patch(THEIR_TASK, { status: "done" })).status, 404);
+  assert.equal((await patch(THEIR_TASK, { employeeId: STAFF })).status, 404);
+  assert.equal((await patch(THEIR_TASK, { dueAt: soon(5) })).status, 404);
+  const row = (await owner.query(`select status, employee_id from tasks where id = $1`, [THEIR_TASK])).rows[0];
+  assert.deepEqual(row, { status: "open", employee_id: COLLEAGUE });
+});
+
+test("staff close and hand on their own; a helper may close or move it, not take or give it away", db, async () => {
+  assert.equal((await patch(MY_TASK, { dueAt: soon(6) })).status, 200);
+  assert.equal((await patch(MY_TASK, { employeeId: COLLEAGUE })).status, 200);
+  assert.equal((await patch(HELPING_TASK, { status: "done" })).status, 200);
+  assert.equal((await patch(HELPING_TASK, { employeeId: STAFF })).status, 404);
 });

@@ -1,6 +1,6 @@
 # Nexus full audit, 19 Dec 2026
 
-Branch `juris-dashboard` (on top of a82081e). Live is d81d6ce. **Nothing here is deployed.**
+Branch `juris-dashboard` (on top of a82081e). **47c89f5 was deployed live on 19 Dec 2026.** The eight fixes in the second commit are not deployed yet.
 **No migration** is needed: the next migration is still 137.
 
 What was covered:
@@ -67,18 +67,20 @@ The IDs match the three audit notes in the shared notes folder: A = chat and sch
 | C10 | REM "Active leads" and "Pipeline" said "last N days" for right-now figures. | They say "right now". |
 | C12 | Off-plan DELETE with a malformed id gave a 500. | 404, as PUT already did. |
 
-### Still open: quick follow-ups (no owner decision needed)
+### Fixed after the first deploy (19 Dec 2026, second commit; not deployed yet)
 
-| # | What is wrong | Suggested fix |
+The first commit (47c89f5) went live on 19 Dec 2026. These eight followed it:
+
+| # | What was wrong | Fix |
 |---|---|---|
-| A2 | One chat failing to open (for example, just reassigned) replaces the whole chat list with "Could not load conversations" until the page is reloaded. | Give the thread its own error in `lib/store.ts`; keep `loadError` for the list. |
-| A5b | `PATCH /api/tasks/:id` lets staff complete or reassign a colleague's follow-up. | Check that the task is theirs, or that they see the whole business. |
-| B5 | Team: following `?business=` from Business HQ can show Zipicka's people under another business's tab (a race between two loads). | Read `?business=` before the first load, or drop late answers. |
-| B7 | A business admin (Pooja) gets the plain staff menu, so doors the API already gives her are missing: Statuses & tags, off-plan, templates, roles and teams, and Customers export. | `visibleNav` takes `businessAdmin`. |
-| C7 | In "View as staff", the desk and REM dashboards show the business's waiting customers and reply time. | Scope those figures to nobody in a preview. |
-| C8 | The desk and chat dashboards build `Intl.DateTimeFormat` inside loops (slow on long periods). | Cache one formatter per time zone. |
-| C9 | "Customers waiting" tops out at 200, the attention list's cap. | Count separately from the capped list. |
-| C11 | `/deck/bayut` ignores which business a member of staff belongs to when picking the business. | Use `mySlug` for staff. |
+| A2 | One chat failing to open (for example, just reassigned) replaced the whole chat list with "Could not load conversations" until a reload. | The open chat has its own error, shown in the thread. The list keeps its own error. |
+| A5b | `PATCH /api/tasks/:id` let staff complete, move or take a colleague's follow-up. | Staff change only follow-ups that are theirs. The person it is assigned to may close, move or hand it on; a helper may close or move it. The owner and a business admin may change any. |
+| B5 | Team: following `?business=` from Business HQ could show Zipicka's people under another business's tab. | Answers for a business no longer on screen are dropped. |
+| B7 | A business admin (Pooja) got the plain staff menu, so doors the API gives her were missing. | Statuses & tags, Create off-plan project, Create new template, User roles and Teams are in her menu (rail and phone), and Customers shows her the whole business. Export stays owner-only, as in the API. |
+| C7 | In "View as staff", the dashboards showed the business's waiting customers and the "not attributed" reply time. | A preview counts nobody's. |
+| C8 | The desk and chat dashboards built a date formatter for every date read, inside loops. | One cached formatter per time zone (`businessDay` in `@nexus/shared`). |
+| C9 | "Customers waiting" stopped counting at 200, the attention list's cap. | Waiting customers are counted before the list is cut. |
+| C11 | `/deck/bayut` opened SFS, or `?business=`, for every member of staff, so Juris staff got "no access". | Staff open their own business. A business with no Bayut says "Bayut and dubizzle are not set up for …". |
 
 ### For the owner to decide
 
@@ -89,14 +91,15 @@ The IDs match the three audit notes in the shared notes folder: A = chat and sch
 
 ## Tests
 
-- **Web:** 959 of 959 pass (927 before; the new tests cover the dashboards, the logos, late answers and deep links).
-- **API**, run against local throwaway databases only, never live. On a freshly migrated empty database (`nexus_audit_fresh`), **3,301 of 3,320 pass**.
-- The 19 that fail are the ones that already fail on the live commit d81d6ce:
+- **Web:** 970 of 970 pass (927 before; the new tests cover the dashboards, the logos, late answers, deep links and the business admin's menu).
+- **API**, run against local throwaway databases only, never live. On a freshly migrated empty database (`nexus_audit_fresh`), **3,302 of 3,324 pass**.
+- The 22 that fail all come from older work and are untouched here:
   - the "Pool leads" door has no endpoint mapping, which breaks the nav-table tests;
   - stylesheet token tests (`--tile-*`, `--col`, `--seg`);
   - source anchors that moved (`ibx-thread-head`, `visibleNav` in console-shell, the `handleSend` slice);
-  - the "answer rules" finding screen.
-- On the shared QA database `nexus_qa`, about 50 more tests fail. Their fixtures insert real slugs such as `sfs-international`, which `nexus_qa` already holds (duplicate key), and older unit fixtures hit the `unit_portals_remote_state` constraint there. None of these fail on the fresh database.
+  - the "answer rules" finding screen;
+  - 3 unit fixtures that insert `remote_state 'pending'`, which migrations 111 and 113 never allowed. Whether they fail depends on the run order.
+- On the shared QA database `nexus_qa`, about 50 more tests fail. Their fixtures insert real slugs such as `sfs-international`, which `nexus_qa` already holds (duplicate key). None of these fail on the fresh database.
 - **Typecheck:** clean for `packages/shared`, `packages/db`, `apps/api` and `apps/web`.
 
 ## Deploy notes

@@ -512,6 +512,25 @@ export async function setTaskStatus(
   return rows[0] ? toTask(rows[0]) : null;
 }
 
+/**
+ * Who holds a follow-up: the person it is assigned to and the colleagues
+ * helping. Null when there is no such task (in this business, if given). The
+ * tasks route uses it so a member of staff changes only what is theirs (audit
+ * 19 Dec 2026: any staff id could close or take a colleague's follow-up).
+ */
+export async function taskHolders(
+  taskId: string,
+  withinOrganization?: string | null
+): Promise<{ employeeId: string | null; helperIds: string[] } | null> {
+  const { rows } = await getPool().query<{ employee_id: string | null; helper_employee_ids: string[] | null }>(
+    `select employee_id, helper_employee_ids from tasks
+      where id = $1 and ($2::uuid is null or organization_id = $2)`,
+    [taskId, withinOrganization ?? null]
+  );
+  if (!rows[0]) return null;
+  return { employeeId: rows[0].employee_id, helperIds: rows[0].helper_employee_ids ?? [] };
+}
+
 /** Hand a task to someone else, or take the owner off it. */
 export async function assignTask(
   taskId: string,
