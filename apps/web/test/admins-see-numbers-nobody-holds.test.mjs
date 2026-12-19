@@ -48,7 +48,8 @@ test("nothing to say, nothing shown", () => {
 
 test("only an admin's Connections asks, and from the admin-only address", () => {
   const panel = read("../app/deck/my-clients/connections.tsx");
-  assert.match(panel, /\{businesses \? <UnheldNumbers \/> : null\}/);
+  // On All businesses only (20 Dec 2026): these numbers belong to no business.
+  assert.match(panel, /\{businesses && focus === null \? <UnheldNumbers \/> : null\}/);
   const api = read("../lib/api.ts");
   assert.match(api, /request\(connectionsPath\("\/api\/connections\/whatsapp\/unheld"\)\)/);
 });

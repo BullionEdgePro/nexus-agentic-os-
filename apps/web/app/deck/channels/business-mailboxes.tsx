@@ -20,7 +20,8 @@ import { TENANTS } from "@/lib/tenants";
  * The password is checked with the mail server before it is saved; a wrong
  * one is refused here rather than stored as a mailbox that never syncs.
  */
-export function BusinessMailboxes() {
+/** `only`: the one business the side menu is on (20 Dec 2026); none lists them all. */
+export function BusinessMailboxes({ only }: { only?: string | null }) {
   const [boxes, setBoxes] = useState<BusinessMailbox[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -80,7 +81,7 @@ export function BusinessMailboxes() {
         out from the same mailbox.
       </p>
       <div className="mb-list">
-        {TENANTS.map((t) => {
+        {TENANTS.filter((t) => !only || t.slug === only).map((t) => {
           const box = boxes.find((b) => b.business === t.slug);
           const isOpen = open === t.slug;
           const gmail = /@(gmail|googlemail)\.com$/i.test(email);

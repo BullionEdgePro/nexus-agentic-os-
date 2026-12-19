@@ -64,6 +64,16 @@ function whatsappStatus(standing?: WhatsAppStanding): ChannelStatus {
   }
   const { staffWithOwnNumber: connected, activeStaff: total } = standing;
   const line = standing.retiredSharedNumber.displayNumber ?? "The shared number";
+  if (total === 0) {
+    return {
+      channel: "whatsapp",
+      label: "WhatsApp",
+      state: "awaiting-approval",
+      summary: `${line} was switched off, and nobody on the team is set up in Nexus yet, so nobody answers on WhatsApp.`,
+      requirements: ["Add the staff on Team; each then connects their own WhatsApp Business number from Connections."],
+      canSend: false,
+    };
+  }
   return {
     channel: "whatsapp",
     label: "WhatsApp",

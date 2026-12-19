@@ -146,7 +146,7 @@ test("staff land on the dashboard first; the admin overview opens with it too", 
   assert.match(home, /<RemDashboard[\s\S]*?<MyDay compact/);
   // Since 19 Dec 2026 the admin home picks the business first; SFS still gets REM's dashboard.
   const deck = readFileSync(new URL("../app/deck-console.tsx", import.meta.url), "utf8");
-  assert.match(deck, /<BusinessDashboards \/>/);
+  assert.match(deck, /<BusinessDashboards picked=\{picked\} \/>/);
   const sw = readFileSync(new URL("../app/dashboard/business-dashboards.tsx", import.meta.url), "utf8");
   assert.match(sw, /<RemDashboard/);
 });

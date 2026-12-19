@@ -10,6 +10,7 @@ import "./links.css";
 import { PageLoading } from "@/app/kit/load-states";
 import "../../kit/load-states.css";
 import { PageHead } from "@/app/kit/page-head";
+import { useFocusBusiness } from "@/lib/focus-business";
 
 /**
  * The link each business hands its own customers.
@@ -30,6 +31,8 @@ import { PageHead } from "@/app/kit/page-head";
  */
 export default function LinksPage() {
   const [links, setLinks] = useState<BusinessLink[]>([]);
+  // The business the side menu is on (20 Dec 2026): its link alone. None: every business's.
+  const picked = useFocusBusiness(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
@@ -126,7 +129,8 @@ export default function LinksPage() {
     }
   }
 
-  const usable = links.filter((link) => link.url);
+  const shown = picked ? links.filter((link) => link.slug === picked) : links;
+  const usable = shown.filter((link) => link.url);
 
   return (
     <div className={`deck-root ${fontVariables}`}>
@@ -154,7 +158,7 @@ export default function LinksPage() {
           </div>
         ) : (
           <div className="lk-list">
-            {links.map((link) => (
+            {shown.map((link) => (
               <article className={`lk-item${link.url ? "" : " off"}`} key={link.slug}>
                 <div className="lk-head">
                   <h2>{link.name}</h2>

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OverviewMetrics } from "@nexus/shared";
-import { getOverview, getStaffWork, type StaffWorkAttention } from "@/lib/api";
+import { getOverview, getStaffWork, viewingAs, type StaffWorkAttention } from "@/lib/api";
+import { useFocusBusiness } from "@/lib/focus-business";
 import { BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
 import { BusinessDashboards } from "./dashboard/business-dashboards";
 import { fontVariables } from "@/lib/fonts";
@@ -191,6 +192,14 @@ const LEADS_BUSINESS = (BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | n
 export default function DeckConsole() {
   const boardRef = useRef<HTMLDivElement>(null);
 
+  // One business, or all (20 Dec 2026): the home follows the side menu's
+  // Business picker. A preview (View as staff) is always one business.
+  // Undecided until mounted, so the overview never flashes under a business.
+  const [preview, setPreview] = useState<string | null | undefined>(undefined);
+  useEffect(() => setPreview(viewingAs()), []);
+  const picked = useFocusBusiness(true);
+  const allBusinesses = preview === null && picked === null;
+
   const [tenants, setTenants] = useState<TenantMeta[]>(TENANT_META);
   const [overview, setOverview] = useState<OverviewMetrics | null>(null);
   // Distinguishes "the API said there is nothing" from "the API did not answer".
@@ -374,8 +383,12 @@ export default function DeckConsole() {
               "Leads management"; the dashboard carries them now. The platform
               overview for every business follows. */}
           {/* Juris Prime and Juris Prime Legal have theirs too, from the desk (19 Dec 2026). */}
-          {LEADS_BUSINESS ? <BusinessDashboards /> : null}
+          {LEADS_BUSINESS ? <BusinessDashboards picked={picked} /> : null}
 
+          {/* The cross-business overview, only for All businesses (20 Dec 2026):
+              under one business's dashboard it put the others' numbers there too. */}
+          {allBusinesses ? (
+          <>
           <div className={`page-head${LEADS_BUSINESS ? " adm-platform-head" : ""}`}>
             <div>
               <div className="eyebrow">Command deck · Live</div>
@@ -706,6 +719,8 @@ export default function DeckConsole() {
             <span>NEXUS AGENTIC OS · nexusagenticos.com</span>
             <span>Session · operator@nexusagenticos.com · {clock}</span>
           </div>
+          </>
+          ) : null}
         </div>
       </div>
     </div>

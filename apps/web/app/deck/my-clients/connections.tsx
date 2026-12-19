@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { launchWhatsAppSignup, SignupStopped } from "@/lib/whatsapp-signup";
 import { UnheldNumbers } from "./unheld-numbers";
+import { useFocusBusiness } from "@/lib/focus-business";
 import {
   getConnections,
   getWhatsAppHistory,
@@ -84,6 +85,9 @@ export function ConnectionsPanel() {
   // for. Null for staff, who have exactly one.
   const [businesses, setBusinesses] = useState<Array<{ slug: string; name: string }> | null>(null);
   const [business, setBusiness] = useState<string | null>(null);
+  // The business the side menu is on (20 Dec 2026). The unheld-numbers warning is
+  // about numbers no business holds, so it shows on All businesses only.
+  const focus = useFocusBusiness(true);
   const loadTicket = useRef(0);
 
   const load = async () => {
@@ -182,7 +186,7 @@ export function ConnectionsPanel() {
     <BusinessPicker businesses={businesses} value={business} onChange={choose} />
   ) : null;
   // Admins only (5 Nov 2026): numbers connected at Meta that nobody here holds.
-  const unheld = <>{businesses ? <UnheldNumbers /> : null}</>;
+  const unheld = <>{businesses && focus === null ? <UnheldNumbers /> : null}</>;
 
   // An admin who has not chosen a business sees the choice, not the cards: a
   // card would connect an account to nobody.

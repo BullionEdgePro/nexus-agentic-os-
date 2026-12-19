@@ -8,7 +8,7 @@ import { RemDashboard } from "./rem-dashboard";
 import { DeskDashboard } from "./desk-dashboard";
 import { ChatDashboard } from "./chat-dashboard";
 import { BusinessLogo } from "./business-brand";
-import { readFocus, setFocusBusiness, storedFocus } from "@/lib/focus-business";
+import { setFocusBusiness } from "@/lib/focus-business";
 
 /**
  * The admin home's dashboards (19 Dec 2026): SFS keeps REM's leads dashboard,
@@ -24,8 +24,15 @@ export const DASHBOARD_BUSINESSES: readonly string[] = [...BUSINESSES_WITH_WORKF
 
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
-export function BusinessDashboards() {
-  // Decided after mount (preview, then the address, then SFS), so nothing loads for the wrong business first.
+/**
+ * The switch and the picked business's dashboard. `picked` is the business the
+ * side menu is on (the address, else this browser); none is All businesses:
+ * the switch alone, with no business's dashboard, and the home shows the
+ * cross-business overview instead (20 Dec 2026, the owner: "make sure ... each
+ * business has different features and dash board" -- every dashboard had the
+ * all-businesses overview under it).
+ */
+export function BusinessDashboards({ picked }: { picked: string | null }) {
   const [slug, setSlug] = useState<string>("");
 
   // On "View as staff" the home is the previewed business's dashboard, and only
@@ -39,32 +46,27 @@ export function BusinessDashboards() {
       setPreviewing(true);
       return;
     }
-    // The address, else the business the side menu is on (19 Dec 2026), else SFS.
-    const asked = new URLSearchParams(window.location.search).get("dashboard");
-    const remembered = readFocus(storedFocus());
-    setSlug(
-      asked && DASHBOARD_BUSINESSES.includes(asked)
-        ? asked
-        : remembered && DASHBOARD_BUSINESSES.includes(remembered)
-          ? remembered
-          : (DASHBOARD_BUSINESSES[0] ?? ""),
-    );
-  }, []);
+    // The business the side menu is on, or none: All businesses.
+    setSlug(picked && DASHBOARD_BUSINESSES.includes(picked) ? picked : "");
+  }, [picked]);
 
+  /** A business, or "" for All businesses; the side menu follows either way. */
   const pick = (next: string) => {
     setSlug(next);
     const url = new URL(window.location.href);
-    url.searchParams.set("dashboard", next);
+    if (next) url.searchParams.set("dashboard", next);
+    else url.searchParams.delete("dashboard");
     window.history.replaceState(null, "", url);
-    // The side menu follows: only this business's doors (19 Dec 2026).
-    setFocusBusiness(next);
+    setFocusBusiness(next || null);
   };
 
-  if (!slug) return null;
   return (
     <>
       {previewing ? null : (
         <nav className="dash-biz-switch" aria-label="Dashboard for">
+          <button type="button" aria-pressed={slug === ""} className={`dash-chip${slug === "" ? " on" : ""}`} onClick={() => pick("")}>
+            All businesses
+          </button>
           {DASHBOARD_BUSINESSES.map((s) => (
             <button key={s} type="button" aria-pressed={slug === s} className={`dash-chip${slug === s ? " on" : ""}`} onClick={() => pick(s)}>
               <BusinessLogo slug={s} size={18} />
@@ -73,7 +75,7 @@ export function BusinessDashboards() {
           ))}
         </nav>
       )}
-      {BUSINESSES_WITH_DESK.includes(slug) ? (
+      {!slug ? null : BUSINESSES_WITH_DESK.includes(slug) ? (
         <DeskDashboard key={slug} slug={slug as BusinessSlug} owner={!previewing} />
       ) : CHAT_DASHBOARD_BUSINESSES.includes(slug) ? (
         <ChatDashboard key={slug} slug={slug as BusinessSlug} />

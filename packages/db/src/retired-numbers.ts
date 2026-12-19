@@ -25,7 +25,7 @@ export async function isWhatsAppNumberRetired(phoneNumberId: string | null | und
  * screen), and `employees` is tenant data. The review sandbox is left out: its
  * one "staff member" is Meta's App Reviewer, not someone who answers customers.
  */
-export async function whatsAppStanding(): Promise<{
+export async function whatsAppStanding(business?: string): Promise<{
   retiredSharedNumber: { displayNumber: string | null; retiredAt: string } | null;
   staffWithOwnNumber: number;
   activeStaff: number;
@@ -35,16 +35,20 @@ export async function whatsAppStanding(): Promise<{
       getPool().query<{ display_number: string | null; retired_at: string }>(
         `select r.display_number, r.retired_at
            from retired_whatsapp_numbers r
-          where exists (select 1 from organizations o where o.whatsapp_phone_number_id = r.phone_number_id)
+          where exists (select 1 from organizations o where o.whatsapp_phone_number_id = r.phone_number_id${
+            business ? " and o.slug = $1" : ""
+          })
           order by r.retired_at desc
-          limit 1`
+          limit 1`,
+        business ? [business] : []
       ),
       getPool().query<{ with_number: string; active: string }>(
         `select count(*) filter (where e.whatsapp_phone_number_id is not null)::text as with_number,
                 count(*)::text as active
            from employees e
            join organizations o on o.id = e.organization_id
-          where e.is_active and o.is_active and o.slug <> 'review-demo'`
+          where e.is_active and o.is_active and o.slug <> 'review-demo'${business ? " and o.slug = $1" : ""}`,
+        business ? [business] : []
       ),
     ]);
     const row = retired.rows[0];

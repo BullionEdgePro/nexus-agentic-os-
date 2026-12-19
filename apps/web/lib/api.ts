@@ -360,8 +360,9 @@ export interface ChannelStatus {
   canSend: boolean;
 }
 
-export function getChannels(): Promise<{ channels: ChannelStatus[] }> {
-  return request(`/api/channels`);
+/** Every channel's standing; for one business (its staff's WhatsApp) when given (20 Dec 2026). */
+export function getChannels(business?: string | null): Promise<{ channels: ChannelStatus[] }> {
+  return request(`/api/channels${business ? `?business=${encodeURIComponent(business)}` : ""}`);
 }
 
 /** A mailbox connected for a whole business (not a staff member's own). */

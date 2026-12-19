@@ -22,8 +22,12 @@ import { logger } from "../lib/logger.js";
  */
 export const channelsRoute = new Hono();
 
+// ?business= (20 Dec 2026): the admin is on one business, so WhatsApp's row
+// counts that business's staff, not the whole platform's. None: the platform.
 channelsRoute.get("/", async (c) => {
-  return c.json({ channels: channelStatuses(await whatsAppStanding()) });
+  const asked = c.req.query("business")?.trim();
+  const business = asked && /^[a-z0-9-]+$/.test(asked) ? asked : undefined;
+  return c.json({ channels: channelStatuses(await whatsAppStanding(business)) });
 });
 
 // ============================================================

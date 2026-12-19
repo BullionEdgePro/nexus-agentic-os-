@@ -65,7 +65,7 @@ test("Juris Prime staff land on the dashboard; the admin home switches between b
   const home = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(home, /BUSINESSES_WITH_DESK\.includes\(session\.organizationSlug\)[\s\S]*<DeskDashboard/);
   const deck = readFileSync(new URL("../app/deck-console.tsx", import.meta.url), "utf8");
-  assert.match(deck, /<BusinessDashboards \/>/);
+  assert.match(deck, /<BusinessDashboards picked=\{picked\} \/>/);
   const sw = readFileSync(new URL("../app/dashboard/business-dashboards.tsx", import.meta.url), "utf8");
   assert.match(sw, /BUSINESSES_WITH_DESK/);
   assert.match(sw, /searchParams\.set\("dashboard"/);

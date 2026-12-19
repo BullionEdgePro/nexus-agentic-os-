@@ -94,8 +94,9 @@ test("the rail has the Business picker, and the dashboard switch sets it", () =>
   assert.match(shell, /<select className="rail-business" aria-label="Business"/);
   assert.match(shell, /<option value="">All businesses<\/option>/);
   const dash = read("app/dashboard/business-dashboards.tsx");
-  assert.match(dash, /setFocusBusiness\(next\);/);
-  assert.match(dash, /readFocus\(storedFocus\(\)\)/);
+  assert.match(dash, /setFocusBusiness\(next \|\| null\);/);
+  // The home hands it the side menu's business (20 Dec 2026), read by useFocusBusiness.
+  assert.match(dash, /\{ picked \}: \{ picked: string \| null \}/);
 });
 
 test("picking All businesses on a page for one business sticks (live check, 20 Dec 2026)", () => {

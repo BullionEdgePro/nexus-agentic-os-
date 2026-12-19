@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getChannels, readableError, type ChannelStatus } from "@/lib/api";
 import { BusinessMailboxes } from "./business-mailboxes";
+import { useFocusBusiness } from "@/lib/focus-business";
 import { fontVariables } from "@/lib/fonts";
 import "../deck.css";
 import "../activity/activity.css";
@@ -40,17 +41,21 @@ export default function ChannelsPage() {
   const [channels, setChannels] = useState<ChannelStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // The business the side menu is on (20 Dec 2026): its standing and its mailbox
+  // only. None (All businesses): the whole platform, as before.
+  const picked = useFocusBusiness(true);
 
   useEffect(() => {
     let live = true;
-    getChannels()
+    setLoading(true);
+    getChannels(picked)
       .then((data) => live && setChannels(data.channels))
       .catch((err) => live && setError(readableError(err)))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
-  }, []);
+  }, [picked]);
 
   const liveCount = channels.filter((c) => c.state === "live").length;
 
@@ -101,7 +106,7 @@ export default function ChannelsPage() {
               ))}
             </div>
 
-            <BusinessMailboxes />
+            <BusinessMailboxes only={picked} />
 
             <section className="ch-note">
               <h2 className="act-sub-head">What each state means</h2>
