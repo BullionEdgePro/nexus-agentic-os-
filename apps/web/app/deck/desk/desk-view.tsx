@@ -20,7 +20,7 @@ import { DeskMoveSelect } from "./move-menu";
  * Spec: docs/superpowers/specs/2026-12-01-jurisprime-client-desk-design.md
  */
 
-const TONE: Record<LaneId, Tone> = { legal: "forest", setup: "mustard", visa: "terra", attestation: "ink" };
+const TONE: Record<LaneId, Tone> = { legal: "forest", setup: "mustard", visa: "terra", attestation: "ink", litigation: "forest" };
 
 /** The steps a file may not be dropped on (its own included), in lane order. */
 export function shutSteps(file: DeskFile): string[] {

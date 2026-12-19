@@ -1,4 +1,4 @@
-export type LaneId = "legal" | "setup" | "visa" | "attestation";
+export type LaneId = "legal" | "setup" | "visa" | "attestation" | "litigation";
 export type FeeKind = "fixed" | "range" | "lawyer_sets" | "staff_confirms";
 
 export type DeskStep = { id: string; name: string; plain: string };
@@ -10,6 +10,13 @@ export type DeskLane = {
   closes: { id: string; name: string }[];
   quoteStep: string | null;
   paidStep: string | null;
+  /**
+   * A lane a lawyer runs (legal; litigation, 20 Dec 2026): the fee is the
+   * lawyer's, never a figure or a quote told to a client, and a file needs its
+   * conflict check before `conflictFrom` and the signed engagement and payment
+   * before `engagedFrom`. Null on every other lane.
+   */
+  lawyer: { conflictFrom: string; engagedFrom: string } | null;
 };
 
 export type Desk = { slug: string; lanes: DeskLane[] };

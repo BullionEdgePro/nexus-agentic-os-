@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { deskFor, formatFee, serviceProblem, type BusinessSlug, type DeskService, type FeeKind, type LaneId } from "@nexus/shared";
+import { deskFor, formatFee, isLawyerLane, serviceProblem, type BusinessSlug, type DeskService, type FeeKind, type LaneId } from "@nexus/shared";
 import {
   createDeskService,
   getMe,
@@ -31,7 +31,7 @@ const FEE_LABEL: Record<FeeKind, string> = {
 
 /** The fee kinds a lane may use: legal fees are a lawyer's to set, nothing else. */
 export function feeChoices(lane: LaneId): { id: FeeKind; label: string }[] {
-  const kinds: FeeKind[] = lane === "legal" ? ["lawyer_sets"] : ["fixed", "range", "staff_confirms"];
+  const kinds: FeeKind[] = isLawyerLane(lane) ? ["lawyer_sets"] : ["fixed", "range", "staff_confirms"];
   return kinds.map((id) => ({ id, label: FEE_LABEL[id] }));
 }
 

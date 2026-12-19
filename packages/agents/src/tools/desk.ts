@@ -10,6 +10,7 @@ import {
   businessForLane,
   deskFamily,
   formatFee,
+  isLawyerLane,
   LANES,
   type ClientFileStatus,
   type DeskService,
@@ -65,7 +66,7 @@ function laneOf(value: unknown): LaneId | null {
 }
 
 function feeNote(service: DeskService): string | null {
-  if (service.lane === "legal" || service.feeKind === "lawyer_sets") return LAWYER_SETS;
+  if (isLawyerLane(service.lane) || service.feeKind === "lawyer_sets") return LAWYER_SETS;
   if (service.feeKind === "staff_confirms") return STAFF_CONFIRMS;
   return null;
 }
@@ -112,7 +113,7 @@ export const lookUpServiceTool: ToolDefinition = {
           name: service.name,
           lane: service.lane,
           // Defence in depth: a legal fee is never a figure, whatever the row says.
-          fee: service.lane === "legal" ? null : formatFee(service),
+          fee: isLawyerLane(service.lane) ? null : formatFee(service),
           feeNote: feeNote(service),
           documents: service.documents,
           turnaroundDays: service.turnaroundDays,

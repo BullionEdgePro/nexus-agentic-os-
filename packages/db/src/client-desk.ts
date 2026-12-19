@@ -3,6 +3,7 @@ import {
   deskCloseProblem,
   deskFor,
   deskMoveProblem,
+  isLawyerLane,
   isStuck,
   LANES,
   missingDocuments,
@@ -341,7 +342,7 @@ export async function createService(
     const fieldProblem = serviceFieldsProblem(name, fields);
     if (fieldProblem) return { refused: fieldProblem };
     if (!(await laneOnDesk(organizationId, fields.lane))) return { refused: NOT_ON_DESK };
-    const feeKind = fields.feeKind ?? (fields.lane === "legal" ? "lawyer_sets" : "staff_confirms");
+    const feeKind = fields.feeKind ?? (isLawyerLane(fields.lane) ? "lawyer_sets" : "staff_confirms");
     const problem = serviceProblem({ lane: fields.lane, feeKind, feeFromAed: fields.feeFromAed ?? null, feeToAed: fields.feeToAed ?? null });
     if (problem) return { refused: problem };
     if (fields.nextServiceId && !(await readService(organizationId, fields.nextServiceId))) return { refused: NO_NEXT };
@@ -500,10 +501,11 @@ function clearsAGate(f: DeskFile, fields: FileFields): boolean {
   const past = (step: string | null) => step !== null && atOrAfterStep(f.lane, f.step, step);
   const clears = (key: keyof FileFields) => key in fields && fields[key] === null;
   const paymentCleared = clears("paidAed") || clears("paidOn");
-  if (f.lane === "legal") {
+  const lawyer = LANES[f.lane].lawyer;
+  if (lawyer) {
     const partyCleared = fields.otherParty !== undefined && clean(fields.otherParty) === null;
-    if (past("L4") && (partyCleared || fields.conflictChecked === false)) return true;
-    return past("L6") && (paymentCleared || clears("engagementSignedOn"));
+    if (past(lawyer.conflictFrom) && (partyCleared || fields.conflictChecked === false)) return true;
+    return past(lawyer.engagedFrom) && (paymentCleared || clears("engagementSignedOn"));
   }
   const { quoteStep, paidStep } = LANES[f.lane];
   return (past(quoteStep) && clears("quoteAed")) || (past(paidStep) && paymentCleared);
@@ -698,10 +700,10 @@ function toStatus(row: Row, now: Date): ClientFileStatus {
     stepPlain: LANES[lane].steps.find((s) => s.id === step)?.plain ?? "",
     serviceName: str(row.service_name),
     missingDocuments: missingDocuments((row.documents_required as string[] | null) ?? [], (row.documents_in as string[] | null) ?? []),
-    quote: lane !== "legal" && live && quoteAed !== null ? { amountAed: quoteAed, link: str(row.payment_link) } : null,
+    quote: !isLawyerLane(lane) && live && quoteAed !== null ? { amountAed: quoteAed, link: str(row.payment_link) } : null,
     paid,
     note:
-      lane === "legal"
+      isLawyerLane(lane)
         ? sent
           ? COLLEAGUE_SHARES_FEE
           : null

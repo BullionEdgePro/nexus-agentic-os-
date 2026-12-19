@@ -41,11 +41,12 @@ export const isOverdue = (file: DeskFile, now: number) => !file.closedAt && file
 
 export type Badge = { text: string; tone: "amber" | "green" | "plain" };
 
-/** A legal file booked for a consultation before the conflict check was passed (before L4). */
+/** A lawyer's file (legal, litigation) booked before the conflict check was passed (before L4, C4). */
 export function bookedTooEarly(file: DeskFile): boolean {
-  if (file.lane !== "legal" || !file.nextBookingAt) return false;
-  const steps = LANES.legal.steps.map((s) => s.id);
-  return steps.indexOf(file.step) < steps.indexOf("L4");
+  const lawyer = LANES[file.lane].lawyer;
+  if (!lawyer || !file.nextBookingAt) return false;
+  const steps = LANES[file.lane].steps.map((s) => s.id);
+  return steps.indexOf(file.step) < steps.indexOf(lawyer.conflictFrom);
 }
 
 /** What a card says beyond its name, in the order it is read. */

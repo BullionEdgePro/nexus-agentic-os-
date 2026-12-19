@@ -35,12 +35,18 @@ test("Juris Prime picked: no real-estate or leads door, and its Desk", () => {
   }
 });
 
-test("Zipicka and ABR picked: no real estate, no Desk", () => {
-  for (const slug of ["zipicka", "abr"]) {
-    const doors = hrefs(slug);
-    for (const href of [...SFS_ONLY, "/deck/desk"]) assert.ok(!doors.includes(href), `${slug} should not offer ${href}`);
-    assert.ok(doors.includes("/inbox"));
-  }
+test("Zipicka picked: no real estate, no Desk", () => {
+  const doors = hrefs("zipicka");
+  for (const href of [...SFS_ONLY, "/deck/desk"]) assert.ok(!doors.includes(href), `zipicka should not offer ${href}`);
+  assert.ok(doors.includes("/inbox"));
+});
+
+// ABR Advocates got the Desk on 20 Dec 2026 (its own litigation lane), still no real estate.
+test("ABR picked: its Desk, no real estate", () => {
+  const doors = hrefs("abr");
+  for (const href of SFS_ONLY) assert.ok(!doors.includes(href), `abr should not offer ${href}`);
+  assert.ok(doors.includes("/deck/desk"));
+  assert.ok(doors.includes("/inbox"));
 });
 
 test("SFS picked: its real estate, no Desk", () => {

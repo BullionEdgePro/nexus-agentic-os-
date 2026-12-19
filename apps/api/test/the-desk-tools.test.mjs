@@ -286,7 +286,8 @@ test("look_up_service asks for the service in English, the list's own language (
 
 test("a legal file's status carries no fee: the data layer's rule, pinned", () => {
   const DB = read("packages", "db", "src", "client-desk.ts");
-  assert.match(DB, /quote: lane !== "legal" && /);
+  // A lawyer's lane (legal; litigation, ABR, 20 Dec 2026) never tells a quote.
+  assert.match(DB, /quote: !isLawyerLane\(lane\) && /);
   const statusSelect = DB.slice(DB.indexOf("export async function fileStatusForContact"), DB.indexOf("export async function organizationIdsForSlugs"));
   assert.doesNotMatch(statusSelect, /other_party|notes/);
 });

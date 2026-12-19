@@ -82,7 +82,7 @@ export default function DeskPage() {
           <div className="act-empty">
             <strong>This business has no client desk.</strong>
             <br />
-            The desk keeps client files for the JurisPrime businesses.
+            The desk keeps client files for the law and attestation businesses: Juris Prime, Juris Prime Legal and ABR Advocates.
           </div>
         ) : (
           <DeskPanel key={slug} slug={slug} />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { LANES, type DeskFile, type DeskService } from "@nexus/shared";
+import { isLawyerLane, LANES, type DeskFile, type DeskService } from "@nexus/shared";
 import type { DeskFileFields, DeskMove } from "@/lib/api";
 import { CardWindow } from "../../kit/card-window";
 import { MONEY_HELP, toAed } from "../workflow/board/add-card";
@@ -411,7 +411,7 @@ export function FileDetail({
             </section>
           ) : null}
 
-          {file.lane === "legal" ? (
+          {isLawyerLane(file.lane) ? (
             <section className="wf-window-part wf-board-fields">
               <h3>Conflict check and engagement</h3>
               {field("otherParty", "Other party")}

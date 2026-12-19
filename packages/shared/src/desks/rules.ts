@@ -1,4 +1,4 @@
-import { LANES } from "./lanes.js";
+import { LANES, isLawyerLane } from "./lanes.js";
 import type { DeskService, FileFacts, LaneId } from "./types.js";
 
 export const STUCK_DAYS = 7;
@@ -19,11 +19,12 @@ export function moveProblem(f: FileFacts, to: string): string | null {
   if (toIdx === fromIdx) return "The file is already on that step.";
   if (toIdx < fromIdx) return null; // moving back is always allowed
 
-  if (f.lane === "legal") {
-    if (toIdx >= stepIndex("legal", "L4") && !(f.otherParty && f.conflictCheckedAt)) {
+  const lawyer = LANES[f.lane].lawyer;
+  if (lawyer) {
+    if (toIdx >= stepIndex(f.lane, lawyer.conflictFrom) && !(f.otherParty && f.conflictCheckedAt)) {
       return "Record the conflict check first: the other party and who checked.";
     }
-    if (toIdx >= stepIndex("legal", "L6") && !(f.engagementSignedOn && f.paidAed != null && f.paidOn)) {
+    if (toIdx >= stepIndex(f.lane, lawyer.engagedFrom) && !(f.engagementSignedOn && f.paidAed != null && f.paidOn)) {
       return "Record the signed engagement and the payment first.";
     }
     return null;
@@ -70,7 +71,7 @@ export function quoteIsLive(
   now: Date,
 ): boolean {
   const { quoteStep } = LANES[f.lane];
-  if (f.lane === "legal" || !quoteStep) return false;
+  if (isLawyerLane(f.lane) || !quoteStep) return false;
   return atOrAfterStep(f.lane, f.step, quoteStep) && quoteStatus(f, now) === "sent";
 }
 
@@ -97,7 +98,7 @@ export function formatFee(s: Pick<DeskService, "feeKind" | "feeFromAed" | "feeTo
 export function serviceProblem(
   s: Pick<DeskService, "lane" | "feeKind" | "feeFromAed" | "feeToAed">,
 ): string | null {
-  if (s.lane === "legal" && s.feeKind !== "lawyer_sets") {
+  if (isLawyerLane(s.lane) && s.feeKind !== "lawyer_sets") {
     return "A lawyer sets legal fees; legal services take no fee.";
   }
   if (s.feeKind === "fixed" && (s.feeFromAed == null || s.feeToAed != null)) {

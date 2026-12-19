@@ -14,7 +14,8 @@ test("the registry gives each JurisPrime business its lanes", () => {
   assert.deepEqual(deskFor("juris-prime-legal").lanes.map((l) => l.id), ["legal", "setup", "visa"]);
   assert.deepEqual(deskFor("juris-prime").lanes.map((l) => l.id), ["attestation"]);
   assert.equal(deskFor("sfs-international"), null);
-  assert.deepEqual([...BUSINESSES_WITH_DESK].sort(), ["juris-prime", "juris-prime-legal"]);
+  // ABR Advocates joined 20 Dec 2026, with its own litigation lane (abr-has-a-client-desk.test.mjs).
+  assert.deepEqual([...BUSINESSES_WITH_DESK].sort(), ["abr", "juris-prime", "juris-prime-legal"]);
   assert.equal(STUCK_DAYS, 7);
   assert.equal(QUOTE_EXPIRES_DAYS, 14);
 });
