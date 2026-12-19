@@ -55,8 +55,12 @@ export default function ClientsPage() {
     setSlug((asked ?? BUSINESSES_WITH_WORKFLOW[0] ?? null) as BusinessSlug | null);
   }, []);
 
+  // A business with no Workflow board (Juris Prime, Zipicka, ABR) has no
+  // property owners: say so plainly instead of showing the API's 404.
+  const noClientsHere = slug !== null && !(BUSINESSES_WITH_WORKFLOW as readonly string[]).includes(slug);
+
   const load = useCallback(async () => {
-    if (!slug) return;
+    if (!slug || noClientsHere) return;
     try {
       const r = await getOwnerClients(slug);
       setClients(r.clients);
@@ -64,7 +68,7 @@ export default function ClientsPage() {
     } catch (err) {
       setProblem(readableError(err));
     }
-  }, [slug]);
+  }, [slug, noClientsHere]);
 
   useEffect(() => {
     if (known) {
@@ -113,7 +117,9 @@ export default function ClientsPage() {
             </button>
           </p>
         ) : null}
-        {!clients ? (
+        {noClientsHere ? (
+          <p className="cl-empty">Clients are not set up for {nameOf(slug ?? "")}. This page lists property owners from the Workflow board, which only real-estate businesses have.</p>
+        ) : !clients ? (
           problem ? null : <PageLoading />
         ) : clients.length === 0 ? (
           <p className="cl-empty">No owners yet. When you add a unit on the Workflow board, its owner appears here.</p>
