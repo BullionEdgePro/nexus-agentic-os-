@@ -8,6 +8,17 @@ export type Release = { date: string; title: string; points: string[] };
 
 export const RELEASES: Release[] = [
   {
+    date: "2026-12-19",
+    title: "Photos go in, and permits on every card",
+    points: [
+      "Upright phone photos are now accepted for the portals, just like wide ones (at least 800 x 600 either way round).",
+      "When you add several photos and one cannot go in, the others still go in, and Nexus tells you which photo was left out and why.",
+      "iPhone HEIC photos can be added from a computer or an Android phone.",
+      "Every unit card on the board shows its permit number, or says No permit yet.",
+      "Press Ctrl+F (Cmd+F on a Mac) on the board or the listings pages to jump straight to the search box.",
+    ],
+  },
+  {
     date: "2026-12-17",
     title: "A new side menu, and your Bayut history",
     points: [

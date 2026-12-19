@@ -111,6 +111,17 @@ test("hot leads wait in the qualifier's strip until someone puts them on the boa
   assert.doesNotMatch(view({ board: { ...BOARD, hotWaiting: [] } }), /Hot leads not on the board/);
 });
 
+test("every unit card shows its permit number, or says it has none yet (19 Dec 2026)", () => {
+  const html = view();
+  // The owner: "include also the permit number in every listing".
+  assert.match(html, /class="wf-board-permit"[^>]*>Permit 71234</);
+  assert.match(html, /class="wf-board-permit wf-board-no-permit"[^>]*>No permit yet</);
+  assert.match(html, /aria-label="[^"]*Permit 71234[^"]*"/);
+  // A deal card has no permit line.
+  const deals = [...html.matchAll(/aria-label="([^"]*Renting[^"]*)"/g)].map((m) => m[1]);
+  assert.ok(deals.length > 0 && deals.every((l) => !/Permit|No permit/.test(l)));
+});
+
 test("a colleague's deals are counted on their step, never named", () => {
   const html = view();
   assert.match(html, /\+2 with colleagues/);

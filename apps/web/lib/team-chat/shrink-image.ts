@@ -14,12 +14,60 @@ export function fitWithin(width: number, height: number, longest: number): { wid
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
+/**
+ * The picture, read by the fastest way this browser has, then the slower ones
+ * (19 Dec 2026, "uploading photo ... some error"): createImageBitmap first; an
+ * <img> next, which reads what the browser can show but not hand to
+ * createImageBitmap (HEIC on an iPhone, older Safari); and last, for an iPhone
+ * HEIC photo on Windows or Android, a converter loaded only when one is met.
+ */
 async function decode(file: Blob): Promise<ImageBitmap | null> {
+  const direct = await bitmapOf(file);
+  if (direct) return direct;
+  const viaImage = await bitmapThroughImage(file);
+  if (viaImage) return viaImage;
+  if (!looksLikeHeic(file)) return null;
+  try {
+    const { default: heic2any } = await import("heic2any");
+    const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.92 });
+    const jpeg = Array.isArray(converted) ? converted[0] : converted;
+    return jpeg ? ((await bitmapOf(jpeg)) ?? (await bitmapThroughImage(jpeg))) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function bitmapOf(file: Blob): Promise<ImageBitmap | null> {
   try {
     return await createImageBitmap(file);
   } catch {
     return null;
   }
+}
+
+function bitmapThroughImage(file: Blob): Promise<ImageBitmap | null> {
+  if (typeof Image === "undefined" || typeof URL === "undefined") return Promise.resolve(null);
+  const url = URL.createObjectURL(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    const done = (bitmap: ImageBitmap | null) => {
+      URL.revokeObjectURL(url);
+      resolve(bitmap);
+    };
+    img.onload = () => {
+      createImageBitmap(img).then(done, () => done(null));
+    };
+    img.onerror = () => done(null);
+    img.src = url;
+  });
+}
+
+/** An iPhone photo kept as HEIC: by its type, or by its name when the browser gives no type. */
+export function looksLikeHeic(file: Blob): boolean {
+  const type = (file.type || "").toLowerCase();
+  if (type === "image/heic" || type === "image/heif") return true;
+  const name = "name" in file && typeof (file as File).name === "string" ? (file as File).name.toLowerCase() : "";
+  return name.endsWith(".heic") || name.endsWith(".heif");
 }
 
 function drawJpeg(image: ImageBitmap, longest: number, quality: number): Promise<{ blob: Blob; width: number; height: number } | null> {
@@ -39,7 +87,7 @@ function drawJpeg(image: ImageBitmap, longest: number, quality: number): Promise
 }
 
 /** A unit's photo for the portals (portal listings, 7 Nov 2026): longest side 2048 px, JPEG quality 0.85. */
-export const PORTAL_PHOTO = { longest: 2048, quality: 0.85, minWidth: 800, minHeight: 600 } as const;
+export const PORTAL_PHOTO = { longest: 2048, quality: 0.85 } as const; // the size rule is bigEnoughForPortals in @nexus/shared
 
 /** The photo as one JPEG fitting within `longest`, or null when this browser cannot read it. */
 export async function shrinkTo(file: Blob, longest: number, quality: number): Promise<{ blob: Blob; width: number; height: number } | null> {

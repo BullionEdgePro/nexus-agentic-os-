@@ -69,7 +69,7 @@ export function rowMatches(row: BayutRow, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const u = row.unit;
-  const hay = [u.reference, u.title, u.building, u.community, u.subCommunity, u.agent?.name, u.bayutImport?.bayutReference, u.bayutImport?.bayutId]
+  const hay = [u.reference, u.title, u.building, u.community, u.subCommunity, u.agent?.name, u.bayutImport?.bayutReference, u.bayutImport?.bayutId, u.permitNumber]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();

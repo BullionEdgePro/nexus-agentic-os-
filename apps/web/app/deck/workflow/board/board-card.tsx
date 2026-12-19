@@ -46,6 +46,17 @@ export function cardLines(card: BoardCard, now: number, timezone: string): strin
   return lines;
 }
 
+/**
+ * The permit number every unit card shows (19 Dec 2026). The owner: "include
+ * also the permit number in every listing". A unit without one says so, so a
+ * missing permit is seen on the board, not only inside the card.
+ */
+export function permitLine(card: BoardCard): string | null {
+  if (card.kind !== "unit") return null;
+  const n = card.permitNumber?.trim();
+  return n ? `Permit ${n}` : "No permit yet";
+}
+
 /** The permit badge a unit wears today, if any: red when an advertised unit's permit lapsed. */
 export function permitBadge(unit: BoardUnit, today: string): { text: string; tone: "expired" | "expiring" } | null {
   const state = permitState(unit, today);
@@ -89,6 +100,7 @@ export function WorkflowCard({
   const title = cardTitle(card);
   const lines = cardLines(card, now, timezone);
   const badge = card.kind === "unit" ? permitBadge(card, today) : null;
+  const permit = permitLine(card);
   const pocket = card.kind === "unit" && card.pocket?.on === true;
   // Brought in from Bayut (5 Dec 2026): live there, or no longer.
   const fromBayut = card.kind === "unit" ? card.bayutImport ?? null : null;
@@ -99,6 +111,7 @@ export function WorkflowCard({
     mine ? "Yours." : "",
     `${title}.`,
     `${lines.join(", ")}.`,
+    permit ? `${permit}.` : "",
     badge ? `${badge.text}.` : "",
     pocket ? "Pocket listing." : "",
     interested ? "Interested in a pocket listing." : "",
@@ -128,6 +141,11 @@ export function WorkflowCard({
           {line}
         </span>
       ))}
+      {permit ? (
+        <span className={`wf-board-permit${card.kind === "unit" && !card.permitNumber?.trim() ? " wf-board-no-permit" : ""}`} dir="auto">
+          {permit}
+        </span>
+      ) : null}
       {badge ? (
         <span className={`wf-board-badge wf-board-${badge.tone}`} title={badge.tone === "expired" ? "Take the ads down" : undefined}>
           {badge.text}

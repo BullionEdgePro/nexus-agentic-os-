@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFindShortcut } from "@/lib/find-shortcut";
 import { findListings, listingAreas, NO_FILTERS, type ListingFilters, type ListingSort, type LiveListing } from "@nexus/shared";
 
 /**
@@ -153,6 +154,8 @@ export function LiveListingsSection({
 }) {
   const [where, setWhere] = useState<LiveWhere>("all");
   const [query, setQuery] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
+  useFindShortcut(searchBox);
   const [filters, setFilters] = useState<ListingFilters>(NO_FILTERS);
   const [view, setView] = useState<FinderView>("list");
   useEffect(() => {
@@ -196,9 +199,10 @@ export function LiveListingsSection({
           </label>
           <input
             id="live-search"
+            ref={searchBox}
             className="wf-bayut-search"
             type="search"
-            placeholder="Title, building, area, agent or reference"
+            placeholder="Title, building, area, agent, reference or permit (Ctrl+F)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

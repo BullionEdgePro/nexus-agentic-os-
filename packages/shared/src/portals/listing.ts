@@ -61,6 +61,19 @@ export const FURNISHING = ["furnished", "semi_furnished", "unfurnished"] as cons
 export type Furnishing = (typeof FURNISHING)[number];
 
 export const MIN_PHOTOS = 3;
+
+/**
+ * Big enough for the portals: 800 × 600 or more, either way round (19 Dec
+ * 2026). An upright phone photo of 720 × 1280 was refused only because it
+ * stood on its end, so the long side is checked against 800 and the short
+ * side against 600. The table holds the same rule (migration 136).
+ */
+export const PORTAL_PHOTO_MIN = { longSide: 800, shortSide: 600 } as const;
+export const PORTAL_PHOTO_TOO_SMALL = "Too small for the portals: at least 800 × 600 pixels, or 600 × 800 for an upright photo.";
+export function bigEnoughForPortals(width: number, height: number): boolean {
+  return Math.max(width, height) >= PORTAL_PHOTO_MIN.longSide && Math.min(width, height) >= PORTAL_PHOTO_MIN.shortSide;
+}
+
 const NO_BEDROOMS: readonly (PropertyType | null)[] = ["office", "shop", "warehouse", "land"];
 const HOMES: readonly (PropertyType | null)[] = ["apartment", "villa", "townhouse", "penthouse"];
 

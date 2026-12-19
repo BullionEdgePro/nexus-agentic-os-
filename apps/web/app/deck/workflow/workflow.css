@@ -303,6 +303,9 @@
 /* The viewer's own card (compact board, 25 Nov 2026 §3.8). */
 .wf-board-mine { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: var(--r-pill); background: var(--ink); color: var(--paper); font-size: 11px; font-weight: 700; vertical-align: 1px; }
 .wf-board-missing { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--slate); vertical-align: middle; }
+/* The permit number on every unit card (19 Dec 2026): small, steady, copyable. */
+.wf-board-permit { font-size: 12px; font-weight: 600; color: var(--ink-soft, #475569); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; user-select: text; }
+.wf-board-permit.wf-board-no-permit { font-weight: 500; font-style: italic; opacity: 0.75; }
 .wf-board-badge { align-self: flex-start; margin-top: 4px; padding: 2px 8px; border-radius: var(--r-pill); font-size: 12px; font-weight: 700; }
 .wf-board-expired { background: var(--warn); color: var(--paper); }
 .wf-board-expiring { background: var(--warn-soft); color: var(--ink); }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FURNISHING, listingMissing, ownerWaId, PROPERTY_TYPES, type BusinessSlug, type PropertyType } from "@nexus/shared";
+import { bigEnoughForPortals, FURNISHING, listingMissing, ownerWaId, PROPERTY_TYPES, type BusinessSlug, type PropertyType } from "@nexus/shared";
 import {
   addUnitWithOwner,
   findOwners,
@@ -273,8 +273,9 @@ export function AddUnitForm({
         setProgress(`Sending photo ${i + 1} of ${photos.length}…`);
         const shrunk = await shrinkTo(photos[i]!.file, PORTAL_PHOTO.longest, PORTAL_PHOTO.quality);
         if (!shrunk) throw new Error(`This browser cannot read ${photos[i]!.file.name}. Save it as a JPEG and remove it here.`);
-        if (shrunk.width < PORTAL_PHOTO.minWidth || shrunk.height < PORTAL_PHOTO.minHeight) {
-          throw new Error(`${photos[i]!.file.name} is too small for the portals (at least 800 × 600). Remove it here.`);
+        // Either way round since 19 Dec 2026: an upright phone photo is as good as a wide one.
+        if (!bigEnoughForPortals(shrunk.width, shrunk.height)) {
+          throw new Error(`${photos[i]!.file.name} is too small for the portals (${shrunk.width} × ${shrunk.height}; at least 800 × 600, or 600 × 800 upright). Remove it here.`);
         }
         await uploadUnitPhoto(slug, done.unitId, shrunk.blob);
         done.uploaded = i + 1;
@@ -521,7 +522,7 @@ export function AddUnitForm({
 
       <fieldset className="au-group">
         <legend>Photos (at least 3 — the first is the cover)</legend>
-        <input type="file" accept="image/*" multiple onChange={(e) => addFiles(e.target.files)} aria-label="Add photos" />
+        <input type="file" accept="image/*,.heic,.heif" multiple onChange={(e) => addFiles(e.target.files)} aria-label="Add photos" />
         {photos.length > 0 ? (
           <ul className="au-photos">
             {photos.map((p, i) => (

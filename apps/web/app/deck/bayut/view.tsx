@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useFindShortcut } from "@/lib/find-shortcut";
 import { bayutPermitWords, type Board } from "@nexus/shared";
 import type { BayutStatusData } from "@/lib/api";
 import type { LiveListing } from "@nexus/shared";
@@ -72,6 +73,8 @@ export function BayutListingsView({
   onTakeOff: (unitId: string) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
+  useFindShortcut(searchBox);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const rows = bayutRows(board, photoSrc);
@@ -155,9 +158,10 @@ export function BayutListingsView({
         </label>
         <input
           id="bayut-search"
+          ref={searchBox}
           className="wf-bayut-search"
           type="search"
-          placeholder="Reference, building, agent or Bayut ref"
+          placeholder="Reference, building, agent, Bayut ref or permit (Ctrl+F)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -193,6 +197,7 @@ export function BayutListingsView({
                       {aed(u.priceAed)}
                       {u.purpose === "rent" ? " / year" : ""} · {u.agent?.name ?? "No agent"}
                       {ref ? ` · Bayut ref ${ref}` : ""}
+                      {u.permitNumber ? ` · Permit ${u.permitNumber}` : " · No permit yet"}
                       {bayutPermitWords(u.bayutImport?.permitStatus) ? ` · ${bayutPermitWords(u.bayutImport?.permitStatus)}` : ""}
                     </span>
                     {why ? (

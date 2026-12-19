@@ -68,7 +68,7 @@ export function PhotosSection({
           Add photos
           <input
             type="file"
-            accept="image/*"
+            accept="image/*,.heic,.heif"
             multiple
             className="wf-board-file"
             onChange={(e) => {

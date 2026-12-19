@@ -179,8 +179,8 @@ test("photos the portals would refuse are refused before they are stored", async
   const words = async (res) => [res.status, (await res.json()).error];
   assert.deepEqual(await words(await upload(STAFF, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]), "image/png")), [400, "Photos must be JPEG."]);
   assert.deepEqual(await words(await upload(STAFF, jpeg(2048, 1536), "image/png")), [400, "Photos must be JPEG."]);
-  assert.deepEqual(await words(await upload(STAFF, jpeg(799, 600))), [422, "Too small for the portals: at least 800 × 600 pixels."]);
-  assert.deepEqual(await words(await upload(STAFF, jpeg(800, 599))), [422, "Too small for the portals: at least 800 × 600 pixels."]);
+  assert.deepEqual(await words(await upload(STAFF, jpeg(799, 600))), [422, "Too small for the portals: at least 800 × 600 pixels, or 600 × 800 for an upright photo."]);
+  assert.deepEqual(await words(await upload(STAFF, jpeg(800, 599))), [422, "Too small for the portals: at least 800 × 600 pixels, or 600 × 800 for an upright photo."]);
   assert.deepEqual(await words(await upload(STAFF, jpeg(2048, 1536, { size: 4194305 }))), [413, "That photo is over 4 MB."]);
   // A body far over the limit is refused part way through reading it. Sent as
   // raw multipart bytes: an in-memory FormData's producer throws when the
@@ -199,6 +199,19 @@ test("photos the portals would refuse are refused before they are stored", async
   assert.deepEqual(await words(await upload(STAFF, jpeg(2048, 1536))), [422, "A unit has at most 30 photos."]);
   answers.addUnitPhoto = null;
   assert.deepEqual(await words(await upload(STAFF, jpeg(2048, 1536))), [404, "Card not found"]);
+});
+
+test("an upright photo is taken like a wide one (19 Dec 2026)", async () => {
+  // Staff were refused phone photos held upright: 720 × 1280 and 768 × 1024
+  // were "too small" only because they stood the other way round.
+  answers.addUnitPhoto = { id: "p-2" };
+  const words = async (res) => [res.status, (await res.json()).error];
+  const res = await upload(STAFF, jpeg(600, 800));
+  assert.equal(res.status, 201);
+  assert.deepEqual(await res.json(), { id: "p-2", width: 600, height: 800 });
+  assert.equal((await upload(STAFF, jpeg(1536, 2048))).status, 201);
+  assert.deepEqual(await words(await upload(STAFF, jpeg(599, 800))), [422, "Too small for the portals: at least 800 × 600 pixels, or 600 × 800 for an upright photo."]);
+  assert.deepEqual(await words(await upload(STAFF, jpeg(600, 799))), [422, "Too small for the portals: at least 800 × 600 pixels, or 600 × 800 for an upright photo."]);
 });
 
 test("a photo is shown to the board, privately", async () => {

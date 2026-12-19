@@ -93,6 +93,8 @@ import {
   ownerWaId,
   priceCheckLine,
   type PortalTarget,
+  bigEnoughForPortals,
+  PORTAL_PHOTO_TOO_SMALL,
 } from "@nexus/shared";
 import { bayutClient, type BayutAnswer } from "../lib/bayut.js";
 import { bayutCheckOf, bayutUsersKey, type BayutCheck } from "../lib/bayut-check.js";
@@ -559,7 +561,6 @@ workflowBoardRoute.delete("/:slug/workflow-board/deals/:id/units/:unitId", async
 // ---------------------------------------------------------------------------
 
 const NOT_JPEG = "Photos must be JPEG.";
-const TOO_SMALL = "Too small for the portals: at least 800 × 600 pixels.";
 const ADMINS_ONLY = "Only an admin can change portal settings.";
 
 /** The business's own date, never the server's or the browser's. */
@@ -575,7 +576,7 @@ workflowBoardRoute.post("/:slug/workflow-board/units/:id/photos", async (c) => {
   const bytes = new Uint8Array(await upload.file.arrayBuffer());
   const size = upload.file.type === "image/jpeg" ? jpegSize(bytes) : null;
   if (!size) return c.json({ error: NOT_JPEG }, 400);
-  if (size.width < 800 || size.height < 600) return c.json({ error: TOO_SMALL }, 422);
+  if (!bigEnoughForPortals(size.width, size.height)) return c.json({ error: PORTAL_PHOTO_TOO_SMALL }, 422);
   const result = await addUnitPhoto(w.organization.id, c.req.param("id"), { bytes, ...size }, w.actor);
   if (result === null) return c.json({ error: "Card not found" }, 404);
   if ("refused" in result) return c.json({ error: result.refused }, 422);

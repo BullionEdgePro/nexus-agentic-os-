@@ -175,6 +175,15 @@ test("a photo below 800 wide is refused by the table", db, async () => {
   assert.equal(err?.code, "23514");
 });
 
+test("an upright photo of 600 × 800 is kept, and one too small either way is refused (19 Dec 2026)", db, async () => {
+  const insert = (w, h, position) =>
+    failure(SFS, `insert into unit_photos (organization_id, unit_id, position, bytes, width, height, size) values ($1, $2, ${position}, '\\xffd8ff', ${w}, ${h}, 3)`, [SFS, SFS_UNIT]);
+  assert.equal(await insert(600, 800, 2), null);
+  assert.equal((await insert(599, 800, 3))?.code, "23514");
+  assert.equal((await insert(600, 799, 4))?.code, "23514");
+  assert.equal((await insert(800, 599, 5))?.code, "23514");
+});
+
 test("a BRN with letters is refused", db, async () => {
   const err = await failure(SFS, `update employees set brn = '12AB' where id = $1`, [SFS_STAFF]);
   assert.equal(err?.code, "23514");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useFindShortcut } from "@/lib/find-shortcut";
 import { workflowFor, type Board, type BoardCard, type BusinessSlug, type CardMove, type LiveListing, type WorkflowAudit } from "@nexus/shared";
 import {
   closeBoardCard,
@@ -38,6 +39,8 @@ import {
   setStageLimit,
 } from "@/lib/api";
 import { PORTAL_PHOTO, shrinkTo } from "@/lib/team-chat/shrink-image";
+import { addPhotosInTurn, photoSummary } from "@/lib/workflow/add-photos";
+import { MAX_PHOTOS } from "./photos-section";
 import { updatedLabel } from "@/lib/workflow/pulse";
 import { asksToAddUnit } from "@/lib/menu-links";
 import { offersOnlyMine } from "@/lib/workflow/board-layout";
@@ -106,6 +109,9 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   const [onlyMine, setOnlyMine] = useState(false);
   /** The search bar (10 Dec 2026): find any property on the board by any word on its card. */
   const [boardSearch, setBoardSearch] = useState("");
+  // Ctrl+F goes to this box (19 Dec 2026).
+  const boardSearchBox = useRef<HTMLInputElement>(null);
+  useFindShortcut(boardSearchBox);
   /** A card named by ?card= (from My board on My Day) is opened once, on the first board. */
   const linkedCard = useRef(false);
   /**
@@ -305,32 +311,24 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   }
 
   /**
-   * Photos for the portals: each shrunk here to 2048 px at JPEG 0.85, refused
-   * here if smaller than 800 × 600 (the server checks again), sent one at a time.
+   * Photos for the portals: each shrunk here to 2048 px at JPEG 0.85 and sent
+   * one at a time (the server checks the size again). Since 19 Dec 2026 a photo
+   * that cannot go in is named with its reason and the rest still go in; a
+   * dropped connection is tried once more; an upright photo counts like a wide one.
    */
   async function addPhotos(card: BoardCard, files: File[]) {
+    const room = card.kind === "unit" ? MAX_PHOTOS - card.photos.length : MAX_PHOTOS;
     setDetailMessage(`Adding ${files.length === 1 ? "the photo" : `${files.length} photos`}…`);
-    let added = 0;
-    for (const file of files) {
-      const shrunk = await shrinkTo(file, PORTAL_PHOTO.longest, PORTAL_PHOTO.quality);
-      if (!shrunk) {
-        setDetailMessage(`This browser cannot read ${file.name}. Save it as a JPEG and try again.`);
-        break;
-      }
-      if (shrunk.width < PORTAL_PHOTO.minWidth || shrunk.height < PORTAL_PHOTO.minHeight) {
-        setDetailMessage(`${file.name}: Too small for the portals: at least 800 × 600 pixels.`);
-        break;
-      }
-      try {
-        await uploadUnitPhoto(slug, card.id, shrunk.blob);
-        added += 1;
-      } catch (err) {
-        setDetailMessage(readableError(err));
-        break;
-      }
-    }
-    if (added === files.length) setDetailMessage(added === 1 ? "Photo added." : `${added} photos added.`);
-    if (added > 0) await load();
+    const run = await addPhotosInTurn(files, room, {
+      shrink: (file) => shrinkTo(file, PORTAL_PHOTO.longest, PORTAL_PHOTO.quality),
+      upload: (blob) => uploadUnitPhoto(slug, card.id, blob as Blob),
+      explain: (err) => readableError(err),
+      progress: (done, total) => {
+        if (total > 1 && done < total) setDetailMessage(`Adding photo ${done + 1} of ${total}…`);
+      },
+    });
+    setDetailMessage(photoSummary(run, files.length));
+    if (run.added > 0) await load();
   }
 
   function movePhoto(card: BoardCard, photoId: string, by: -1 | 1) {
@@ -359,10 +357,11 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
       <div className="wf-board-bar">
         <input
           type="search"
+          ref={boardSearchBox}
           className="wf-board-search"
           value={boardSearch}
           onChange={(e) => setBoardSearch(e.target.value)}
-          placeholder="Search building, area, reference, permit, owner, agent…"
+          placeholder="Search building, area, reference, permit, owner, agent… (Ctrl+F)"
           aria-label="Search the board's properties"
           enterKeyHint="search"
         />
