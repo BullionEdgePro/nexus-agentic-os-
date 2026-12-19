@@ -235,7 +235,7 @@ test("the rail has a Desk for staff of a business with a desk", () => {
   assert.ok(!NAV_GROUPS.some((g) => g.title !== "Main" && g.hrefs.includes("/deck/desk")));
   assert.match(nav, /!item\.needsDesk \|\| \(mySlug !== null && deskFor\(mySlug\) !== null\)/);
   // The command palette offers the same doors as the rail.
-  assert.match(read("app/command-palette.tsx"), /!i\.needsDesk \|\| \(mySlug !== null && deskFor\(mySlug\) !== null\)/);
+  assert.match(read("app/command-palette.tsx"), /!i\.needsDesk \|\| \(slug !== null && deskFor\(slug\) !== null\)/);
 });
 
 test("Business HQ has a Desk tab only for a business with a desk", () => {

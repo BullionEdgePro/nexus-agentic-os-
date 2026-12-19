@@ -182,7 +182,7 @@ export function TeamDirectory({ slug, myId }: { slug: BusinessSlug; myId: string
           <h3>Add someone to {admin.business}</h3>
           <label>
             Full name
-            <input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Ivan Cruz" required />
+            <input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Type their full name" required />
           </label>
           <label>
             Job title
@@ -200,9 +200,10 @@ export function TeamDirectory({ slug, myId }: { slug: BusinessSlug; myId: string
           </label>
           <label>
             Email
-            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="ivan@example.com" />
+            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@company.com (optional)" />
             <small>Optional. With an email they sign in with it; without one, with the staff code shown with their sign-in.</small>
           </label>
+          {form.fullName.trim() ? null : <p className="team-add-hint">Type their full name first: Add to team turns on.</p>}
           <button type="submit" className="btn" disabled={busy || !form.fullName.trim()}>
             {busy ? "Saving…" : "Add to team"}
           </button>

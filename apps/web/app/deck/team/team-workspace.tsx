@@ -84,6 +84,17 @@ function channelName(channel: string): string {
 export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
   const isOperator = !lockedTo;
   const [business, setBusiness] = useState<BusinessSlug>(lockedTo?.slug ?? "zipicka");
+  // Business HQ links here already on a business, at the add form
+  // (/deck/team?business=juris-prime#team-add, 19 Dec 2026).
+  useEffect(() => {
+    if (lockedTo) return;
+    const asked = new URLSearchParams(window.location.search).get("business");
+    if (!asked || !BUSINESS_OPTIONS.some((option) => option.slug === asked)) return;
+    setBusiness(asked as BusinessSlug);
+    if (window.location.hash === "#team-add") {
+      window.setTimeout(() => document.getElementById("team-add")?.scrollIntoView({ behavior: "smooth", block: "center" }), 400);
+    }
+  }, [lockedTo]);
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [selected, setSelected] = useState<TeamMember | null>(null);
   /**
@@ -714,14 +725,14 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
             </section>
           ) : null}
 
-          <form className="team-form" onSubmit={onAdd}>
+          <form className="team-form" id="team-add" onSubmit={onAdd}>
             <h3>Add someone</h3>
             <label>
               Full name
               <input
                 value={form.fullName}
                 onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                placeholder="Ivan Cruz"
+                placeholder="Type their full name"
                 required
               />
             </label>
@@ -730,7 +741,7 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
               <input
                 value={form.jobTitle}
                 onChange={(e) => setForm({ ...form, jobTitle: e.target.value })}
-                placeholder="Senior Consultant"
+                placeholder="e.g. Senior Consultant (optional)"
               />
             </label>
             <label>
@@ -749,9 +760,12 @@ export default function TeamWorkspace({ lockedTo }: { lockedTo?: LockedTo }) {
                 type="email"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="ivan@example.com"
+                placeholder="name@company.com (optional)"
               />
             </label>
+            {/* 19 Dec 2026: the grey examples read as filled-in boxes, and a pale
+                button with no reason looked broken ("cant add"). */}
+            {form.fullName.trim() ? null : <p className="team-add-hint">Type their full name first: Add to team turns on.</p>}
             <button type="submit" className="btn" disabled={busy || !form.fullName.trim()}>
               {busy ? "Saving…" : "Add to team"}
             </button>

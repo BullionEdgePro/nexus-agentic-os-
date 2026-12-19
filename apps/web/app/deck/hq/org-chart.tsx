@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BUSINESSES_WITH_DESK } from "@nexus/shared";
 import {
   addHqOrgMember,
   saveHqOrgNode,
@@ -185,6 +186,10 @@ export function OrgChartView({ slug, chart, onChanged }: { slug: string; chart: 
           <button type="button" className="btn ghost" onClick={() => setDraft({ kind: "manual", fullName: "", jobTitle: "", department: "", reportsTo: "owner" })}>+ Add a person</button>
           <button type="button" className="btn ghost" onClick={() => setDraft({ kind: "vacancy", fullName: "", jobTitle: "", department: "", reportsTo: "owner" })}>+ Add an open role</button>
           <span className="hq-muted">Nexus staff join the chart on their own when they are added in Team.</span>
+          {/* Juris Prime (19 Dec 2026): the way to add real staff, one click away. */}
+          {BUSINESSES_WITH_DESK.includes(slug) ? (
+            <a className="btn" href={`/deck/team?business=${slug}#team-add`}>Add Nexus staff in Team</a>
+          ) : null}
         </div>
       )}
     </section>

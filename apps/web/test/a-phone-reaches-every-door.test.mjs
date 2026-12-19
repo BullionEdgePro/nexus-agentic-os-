@@ -31,6 +31,7 @@ test("the dock and the phone menu share one list", () => {
   // In lib/nav.tsx since 17 Dec 2026 (REM's side menu), so it is tested without the styles.
   assert.match(readFileSync(new URL("../lib/nav.tsx", import.meta.url), "utf8"), /export function visibleNav\(/);
   assert.match(SHELL, /export \{ visibleNav \};/);
-  const rail = SHELL.slice(SHELL.indexOf("export function RailLinks("), SHELL.indexOf("export function RailLinks(") + 1500);
-  assert.match(rail, /const visible = visibleNav\(role, mySlug\);/);
+  const rail = SHELL.slice(SHELL.indexOf("export function RailLinks("), SHELL.indexOf("export function RailLinks(") + 2500);
+  // menuScope: the same list, or a Juris Prime preview's staff list (19 Dec 2026).
+  assert.match(rail, /const visible = visibleNav\(menu\.role, menu\.slug\);/);
 });

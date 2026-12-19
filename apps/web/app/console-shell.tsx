@@ -17,11 +17,11 @@ import { MotionBoot } from "./motion-boot";
 import { SoundToggle } from "./sound-toggle";
 import { play } from "@/lib/sound";
 import { RAIL_FROM_KEY, RAIL_KEY, readRailMode, type RailMode } from "@/lib/rail";
-import { activeHref, readPins, railSections, sectionStartsOpen, togglePin, toneOf, visibleNav, type NavItem, type RailSection } from "@/lib/nav";
+import { activeHref, menuScope, readPins, railSections, sectionStartsOpen, togglePin, toneOf, visibleNav, type NavItem, type RailSection } from "@/lib/nav";
 import { NEXUS_VERSION } from "@/lib/whats-new";
 import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header-menus";
 import { fontVariables } from "@/lib/fonts";
-import { getMe, type Me } from "@/lib/api";
+import { getMe, viewingAs, type Me } from "@/lib/api";
 import { railFootLabel } from "@/lib/business-admin";
 import "./deck/deck.css";
 import "./console-shell.css";
@@ -95,7 +95,12 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   // answers "this is not yours" teaches that the product is broken rather than
   // that the screen is somebody else's.
   const labelFor = (item: NavItem) => item.label;
-  const visible = visibleNav(role, mySlug);
+  // On "View as staff" for Juris Prime the rail is its staff's rail (menuScope).
+  // Read after mount: the preview lives in sessionStorage, which the server has not.
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => setPreview(viewingAs()), []);
+  const menu = menuScope(role, mySlug, preview);
+  const visible = visibleNav(menu.role, menu.slug);
 
   // Whether a staff member is their business's admin (migration 119) is read
   // from Me, which the API answers from the staff record -- never the cookie.
@@ -119,9 +124,9 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   // REM's pin on hover: pinned doors sit in their own section at the top.
   const [pins, setPins] = useState<string[]>([]);
   useEffect(() => {
-    const allowed = visibleNav(role, mySlug).map((item) => item.href);
+    const allowed = visibleNav(menu.role, menu.slug).map((item) => item.href);
     try { setPins(readPins(window.localStorage.getItem(PINS_KEY), allowed)); } catch { /* blocked storage: no pins */ }
-  }, [role, mySlug]);
+  }, [menu.role, menu.slug]);
   const pin = (href: string) => {
     const next = togglePin(pins, href);
     setPins(next);
@@ -417,6 +422,10 @@ export function ConsoleShell({
   // The inbox is a full-screen workspace with its own header: the admin's top
   // bar would push its composer below the fold, so it is left off there.
   const pathname = usePathname() ?? "";
+  // The admin's phone Menu follows a Juris Prime preview like the rail (menuScope).
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => setPreview(viewingAs()), []);
+  const adminMenu = menuScope("operator", null, preview);
   return (
     <div className={`deck-root shell ${fontVariables}`}>
       <nav className="rail shell-rail" aria-label="Sections">
@@ -485,7 +494,7 @@ export function ConsoleShell({
             for the tabs at the bottom. Shown only at phone width. */}
         {role === "operator" ? (
           <div className="shell-phone-tools shell-phone-tools-admin">
-            <PhoneMenu items={visibleNav("operator", null)} />
+            <PhoneMenu items={visibleNav(adminMenu.role, adminMenu.slug)} />
             <ViewAsStaff />
             <ThemeToggle compact />
             <SoundToggle />

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BUSINESSES_WITH_DESK, BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
 import { TENANTS } from "@/lib/tenants";
+import { viewingAs } from "@/lib/api";
 import { RemDashboard } from "./rem-dashboard";
 import { DeskDashboard } from "./desk-dashboard";
 
@@ -17,11 +18,21 @@ export const DASHBOARD_BUSINESSES: readonly string[] = [...BUSINESSES_WITH_WORKF
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
 export function BusinessDashboards() {
-  const [slug, setSlug] = useState<string>(DASHBOARD_BUSINESSES[0] ?? "");
+  // Decided after mount (preview, then the address, then SFS), so nothing loads for the wrong business first.
+  const [slug, setSlug] = useState<string>("");
 
+  // On "View as staff" for Juris Prime the home is that business's dashboard,
+  // and only that one: the other businesses' are outside what its staff may read.
+  const [previewing, setPreviewing] = useState(false);
   useEffect(() => {
+    const preview = viewingAs();
+    if (preview && BUSINESSES_WITH_DESK.includes(preview)) {
+      setSlug(preview);
+      setPreviewing(true);
+      return;
+    }
     const asked = new URLSearchParams(window.location.search).get("dashboard");
-    if (asked && DASHBOARD_BUSINESSES.includes(asked)) setSlug(asked);
+    setSlug(asked && DASHBOARD_BUSINESSES.includes(asked) ? asked : (DASHBOARD_BUSINESSES[0] ?? ""));
   }, []);
 
   const pick = (next: string) => {
@@ -34,13 +45,15 @@ export function BusinessDashboards() {
   if (!slug) return null;
   return (
     <>
-      <nav className="dash-biz-switch" aria-label="Dashboard for">
-        {DASHBOARD_BUSINESSES.map((s) => (
-          <button key={s} type="button" aria-pressed={slug === s} className={`dash-chip${slug === s ? " on" : ""}`} onClick={() => pick(s)}>
-            {nameOf(s)}
-          </button>
-        ))}
-      </nav>
+      {previewing ? null : (
+        <nav className="dash-biz-switch" aria-label="Dashboard for">
+          {DASHBOARD_BUSINESSES.map((s) => (
+            <button key={s} type="button" aria-pressed={slug === s} className={`dash-chip${slug === s ? " on" : ""}`} onClick={() => pick(s)}>
+              {nameOf(s)}
+            </button>
+          ))}
+        </nav>
+      )}
       {BUSINESSES_WITH_DESK.includes(slug) ? <DeskDashboard key={slug} slug={slug as BusinessSlug} /> : <RemDashboard key={slug} slug={slug as BusinessSlug} />}
     </>
   );

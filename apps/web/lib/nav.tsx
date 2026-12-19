@@ -756,6 +756,23 @@ export function visibleNav(role: "operator" | "employee", mySlug: string | null)
 }
 
 /**
+ * Whose menu to draw (19 Dec 2026). The owner on "View as staff" for a Juris
+ * Prime business -- one that keeps a client desk -- gets that business's staff
+ * menu: no real-estate doors, the Desk in, because that is what its staff see.
+ * The owner's: "make sure the side bar pannel has no realestate things ...
+ * only for juris prime". A preview of any other business keeps the owner's
+ * menu, as before, and a staff member has no preview.
+ */
+export function menuScope(
+  role: "operator" | "employee",
+  mySlug: string | null,
+  previewing: string | null,
+): { role: "operator" | "employee"; slug: string | null } {
+  if (role === "operator" && previewing && deskFor(previewing) !== null) return { role: "employee", slug: previewing };
+  return { role, slug: role === "operator" ? null : mySlug };
+}
+
+/**
  * The visible doors in their sections, split into what starts open (`main`)
  * and what starts folded (`more`). A section with no door drops out; a door
  * no section claims joins `main` under no heading, so a new screen is never

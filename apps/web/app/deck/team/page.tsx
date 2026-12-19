@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import type { BusinessSlug } from "@nexus/shared";
 import { verifySession, SESSION_COOKIE } from "@/lib/auth";
-import TeamWorkspace from "./team-workspace";
+import { OwnerTeam } from "./owner-team";
 import { TeamDirectory } from "./team-directory";
 
 export const dynamic = "force-dynamic";
@@ -24,5 +24,5 @@ export default async function TeamPage() {
   if (session?.role === "employee" && session.organizationSlug) {
     return <TeamDirectory slug={session.organizationSlug as BusinessSlug} myId={session.employeeId ?? null} />;
   }
-  return <TeamWorkspace />;
+  return <OwnerTeam />;
 }

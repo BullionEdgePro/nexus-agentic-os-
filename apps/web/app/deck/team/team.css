@@ -98,6 +98,7 @@
 
 /* ---------- add form ---------- */
 
+.team-add-hint { margin: -4px 0 0; font-size: 12px; color: var(--slate); }
 .team-form { display: flex; flex-direction: column; gap: 13px; border-top: 1px solid var(--hairline); padding-top: 18px; }
 .team-form label { display: flex; flex-direction: column; gap: 5px; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--mist); }
 .team-form input {
