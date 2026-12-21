@@ -148,6 +148,22 @@ const TAB_API = {
   "/deck/broadcasts": "/api/broadcasts",
   "/deck/activity": "/api/activity",
   "/deck/quality": "/api/quality",
+  // The REM-style menu (17 Dec 2026) opens the same screens at a view, a tab
+  // or a form: each reads what its screen reads.
+  "/deck/leads?view=pool": "/api/organizations/",
+  "/deck/leads?view=data": "/api/organizations/",
+  "/deck/leads?tab=settings": "/api/organizations/",
+  "/deck/leads?tab=reports": "/api/organizations/",
+  "/deck/bayut?purpose=sale": "/api/organizations/",
+  "/deck/bayut?purpose=rent": "/api/organizations/",
+  "/deck/workflow?add=unit": "/api/organizations/",
+  "/deck/off-plan?new=1": "/api/organizations/",
+  "/deck/agreements?new=1": "/api/organizations/",
+  "/deck/connections#mb-title": "/api/connections",
+  "/deck/team#tr-sets": "/api/organizations/",
+  "/deck/team#tr-teams": "/api/organizations/",
+  // A page of notes on what changed: it reads nothing, so it refuses nobody.
+  "/deck/whats-new": null,
 };
 
 // Routes that serve DIFFERENT CONTENT by role rather than refusing one.
@@ -204,9 +220,26 @@ const HANDLER_OPERATOR_ONLY = {
   "/deck/agent": "agent.ts",
 };
 
+/**
+ * Screens for an admin, which a business's own admin (migration 119) also
+ * opens (businessAdminToo in the menu). Hidden from ordinary staff on the rail;
+ * the route refuses them in its handler -- an operator or seesWholeBusiness --
+ * and that claim is checked against the route's source below, like the table
+ * above.
+ */
+const HANDLER_ADMINS_ONLY = {
+  "/deck/leads?tab=settings": "leads.ts",
+  "/deck/off-plan?new=1": "offplan.ts",
+  "/deck/agreements?new=1": "agreements.ts",
+  "/deck/team#tr-sets": "staff-access.ts",
+  "/deck/team#tr-teams": "staff-access.ts",
+};
+
+// "Refuses an ordinary staff member": an operator-only surface, or an admins'
+// screen whose handler refuses them. A page that reads nothing refuses nobody.
 const isOperatorOnly = (path, href) =>
-  OPERATOR_ONLY.some((prefix) => path.startsWith(prefix)) ||
-  Boolean(href && HANDLER_OPERATOR_ONLY[href]);
+  (path !== null && OPERATOR_ONLY.some((prefix) => path.startsWith(prefix))) ||
+  Boolean(href && (HANDLER_OPERATOR_ONLY[href] || HANDLER_ADMINS_ONLY[href]));
 
 test("a route claiming to refuse employees in its handler really does", () => {
   // Without this the table above is a note. With it, the note is a test.
@@ -221,6 +254,16 @@ test("a route claiming to refuse employees in its handler really does", () => {
   }
 });
 
+test("an admins' screen refuses ordinary staff in its handler, and the menu marks it for admins", () => {
+  for (const [href, file] of Object.entries(HANDLER_ADMINS_ONLY)) {
+    const source = read("apps", "api", "src", "routes", file);
+    assert.match(source, /seesWholeBusiness\(/, `${href}: ${file} never asks whether this is the business's admin`);
+    assert.match(source, /403/, `${href}: ${file} asks and does not refuse`);
+    const entry = NAV.slice(NAV.indexOf(`href: "${href}"`), NAV.indexOf("}", NAV.indexOf(`href: "${href}"`)));
+    assert.match(entry, /businessAdminToo:\s*true/, `${href} is listed for admins but the menu does not open it to a business admin`);
+  }
+});
+
 // ============================================================
 // The tables must describe the real product
 // ============================================================
@@ -231,7 +274,7 @@ test("every navigation entry is classified", () => {
   // "visible to everyone" in the product and silence in the tests, so the
   // omission has to fail.
   for (const entry of ENTRIES) {
-    assert.ok(TAB_API[entry.href], `nav entry "${entry.label}" (${entry.href}) has no TAB_API mapping`);
+    assert.ok(entry.href in TAB_API, `nav entry "${entry.label}" (${entry.href}) has no TAB_API mapping`);
   }
   assert.equal(ENTRIES.length, Object.keys(TAB_API).length, "TAB_API has entries the rail does not");
 });
@@ -241,6 +284,7 @@ test("every declared endpoint is one the web client really calls", () => {
   // asserting a relationship between two things that no longer exist, and
   // passing.
   for (const [href, path] of Object.entries(TAB_API)) {
+    if (path === null) continue; // a page that reads nothing
     assert.ok(WEB_API.includes(path), `TAB_API says ${href} calls ${path}, absent from lib/api.ts`);
   }
 });
@@ -288,7 +332,8 @@ test("the counts match, so neither list can drift alone", () => {
 // ============================================================
 
 test("the rail is filtered by role at render time", () => {
-  const SHELL = read("apps", "web", "app", "console-shell.tsx");
+  // visibleNav moved to lib/nav.tsx with the menu itself (Dec 2026).
+  const SHELL = read("apps", "web", "lib", "nav.tsx");
   // The flag existed on three entries and was read by nothing at all for a
   // while. A flag nobody reads is worse than no flag, because it reads like a
   // control.
@@ -300,7 +345,8 @@ test("the rail is filtered by role at render time", () => {
   // the other role's entries.
   // The filtering lives in visibleNav since 4 Nov 2026, shared by the dock and
   // the phone Menu so the two cannot disagree.
-  const filtering = SHELL.slice(SHELL.indexOf("export function visibleNav("), SHELL.indexOf("export function RailLinks("));
+  const start = SHELL.indexOf("export function visibleNav(");
+  const filtering = SHELL.slice(start, SHELL.indexOf("\nexport function", start + 1));
   assert.match(filtering, /role === "operator"/);
   assert.ok(/!item\.operatorOnly/.test(filtering), "employees are shown operator screens again");
   assert.ok(/!item\.staffOnly/.test(filtering), "the operator is shown a staff-only desk again");

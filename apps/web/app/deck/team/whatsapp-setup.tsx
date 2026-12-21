@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
 import { connectStaffWhatsApp, getWhatsAppSetup, readableError, setMainBusiness, type WhatsAppSetup } from "@/lib/api";
 import { launchWhatsAppSignup, SignupStopped } from "@/lib/whatsapp-signup";
@@ -55,14 +55,24 @@ export function WhatsAppSetupPanel({ business }: { business: BusinessSlug }) {
     }
   }
 
+  /**
+   * The business on screen (21 Dec 2026). Team opens on Zipicka before a link
+   * or a click moves it on; a late Zipicka answer -- its error, or its numbers --
+   * then stayed on the other business's tab. Answers for any other are dropped.
+   */
+  const shown = useRef(business);
+  shown.current = business;
+
   const load = useCallback(async () => {
     setError(null);
     try {
       const data = await getWhatsAppSetup(business);
+      if (shown.current !== business) return;
       setSetup(data);
       setMainId(data.main?.id ?? data.suggestedBusinessId ?? "");
       setMainName(data.main?.name ?? "");
     } catch (err) {
+      if (shown.current !== business) return;
       setError(readableError(err, "Could not read the WhatsApp setup."));
     }
   }, [business]);

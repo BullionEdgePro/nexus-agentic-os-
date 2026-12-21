@@ -456,3 +456,29 @@ test("the two JurisPrime businesses are found by slug", db, async () => {
     [["juris-prime", PRIME], ["juris-prime-legal", LEGAL]]
   );
 });
+
+// 21 Dec 2026: a file a staff member opened showed "Unassigned", so it was not
+// under their Mine. The opener now holds it; the admin and the AI open files
+// nobody holds yet, for someone to take.
+test("a file a staff member opens is theirs; one the admin or the AI opens waits for someone", db, async () => {
+  const FRESH = id(24);
+  await owner.query(`insert into contacts (id, organization_id, wa_id, display_name) values ($1, $2, '971507430004', 'Client Four')`, [FRESH, NUMBER_OWNER]);
+  await owner.query(`update contacts set served_organization_ids = array[$1::uuid, $2::uuid] where id = $3`, [NUMBER_OWNER, LEGAL, FRESH]);
+  try {
+    const holder = async (fileId) =>
+      (await owner.query(`select assigned_employee_id from client_files where id = $1`, [fileId])).rows[0].assigned_employee_id;
+    const mine = await lib.openFile(LEGAL, aisha, { contactId: FRESH, lane: "legal" });
+    assert.equal(await holder(mine.file.id), STAFF_A);
+    assert.equal(mine.file.assignee?.id, STAFF_A);
+    const theAdmins = await lib.openFile(LEGAL, admin, { contactId: FRESH, lane: "setup" });
+    assert.equal(await holder(theAdmins.file.id), null);
+    const theAIs = await lib.openFile(LEGAL, { ai: true }, { contactId: FRESH, lane: "visa" });
+    assert.equal(await holder(theAIs.file.id), null);
+    // Opening one that is already open changes nobody's file.
+    const again = await lib.openFile(LEGAL, aisha, { contactId: FRESH, lane: "setup" });
+    assert.equal(again.existing, true);
+    assert.equal(await holder(theAdmins.file.id), null);
+  } finally {
+    await owner.query(`delete from contacts where id = $1`, [FRESH]);
+  }
+});

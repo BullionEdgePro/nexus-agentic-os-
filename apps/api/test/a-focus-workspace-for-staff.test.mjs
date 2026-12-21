@@ -118,11 +118,16 @@ test("a swipe needs a finger and 96px, never fires on a scroll, and can be undon
   assert.match(src, /run: \(\) => void setSnooze\(conversation\.id, null\)/);
 });
 
-test("staff get Queue, Team, Follow-ups and Me at the bottom of a phone", () => {
+// "Me" became "Today", with a house, on 27 Nov 2026 (staff-first piece 6): it opens
+// My Day, and "Me" with a person read as a profile page.
+test("staff get Chat, Team, Follow-ups and Today at the bottom of a phone", () => {
   const TABS = read("apps", "web", "app", "mobile-tabs.tsx");
-  for (const label of ["Chat", "Team", "Follow-ups", "Me"]) assert.match(TABS, new RegExp(`label: "${label}"`));
+  for (const label of ["Chat", "Team", "Follow-ups", "Today"]) assert.match(TABS, new RegExp(`label: "${label}"`));
   assert.match(read("apps", "web", "app", "mobile-tabs.css"), /@media \(max-width: 759px\)/);
-  assert.match(read("apps", "web", "app", "console-shell.tsx"), /role === "employee" \? <MobileTabs \/> : null/);
+  // Since the admin got phone tabs of their own (30 Nov 2026) the shell hands
+  // the role over and the tabs pick: staff get the four above.
+  assert.match(read("apps", "web", "app", "console-shell.tsx"), /<MobileTabs role=\{role\} \/>/);
+  assert.match(TABS, /role === "operator" \? ADMIN_TABS : TABS/);
 });
 
 test("nothing pinned to the bottom of a phone covers the tabs", () => {

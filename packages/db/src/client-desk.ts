@@ -468,9 +468,13 @@ export async function openFile(
     // Twice at most: an open file found by the insert may close before it is read.
     for (let attempt = 0; attempt < 2; attempt++) {
       const { rows } = await getPool().query<{ id: string }>(
+        // A staff member's own opening is theirs (21 Dec 2026): it showed
+        // "Unassigned" and stayed out of their Mine. The admin and the AI open
+        // files that wait for someone to take them.
         `insert into client_files (organization_id, contact_id, lane, step, opened_by, service_id, summary, other_party,
-                                   created_by_employee_id, created_by_admin_id, updated_by_employee_id, updated_by_admin_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $10)
+                                   created_by_employee_id, created_by_admin_id, updated_by_employee_id, updated_by_admin_id,
+                                   assigned_employee_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $10, $9)
          on conflict (organization_id, contact_id, lane) where closed_at is null do nothing
          returning id`,
         [organizationId, input.contactId, lane.id, first, openedBy, input.serviceId ?? null, summary, otherParty, employeeId, adminId]
