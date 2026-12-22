@@ -2894,8 +2894,8 @@ export function deskFileHistory(slug: BusinessSlug, id: string): Promise<DeskMov
  * party's name — its saved one, or `name` typed but not saved yet.
  */
 export function deskConflicts(slug: BusinessSlug, id: string, name?: string): Promise<DeskConflicts> {
-  const query = name === undefined ? "" : `?name=${encodeURIComponent(name)}`;
-  return request(`/api/organizations/${slug}/desk/files/${id}/conflicts${query}`);
+  if (name === undefined) return request(`/api/organizations/${slug}/desk/files/${id}/conflicts`);
+  return request(`/api/organizations/${slug}/desk/files/${id}/conflicts?name=${encodeURIComponent(name)}`);
 }
 
 /** JurisPrime only (22 Dec 2026): sends the words in the client's chat, inside WhatsApp's 24 hours. */
