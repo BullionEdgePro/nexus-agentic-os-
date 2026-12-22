@@ -331,9 +331,15 @@ test("the conflict search finds the other party among the family's clients and f
   assert.deepEqual(names, ["client:Al Noor Trading LLC", "other_party:AL-NOOR TRADING L.L.C."]);
   const sister = found.matches.find((m) => m.how === "client");
   assert.equal(sister.business, (await owner.query(`select name from organizations where id = $1`, [PRIME])).rows[0].name);
-  assert.equal(sister.lane, "attestation");
-  assert.equal(sister.step, "Documents in");
-  assert.match(sister.openedOn, /^\d{4}-\d{2}-\d{2}$/);
+  // The sister business's own work stays its own (review, 22 Dec 2026): that a client is there, not what for.
+  assert.equal(sister.lane, null);
+  assert.equal(sister.laneName, null);
+  assert.equal(sister.step, null);
+  assert.equal(sister.openedOn, null);
+  // This business's own file against the same company keeps its lane and step.
+  const ours = found.matches.find((m) => m.how === "other_party");
+  assert.equal(ours.lane, "legal");
+  assert.match(ours.openedOn, /^\d{4}-\d{2}-\d{2}$/);
   assert.doesNotMatch(JSON.stringify(found), /SECRET|Fatima/);
 
   // A name typed but not saved yet can be checked too; nothing for a stranger.
@@ -342,6 +348,18 @@ test("the conflict search finds the other party among the family's clients and f
   // Asked from inside the business's request, as the route asks.
   const scoped = await lib.withTenant(LEGAL, () => lib.deskConflicts(LEGAL, mine));
   assert.equal(scoped.matches.length, 2);
+
+  // Six hundred clients sharing only the word "al", and six hundred more (and "Khalid", which holds the letters "al") do not crowd out
+  // the real match: whole words are matched, and names sharing the most words are read first (review, 22 Dec 2026).
+  const crowd = await owner.query(
+    `insert into contacts (organization_id, wa_id, display_name)
+     select $1, '97155' || lpad(g::text, 7, '0'), case when g % 2 = 0 then 'Al Rashid ' || g else 'Khalid Salman ' || g end
+       from generate_series(1, 1200) g returning id`,
+    [LEGAL]
+  );
+  contacts.push(...crowd.rows.map((r) => r.id));
+  const crowded = await lib.deskConflicts(LEGAL, mine);
+  assert.deepEqual(crowded.matches.map((m) => `${m.how}:${m.name}`).sort(), ["client:Al Noor Trading LLC", "other_party:AL-NOOR TRADING L.L.C."]);
 });
 
 /** A WhatsApp chat at this business whose client last wrote `hours` ago. */

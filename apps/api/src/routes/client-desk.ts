@@ -18,7 +18,7 @@ import {
   type FileFields,
   type ServiceFields,
 } from "@nexus/db";
-import { dashPeriod, deskFor, inJurisPrimeFamily, LANES, type LaneId } from "@nexus/shared";
+import { conflictWords, dashPeriod, deskFor, inJurisPrimeFamily, LANES, type LaneId } from "@nexus/shared";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { actorOf as personOf } from "../lib/actor.js";
 import { tellClient } from "../lib/tell-client.js";
@@ -320,6 +320,10 @@ clientDeskRoute.get("/:slug/desk/files/:id/conflicts", async (c) => {
   if (!inJurisPrimeFamily(organization.slug)) return c.json({ error: NOT_HERE }, 404);
   const name = c.req.query("name");
   if (name !== undefined && name.length > 200) return c.json({ error: "The other party's name is at most 200 characters." }, 400);
+  // One common word ("Mohammed") would list the sister firm's clients: a typed name needs two words of a name.
+  if (name !== undefined && conflictWords(name).length < 2) {
+    return c.json({ error: "Type at least two words of the other party's name to check past clients." }, 400);
+  }
   const found = await deskConflicts(organization.id, c.req.param("id"), name ?? null);
   return found === null ? c.json({ error: "File not found" }, 404) : c.json(found);
 });

@@ -100,7 +100,7 @@ export const AD_FILES = {
   "audience-exclusion": {
     name: "jp-audience-exclusion-paid",
     label: "Leave out paid clients",
-    about: "Every paid client, to leave out of ads for new clients.",
+    about: "Paid clients who agreed to marketing, to leave out of ads for new clients.",
     upload: "Customer list audience, set as excluded",
   },
 } as const;

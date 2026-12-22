@@ -161,6 +161,41 @@ test("Meta's field_data as Zapier/Make pass it", () => {
   assert.equal(lead.consentContact, true);
 });
 
+test("a Meta form's marketing question is marketing consent, never the consent to be contacted (review, 22 Dec 2026)", () => {
+  const meta = (answer) =>
+    parseLeadInput({
+      leadgen_id: "55",
+      field_data: [
+        { name: "full_name", values: ["Sara Ali"] },
+        { name: "phone_number", values: ["+971503334466"] },
+        { name: "marketing_consent", values: [answer] },
+      ],
+    }).lead;
+  assert.equal(meta("No").consentContact, true, "a no to offers is still a yes to being contacted");
+  assert.equal(meta("No").consentMarketing, undefined);
+  assert.equal(meta("Yes").consentMarketing, true);
+  const offers = parseLeadInput({
+    leadgen_id: "56",
+    field_data: [
+      { name: "full_name", values: ["Sara Ali"] },
+      { name: "phone_number", values: ["+971503334466"] },
+      { name: "i_agree_to_receive_offers", values: ["Yes"] },
+    ],
+  }).lead;
+  assert.equal(offers.consentMarketing, true);
+  assert.equal(offers.consentContact, true);
+});
+
+test("a click id is letters, digits, - _ and . starting with a letter or digit; anything else is not kept (review, 22 Dec 2026)", () => {
+  for (const bad of ["=HYPERLINK(\"http://x\")", "-1+1", "+cmd", "@SUM(A1)", "abc def", "abc;rm"]) {
+    const { lead } = parseLeadInput({ ...base, gclid: bad });
+    assert.equal(lead.clickId, undefined, bad);
+    assert.equal(lead.clickIdKind, undefined, bad);
+  }
+  assert.equal(parseLeadInput({ ...base, gclid: "Cj0KCQ-abc_9" }).lead.clickId, "Cj0KCQ-abc_9");
+  assert.equal(parseLeadInput({ ...base, ttclid: "E.C.P.v3_x" }).lead.clickId, "E.C.P.v3_x");
+});
+
 test("a desk service is matched by its id or by the words of its name", () => {
   const services = [
     { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Golden Visa (10 years)" },

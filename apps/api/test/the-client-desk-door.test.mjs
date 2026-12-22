@@ -256,6 +256,11 @@ test("the conflict search: a file's matches, a typed name, 404 for a file not he
   await send(PREVIEW, "GET", `${D}/files/f1/conflicts?name=${encodeURIComponent("Blue Sky LLC")}`);
   assert.deepEqual(calls[1][1], ["org-jpl", "f1", "Blue Sky LLC"]);
   assert.equal((await send(STAFF, "GET", `${D}/files/f1/conflicts?name=${"x".repeat(201)}`)).status, 400);
+  // A typed name needs two words of a name: one common word would list the sister firm's clients (review, 22 Dec 2026).
+  const one = await send(STAFF, "GET", `${D}/files/f1/conflicts?name=Mohammed`);
+  assert.equal(one.status, 400);
+  assert.match((await one.json()).error, /two words/);
+  assert.equal(calls.length, 2, "a one-word name is never searched");
   answers.deskConflicts = null;
   assert.equal((await send(STAFF, "GET", `${D}/files/f9/conflicts`)).status, 404);
 });

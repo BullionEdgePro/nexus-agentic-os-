@@ -108,5 +108,7 @@ create policy ad_spend_tenant_isolation on ad_spend
 grant select, insert, update on desk_followups, ad_spend to nexus_app;
 grant delete on ad_spend to nexus_app;
 revoke delete on desk_followups from nexus_app;
+-- As 114 does for its tables: the default privileges would otherwise give these too.
+revoke truncate, references, trigger on desk_followups, ad_spend from nexus_app;
 
 commit;

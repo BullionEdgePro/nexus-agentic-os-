@@ -163,6 +163,8 @@ function flattenPlatformForm(raw: Record<string, unknown>): { flat: Record<strin
     const known = google ? GOOGLE_KEYS[id.toUpperCase()] : META_KEYS[id.toLowerCase()];
     if (known) flat[known] = value;
     else if (/service/i.test(id) || /service/i.test(label)) flat.service = value;
+    // A question about offers is marketing consent: a "No" there is no "No" to being contacted (review, 22 Dec 2026).
+    else if (/marketing|offer|promo|newsletter/i.test(id)) flat.marketing_consent = value;
     else if (/consent|contact_me|agree/i.test(id)) flat.consent = value;
     else extra.push(`${label}: ${value}`);
   }
@@ -187,7 +189,8 @@ function adFields(raw: Record<string, unknown>, formPlatform: LeadPlatform | nul
   let platform: LeadPlatform | null = null;
   for (const [key, kind, named] of CLICK_KEYS) {
     const v = pick(raw, [key]);
-    if (!v) continue;
+    // Letters, digits, - _ and . (TikTok's have dots), starting with a letter or digit: never a spreadsheet formula.
+    if (!v || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(v)) continue;
     set("clickId", v.slice(0, 500));
     set("clickIdKind", kind);
     platform = named;

@@ -377,6 +377,28 @@ test("last month: spend with nobody paying is no cost per client, not 0", db, as
   assert.equal(row(ninety, "google").spendAed, 10999);
 });
 
+test("spend counts only the window's days of a month; the month running now counts what was entered so far (review, 22 Dec 2026)", db, async () => {
+  await owner.query(`insert into ad_spend (organization_id, month, platform, amount_aed) values ($1, '2026-09-01', 'google', 3000)`, [ORG]);
+  try {
+    const ninety = await lib.whereClientsComeFrom(ORG, "90d", NOW);
+    // 23 Sep to 22 Dec: 8 of September's 30 days (800), all of November (9999), and December so far (1000).
+    assert.equal(row(ninety, "google").spendAed, 11799);
+    const month = await lib.whereClientsComeFrom(ORG, "this_month", NOW);
+    assert.equal(row(month, "google").spendAed, 1000, "this month's figure is what was spent so far");
+  } finally {
+    await owner.query(`delete from ad_spend where organization_id = $1 and month = '2026-09-01'`, [ORG]);
+  }
+});
+
+test("the new tables give the app no truncate, references or trigger, as 114's do not (review, 22 Dec 2026)", db, async () => {
+  for (const t of ["ad_spend", "desk_followups"]) {
+    for (const p of ["TRUNCATE", "REFERENCES", "TRIGGER"]) {
+      const { rows } = await owner.query(`select has_table_privilege('nexus_app', $1, $2) as ok`, [t, p]);
+      assert.equal(rows[0].ok, false, `${t} ${p}`);
+    }
+  }
+});
+
 test("ad spend: an admin sets, changes and removes a month; bad values are refused", db, async () => {
   await lib.setAdSpend(ORG, null, "2026-10", "linkedin", 250.5);
   await lib.setAdSpend(ORG, null, "2026-10", "linkedin", 300);
@@ -423,8 +445,8 @@ test("audiences: consent and no opt-out only, the exclusion list all paid client
   assert.deepEqual((await lines("r7")).sort(), [`${sha("971500000101")},`, `${sha("971500000103")},`].sort());
   assert.deepEqual(
     (await lines("exclusion")).sort(),
-    [`${sha("971500000101")},`, `${sha("971500000103")},`, `${sha("971500000104")},`].sort(),
-    "Walid opted out of marketing but is still kept out of acquisition ads"
+    [`${sha("971500000101")},`, `${sha("971500000103")},`].sort(),
+    "Walid opted out: no audience file carries him, not even the exclusion list (spec, review 22 Dec 2026)"
   );
   for (const list of ["r3", "r4", "r6", "r7", "exclusion"]) {
     const csv = await hashes(list);

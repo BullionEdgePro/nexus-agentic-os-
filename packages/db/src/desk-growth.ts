@@ -179,8 +179,15 @@ export async function deskConflicts(organizationId: string, fileId: string, name
   const words = conflictWords(otherParty);
   if (words.length === 0) return { otherParty, matches: [] };
   const family = (await jurisPrimeBusinesses()).map((b) => b.id);
-  // Any word will do to be read; namesMatch decides. Words are letters and digits only.
-  const like = words.map((w) => `%${w}%`);
+  // Whole words, read in order of how many they share, so a common word ("al") cannot push the real match
+  // past the cap (review, 22 Dec 2026); namesMatch decides. Words are letters and digits only.
+  const nameWords = (col: string) => `regexp_split_to_array(lower(${col}), '[[:space:][:punct:]]+')`;
+  const shared = (col: string) => `(select count(distinct w) from unnest(${nameWords(col)}) w where w = any($2::text[]))`;
+  // A file at the sister business shows only that the person is a client there: its lane, step and dates are its own.
+  const placedHere = (f: Record<string, unknown>) =>
+    String(f.organization_id) === organizationId
+      ? { business: String(f.business), ...placed(str(f.lane), str(f.step)), openedOn: DAY(f.created_at), closed: f.closed_at !== null }
+      : { business: String(f.business), lane: null, laneName: null, step: null, openedOn: null, closed: false };
 
   return acrossEveryBusiness("conflict search: a legal file's other party among the JurisPrime family's clients", async () => {
     const people = await getPool().query<{ id: string; name: string; business: string }>(
@@ -194,15 +201,16 @@ export async function deskConflicts(organizationId: string, fileId: string, name
                or (cardinality(ct.served_organization_ids) = 0 and ct.organization_id = any($1::uuid[])))
           and ct.id <> $3
           and ct.display_name is not null
-          and lower(ct.display_name) like any($2::text[])
+          and ${nameWords("ct.display_name")} && $2::text[]
+        order by ${shared("ct.display_name")} desc, ct.id
         limit ${CANDIDATES_MAX}`,
-      [family, like, file.contact_id]
+      [family, words, file.contact_id]
     );
     const clients = people.rows.filter((p) => namesMatch(otherParty, p.name));
     const matches: DeskConflictMatch[] = [];
     if (clients.length > 0) {
       const { rows } = await getPool().query(
-        `select f.contact_id, o.name as business, f.lane, f.step, f.created_at, f.closed_at
+        `select f.contact_id, f.organization_id, o.name as business, f.lane, f.step, f.created_at, f.closed_at
            from client_files f join organizations o on o.id = f.organization_id
           where f.organization_id = any($1::uuid[]) and f.contact_id = any($2::uuid[])
           order by f.created_at desc`,
@@ -214,26 +222,32 @@ export async function deskConflicts(organizationId: string, fileId: string, name
           matches.push({ name: client.name, how: "client", business: client.business, lane: null, laneName: null, step: null, openedOn: null, closed: false });
         }
         for (const f of files) {
-          matches.push({ name: client.name, how: "client", business: String(f.business), ...placed(str(f.lane), str(f.step)), openedOn: DAY(f.created_at), closed: f.closed_at !== null });
+          matches.push({ name: client.name, how: "client", ...placedHere(f) });
         }
       }
     }
     const parties = await getPool().query(
-      `select f.other_party, o.name as business, f.lane, f.step, f.created_at, f.closed_at
+      `select f.other_party, f.organization_id, o.name as business, f.lane, f.step, f.created_at, f.closed_at
          from client_files f join organizations o on o.id = f.organization_id
         where f.organization_id = any($1::uuid[])
           and f.id <> $3 and f.contact_id <> $4
           and f.other_party is not null
-          and lower(f.other_party) like any($2::text[])
-        order by f.created_at desc
+          and ${nameWords("f.other_party")} && $2::text[]
+        order by ${shared("f.other_party")} desc, f.created_at desc
         limit ${CANDIDATES_MAX}`,
-      [family, like, fileId, file.contact_id]
+      [family, words, fileId, file.contact_id]
     );
     for (const f of parties.rows) {
       if (!namesMatch(otherParty, String(f.other_party))) continue;
-      matches.push({ name: String(f.other_party), how: "other_party", business: String(f.business), ...placed(str(f.lane), str(f.step)), openedOn: DAY(f.created_at), closed: f.closed_at !== null });
+      matches.push({ name: String(f.other_party), how: "other_party", ...placedHere(f) });
     }
-    return { otherParty, matches: matches.slice(0, MATCHES_MAX) };
+    // The sister business's files read alike once their details are left out: one line each.
+    const seen = new Set<string>();
+    const once = matches.filter((m) => {
+      const key = JSON.stringify(m);
+      return seen.has(key) ? false : (seen.add(key), true);
+    });
+    return { otherParty, matches: once.slice(0, MATCHES_MAX) };
   });
 }
 

@@ -155,9 +155,15 @@ export async function whereClientsComeFrom(organizationId: string, window: Growt
 
     const spend = (
       await pool.query(
-        `select platform, sum(amount_aed)::text as amount from ad_spend
+        // Only the window's days of each month (review, 22 Dec 2026): 8 days of a 30-day month is 8/30 of its spend.
+        // The month running now counts what was entered so far: its days up to today, not the whole month.
+        `select platform,
+                round(sum(amount_aed
+                  * greatest(0, least($4::date + 1, (month + interval '1 month')::date) - greatest($3::date, month))
+                  / nullif(least((month + interval '1 month')::date, $4::date + 1) - month, 0)), 2)::text as amount
+           from ad_spend
           where organization_id = $1 and month = any($2::date[]) group by platform`,
-        [organizationId, clock.months]
+        [organizationId, clock.months, clock.fromDay, clock.toDay]
       )
     ).rows.map((r) => ({ platform: String(r.platform), amountAed: Number(r.amount) }));
 
@@ -348,8 +354,8 @@ const FIRST_STEPS = Object.values(LANES).map((l) => l.steps[0]!.id);
  *   r4  quoted, not paid — an open file with a quote and no payment;
  *   r6  paying clients with no file open now (ready for their next service);
  *   r7  every paying client (a lookalike seed);
- *   exclusion  every paid client, consent or not: it only keeps them out of ads for new clients.
- * Every list but the exclusion needs marketing consent and no opt-out.
+ *   exclusion  paid clients, to keep out of ads for new clients.
+ * Every list, the exclusion too, needs marketing consent and no opt-out (spec §3; review, 22 Dec 2026).
  */
 export async function audienceRows(organizationId: string, list: AudienceList, now: Date = new Date()): Promise<{ phone: string | null; email: string | null }[]> {
   const paid = `exists (select 1 from client_files f where f.organization_id = $1 and f.contact_id = ct.id and f.paid_on is not null)`;
@@ -368,7 +374,7 @@ export async function audienceRows(organizationId: string, list: AudienceList, n
          and not exists (select 1 from client_files f where f.organization_id = $1 and f.contact_id = ct.id and f.closed_at is null)
          and ${MARKETING_OK}`,
     r7: `${paid} and ${MARKETING_OK}`,
-    exclusion: paid,
+    exclusion: `${paid} and ${MARKETING_OK}`,
   };
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
