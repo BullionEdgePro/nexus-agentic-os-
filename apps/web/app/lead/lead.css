@@ -30,3 +30,9 @@
 }
 .lead-button.quiet { background: #FFFFFF; color: #052844; box-shadow: inset 0 0 0 1.5px #CBD5E1; }
 .lead-field input:focus, .lead-field textarea:focus { outline: 2px solid #1C9EEB; outline-offset: 1px; border-color: #1C9EEB; }
+
+/* A JurisPrime form (22 Dec 2026): the service list and the two ticks. */
+.lead-field select { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--pebble, #E5E7EB); background: #fff; color: var(--ink, #0B1F33); font: inherit; font-weight: 400; font-size: 16px; }
+.lead-field select:focus { outline: 2px solid #1C9EEB; outline-offset: 1px; border-color: #1C9EEB; }
+.lead-tick { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.4; cursor: pointer; }
+.lead-tick input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: #052844; }

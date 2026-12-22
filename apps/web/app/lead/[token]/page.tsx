@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { fontVariables } from "@/lib/fonts";
-import { LeadFormPage } from "./lead-form";
+import { LeadFormPage, type DeskServiceChoice } from "./lead-form";
 import "../../deck/deck.css";
 import "../lead.css";
 
@@ -20,10 +20,13 @@ export const metadata: Metadata = {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
-async function load(token: string): Promise<{ businessName: string; formName: string } | null> {
+/** A JurisPrime form also carries its desk services (22 Dec 2026). */
+type FormAnswer = { businessName: string; formName: string; desk?: true; services?: DeskServiceChoice[] };
+
+async function load(token: string): Promise<FormAnswer | null> {
   try {
     const res = await fetch(`${API_URL}/lead-forms/${encodeURIComponent(token)}`, { cache: "no-store" });
-    return res.ok ? ((await res.json()) as { businessName: string; formName: string }) : null;
+    return res.ok ? ((await res.json()) as FormAnswer) : null;
   } catch {
     return null;
   }
@@ -34,7 +37,13 @@ export default async function LeadRoute({ params }: { params: { token: string } 
   return (
     <main className={`lead-page ${fontVariables}`}>
       {form ? (
-        <LeadFormPage token={params.token} apiUrl={API_URL} businessName={form.businessName} formName={form.formName} />
+        <LeadFormPage
+          token={params.token}
+          apiUrl={API_URL}
+          businessName={form.businessName}
+          formName={form.formName}
+          desk={form.desk ? { services: form.services ?? [] } : undefined}
+        />
       ) : (
         <p className="lead-gone">This form is not taking messages any more.</p>
       )}

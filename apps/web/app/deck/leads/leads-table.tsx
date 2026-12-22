@@ -2,6 +2,7 @@
 
 import { leadStatus, telLink, type CapturedLead, type LeadStatusChange } from "@nexus/shared";
 import { Avatar } from "@/app/kit/avatar";
+import { AdSourceBlock, AdSourceChips } from "./ad-source";
 import { LeadList, type TeamPick } from "./leads-view";
 
 /**
@@ -23,7 +24,14 @@ const EMPTY_WORDS = {
   data: "Past Bayut enquiries show up here once agents bring theirs in with Connect my Bayut, under Connections.",
 } as const;
 
-export function LeadTable(props: { leads: CapturedLead[]; selectedId: string | null; onOpen: (id: string) => void; view?: keyof typeof EMPTY_WORDS }) {
+export function LeadTable(props: {
+  leads: CapturedLead[];
+  selectedId: string | null;
+  onOpen: (id: string) => void;
+  view?: keyof typeof EMPTY_WORDS;
+  /** The business, for the link to a JurisPrime lead's desk file (22 Dec 2026). */
+  slug?: string | null;
+}) {
   if (props.leads.length === 0) {
     return <p className="wf-board-empty">No leads match. {EMPTY_WORDS[props.view ?? "live"]}</p>;
   }
@@ -61,7 +69,10 @@ export function LeadTable(props: { leads: CapturedLead[]; selectedId: string | n
                     <span className="ld-row-phone">{l.email}</span>
                   ) : null}
                 </td>
-                <td data-label="Source">{l.source}</td>
+                <td data-label="Source">
+                  {l.source}
+                  {l.ad ? <AdSourceChips ad={l.ad} slug={props.slug} /> : null}
+                </td>
                 <td data-label="Status">
                   <span className="ld-pill-status" style={{ background: def.colour }}>
                     {def.label}
@@ -105,8 +116,9 @@ export function LeadPanel(props: {
   onAssign: (id: string, employeeId: string) => void;
   onStatus?: (id: string, change: LeadStatusChange) => void;
   onClose: () => void;
+  slug?: string | null;
 }) {
-  const { lead, onClose, ...rest } = props;
+  const { lead, onClose, slug, ...rest } = props;
   return (
     <aside className="ld-panel" aria-label={lead.name}>
       <div className="ld-panel-head">
@@ -118,6 +130,7 @@ export function LeadPanel(props: {
           Close
         </button>
       </div>
+      {lead.ad ? <AdSourceBlock ad={lead.ad} slug={slug} /> : null}
       <LeadList {...rest} leads={[lead]} />
     </aside>
   );

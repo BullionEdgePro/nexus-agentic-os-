@@ -129,6 +129,9 @@ websitePublicRoute.post("/:slug/enquiry", bodyLimit({ maxSize: 32 * 1024, onErro
   const got = await captureLead(site.leadToken, { ...parsed.lead, message: message ? message.slice(0, 2000) : null });
   if (got === null) return notFound(c);
   if ("limited" in got) return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);
+  // Juris growth (22 Dec 2026): a lead sent twice is thanked; a JurisPrime one without consent is asked for it.
+  if ("test" in got || "already" in got) return c.json({ ok: true });
+  if ("refused" in got) return c.json({ error: got.refused }, 400);
   if (got.assignedTo) {
     void notifyNewLead(got.assignedTo.id, `New lead from the website: ${parsed.lead.name}`).catch((err) =>
       console.error("[website] could not alert the agent:", err instanceof Error ? err.message : err)
