@@ -15,6 +15,7 @@ import type {
   CustomerFilter,
   CustomersPage,
   DeskBoard,
+  DeskConflicts,
   DeskFile,
   DeskService,
   LaneId,
@@ -2835,7 +2836,8 @@ export type DeskFileFields = Partial<{
   notes: string | null;
 }>;
 export type DeskServiceFields = Partial<Omit<DeskService, "id" | "lane">>;
-export type DeskMove = { kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string };
+/** `toldAt`: when "Tell the client" sent this move's sentence (22 Dec 2026); absent on older answers. */
+export type DeskMove = { kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string; toldAt?: string | null };
 
 export function getDesk(slug: BusinessSlug): Promise<DeskBoard> {
   return request(`/api/organizations/${slug}/desk`);
@@ -2885,6 +2887,20 @@ export function reopenDeskFile(slug: BusinessSlug, id: string): Promise<DeskFile
 /** A plain list, oldest first. */
 export function deskFileHistory(slug: BusinessSlug, id: string): Promise<DeskMove[]> {
   return request(`/api/organizations/${slug}/desk/files/${id}/history`);
+}
+
+/**
+ * JurisPrime only (22 Dec 2026): who in the family carries a legal file's other
+ * party's name — its saved one, or `name` typed but not saved yet.
+ */
+export function deskConflicts(slug: BusinessSlug, id: string, name?: string): Promise<DeskConflicts> {
+  const query = name === undefined ? "" : `?name=${encodeURIComponent(name)}`;
+  return request(`/api/organizations/${slug}/desk/files/${id}/conflicts${query}`);
+}
+
+/** JurisPrime only (22 Dec 2026): sends the words in the client's chat, inside WhatsApp's 24 hours. */
+export function tellDeskClient(slug: BusinessSlug, id: string, text: string): Promise<{ sent: true }> {
+  return request(`/api/organizations/${slug}/desk/files/${id}/tell-client`, { method: "POST", body: JSON.stringify({ text }) });
 }
 
 /**

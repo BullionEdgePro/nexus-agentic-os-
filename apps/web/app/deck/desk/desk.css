@@ -92,6 +92,12 @@
 .desk-pay-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0; font-size: 14px; overflow-wrap: anywhere; }
 .desk-docs { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .desk-detail .kit-pill:disabled { opacity: .45; cursor: not-allowed; }
+/* JurisPrime (22 Dec 2026): the conflict search's answer under the other party, and Tell the client. */
+.desk-conflicts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 2px 0 6px; font-size: 13.5px; }
+.desk-conflicts p { margin: 0; }
+.desk-conflict-list { margin: 0; padding: 8px 10px; list-style: none; display: flex; flex-direction: column; gap: 4px; border-radius: var(--r); background: var(--pebble); color: var(--ink); }
+.desk-tell textarea { width: 100%; font: inherit; padding: 7px 10px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); }
+.desk-tell p { margin: 4px 0 8px; }
 
 .desk-closed ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
 

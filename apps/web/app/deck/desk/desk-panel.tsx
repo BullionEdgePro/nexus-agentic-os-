@@ -1,9 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { deskFor, LANES, type BusinessSlug, type DeskBoard, type DeskFile, type DeskService, type LaneId } from "@nexus/shared";
+import {
+  deskFor,
+  inJurisPrimeFamily,
+  isLawyerLane,
+  LANES,
+  type BusinessSlug,
+  type DeskBoard,
+  type DeskConflicts,
+  type DeskFile,
+  type DeskService,
+  type LaneId,
+} from "@nexus/shared";
 import {
   closeDeskFile,
+  deskConflicts,
   deskFileHistory,
   getContact,
   getContacts,
@@ -15,6 +27,7 @@ import {
   openDeskFile,
   readableError,
   reopenDeskFile,
+  tellDeskClient,
   updateDeskFile,
   viewingAs,
   type ContactDetail,
@@ -81,6 +94,12 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
   const requestId = useRef(0);
   const historyFor = useRef<string | null>(null);
   const searchId = useRef(0);
+  // JurisPrime's tools in the file window (22 Dec 2026): the conflict search and
+  // Tell the client. ABR's desk does without, as before.
+  const jurisPrime = inJurisPrimeFamily(slug);
+  const [conflicts, setConflicts] = useState<DeskConflicts | null>(null);
+  const [conflictsProblem, setConflictsProblem] = useState<string | null>(null);
+  const conflictsAsked = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -215,6 +234,39 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
     },
     [slug, load]
   );
+
+  /** Asks who in the family carries this name; an answer to an older question is dropped. */
+  const checkConflicts = useCallback(
+    (fileId: string, name?: string) => {
+      const asked = ++conflictsAsked.current;
+      setConflicts(null);
+      setConflictsProblem(null);
+      deskConflicts(slug, fileId, name)
+        .then((found) => {
+          if (asked === conflictsAsked.current) setConflicts(found);
+        })
+        .catch((err) => {
+          // Never "no match" when nobody was asked.
+          if (asked === conflictsAsked.current) setConflictsProblem(`Could not check past clients: ${readableError(err)}`);
+        });
+    },
+    [slug]
+  );
+
+  // A legal file's saved other party is checked when its window opens, and again once it changes.
+  const openedFile = opened && board ? board.files.find((f) => f.id === opened.id) ?? null : null;
+  const checkId = jurisPrime && openedFile && isLawyerLane(openedFile.lane) && openedFile.otherParty ? openedFile.id : null;
+  const checkName = openedFile?.otherParty ?? null;
+  // Another file's answer never shows in this one's window.
+  const openedId = opened?.id ?? null;
+  useEffect(() => {
+    conflictsAsked.current += 1;
+    setConflicts(null);
+    setConflictsProblem(null);
+  }, [openedId]);
+  useEffect(() => {
+    if (checkId) checkConflicts(checkId);
+  }, [checkId, checkName, checkConflicts]);
 
   if (!desk || !lane) return null;
 
@@ -432,6 +484,12 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
           canEdit={canEdit}
           isAdmin={isAdmin}
           onDismiss={() => setOpened(null)}
+          growth={jurisPrime ? {
+            conflicts,
+            conflictsProblem,
+            onCheckConflicts: (name) => checkConflicts(current.id, name || undefined),
+            onTell: (text) => fromWindow(current, () => tellDeskClient(slug, current.id, text), "Sent in their chat."),
+          } : null}
           onSave={(fields: DeskFileFields) => fromWindow(current, () => updateDeskFile(slug, current.id, fields), "Saved.")}
           onMove={(to) =>
             void move(current.id, current.step, to)

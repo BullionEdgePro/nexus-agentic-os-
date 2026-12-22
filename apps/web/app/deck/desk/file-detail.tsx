@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { isLawyerLane, LANES, type DeskFile, type DeskService } from "@nexus/shared";
+import { isLawyerLane, LANES, type DeskConflictMatch, type DeskConflicts, type DeskFile, type DeskService } from "@nexus/shared";
 import type { DeskFileFields, DeskMove } from "@/lib/api";
 import { CardWindow } from "../../kit/card-window";
 import { MONEY_HELP, toAed } from "../workflow/board/add-card";
@@ -161,6 +161,36 @@ function historyLine(move: DeskMove, lane: DeskFile["lane"]): string {
   return `${what} by ${move.by} · ${when}`;
 }
 
+/**
+ * JurisPrime's tools in the window (22 Dec 2026): the conflict search's answer
+ * (null while it is asked) and Tell the client. ABR's desk and any other pass
+ * none, and the window is as it was.
+ * Spec: docs/superpowers/specs/2026-12-22-juris-growth-design.md §2
+ */
+export type FileGrowth = {
+  conflicts: DeskConflicts | null;
+  /** Why the last check could not be made; never shown as "no match". */
+  conflictsProblem?: string | null;
+  /** Ask again, for the other party as typed. */
+  onCheckConflicts: (name: string) => void;
+  /** Resolves true once it was sent. */
+  onTell: (text: string) => Promise<boolean>;
+};
+
+function conflictLine(m: DeskConflictMatch): string {
+  const who = m.how === "client" ? `${m.name} is a client` : `${m.name} is the other party on a file`;
+  const where = [m.business, m.laneName, m.step, m.openedOn ? `opened ${dayMonth(m.openedOn)}` : null, m.closed ? "closed" : null]
+    .filter(Boolean)
+    .join(", ");
+  return `Possible conflict: ${who} (${where}).`;
+}
+
+/** The step's client sentence, after a greeting with the client's first name. */
+export function tellWords(name: string | null, plain: string): string {
+  const first = (name ?? "").trim().split(/\s+/)[0];
+  return `Hi ${first || "there"},\n${plain}`;
+}
+
 export function FileDetail({
   file,
   services,
@@ -178,6 +208,7 @@ export function FileDetail({
   onReopen,
   onCopy,
   onDismiss,
+  growth = null,
 }: {
   file: DeskFile;
   /** The business's services; the picker offers the lane's active ones. */
@@ -200,6 +231,8 @@ export function FileDetail({
   onReopen: () => void;
   onCopy: (text: string) => void;
   onDismiss: () => void;
+  /** JurisPrime only: the conflict search and Tell the client. */
+  growth?: FileGrowth | null;
 }) {
   const lane = LANES[file.lane];
   const [draft, setDraft] = useState<FileDraft>(() => draftOf(file));
@@ -275,6 +308,23 @@ export function FileDetail({
     });
   };
   const has = (doc: string) => received.some((d) => sameDocument(d, doc));
+
+  // Tell the client: offered after a move, with that step's sentence written in.
+  const lastMove = history && history.length > 0 ? history[history.length - 1] : null;
+  const toldStep = lastMove?.kind === "move" ? lane.steps.find((s) => s.id === lastMove.to) ?? null : null;
+  const [tellText, setTellText] = useState<string | null>(null);
+  const [telling, setTelling] = useState(false);
+  async function tell() {
+    if (!growth || !toldStep) return;
+    const text = (tellText ?? tellWords(file.contact.name, toldStep.plain)).trim();
+    if (!text) return;
+    setTelling(true);
+    try {
+      if (await growth.onTell(text)) setTellText(null);
+    } finally {
+      setTelling(false);
+    }
+  }
 
   return (
     <CardWindow open title={name} onClose={onDismiss} origin={origin}>
@@ -415,6 +465,30 @@ export function FileDetail({
             <section className="wf-window-part wf-board-fields">
               <h3>Conflict check and engagement</h3>
               {field("otherParty", "Other party")}
+              {growth && (file.otherParty || draft.otherParty.trim()) ? (
+                <div className="desk-conflicts" role="status">
+                  {growth.conflictsProblem ? (
+                    <p className="wf-board-empty">{growth.conflictsProblem}</p>
+                  ) : growth.conflicts === null ? (
+                    <p className="wf-board-empty">
+                      {file.otherParty ? "Checking past clients…" : "Press Check to look for this name among past clients."}
+                    </p>
+                  ) : growth.conflicts.matches.length === 0 ? (
+                    <p className="wf-window-sub">No match among past clients.</p>
+                  ) : (
+                    <ul className="desk-conflict-list">
+                      {growth.conflicts.matches.map((m, i) => (
+                        <li key={i} dir="auto">
+                          {conflictLine(m)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <button type="button" className="kit-pill quiet" onClick={() => growth.onCheckConflicts(draft.otherParty.trim())}>
+                    {growth.conflicts === null && !file.otherParty ? "Check" : "Check again"}
+                  </button>
+                </div>
+              ) : null}
               <label className="wf-board-flag">
                 <input type="checkbox" checked={draft.conflictChecked} onChange={(e) => set("conflictChecked", e.target.checked)} />
                 {" Conflict check done"}
@@ -447,6 +521,30 @@ export function FileDetail({
             </section>
           )}
         </fieldset>
+
+        {growth && !closed && toldStep && lastMove ? (
+          <section className="wf-window-part desk-tell">
+            <h3>Tell the client</h3>
+            {lastMove.toldAt ? (
+              <p className="wf-window-sub">Client told {dayMonth(lastMove.toldAt)} that the file is on {toldStep.name}.</p>
+            ) : (
+              <>
+                <textarea
+                  aria-label="Message to the client"
+                  rows={3}
+                  dir="auto"
+                  value={tellText ?? tellWords(file.contact.name, toldStep.plain)}
+                  onChange={(e) => setTellText(e.target.value)}
+                  disabled={!canEdit}
+                />
+                <p className="wf-board-empty">Goes in their WhatsApp chat, only within 24 hours of their last message.</p>
+                <button type="button" className="btn" disabled={!canEdit || telling} onClick={() => void tell()}>
+                  Send in their chat
+                </button>
+              </>
+            )}
+          </section>
+        ) : null}
 
         <section className="wf-window-part">
           <h3>History</h3>
