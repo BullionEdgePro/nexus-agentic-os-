@@ -423,3 +423,32 @@
   .dash-brand[data-shape="wide"] .dash-brand-logo { height: 36px; max-width: 150px; }
   .dash-brand[data-shape="square"] .dash-brand-logo { height: 44px; width: 44px; }
 }
+
+/* ---- where clients come from (22 Dec 2026): JurisPrime's owner only ---- */
+.dash-where { display: grid; gap: 14px; }
+.dash-where-hint { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--dash-sky-soft); border: 1px solid var(--dash-sky-edge); color: #0B4F72; font-size: 13px; font-weight: 600; }
+.dash-where-scroll { overflow-x: auto; }
+.dash-where-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dash-where-table th, .dash-where-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--dash-line); white-space: nowrap; }
+.dash-where-table thead th { font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--dash-muted); }
+.dash-where-table th[scope="row"], .dash-where-table thead th:first-child { text-align: left; font-weight: 600; color: var(--dash-ink); }
+.dash-where-table tbody th[scope="row"] { display: grid; gap: 5px; min-width: 130px; }
+.dash-where-table tfoot th, .dash-where-table tfoot td { font-weight: 700; border-bottom: 0; }
+.dash-where-table.compact th, .dash-where-table.compact td { padding: 6px 8px; font-size: 12px; }
+.dash-where-name { display: block; }
+.dash-where-more { margin: 0; }
+.dash-where-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.dash-where-files summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--dash-sky-ink); }
+.dash-where-files ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.dash-where-files li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--dash-sub); border: 1px solid var(--dash-line); }
+.dash-where-files li > span { display: grid; gap: 2px; min-width: 0; }
+.dash-where-files strong { font-size: 13px; color: var(--dash-ink); }
+.dash-where-files small { font-size: 12px; color: var(--dash-muted); }
+.dash-spend-cell { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dash-muted); }
+.dash-spend-cell input {
+  width: 96px; font: inherit; font-size: 13px; text-align: right; color: var(--dash-ink); padding: 6px 8px;
+  border-radius: 10px; border: 1px solid rgba(15, 23, 42, .12); background: rgba(255, 255, 255, .8);
+}
+.dash-spend-cell input:focus-visible { outline: 2px solid var(--dash-sky); outline-offset: 1px; }
+[data-theme="dark"] .dash-where-hint { background: rgba(28, 158, 235, .12); border-color: rgba(28, 158, 235, .3); color: #7DD3FC; }
+[data-theme="dark"] .dash-spend-cell input { background-color: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .12); }

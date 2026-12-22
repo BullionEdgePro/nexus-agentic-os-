@@ -4749,6 +4749,25 @@ export function getDashboard(slug: BusinessSlug, days: number): Promise<{ dashbo
 export function getDeskDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").DeskDashboard }> {
   return request(`/api/organizations/${slug}/desk/dashboard?days=${days}`);
 }
+/** Where clients come from (22 Dec 2026): a JurisPrime business's figures per ad platform, the owner's only. */
+export function getWhereClientsComeFrom(slug: BusinessSlug, period: import("@nexus/shared").GrowthPeriod): Promise<{ growth: import("@nexus/shared").WhereClientsComeFrom }> {
+  return request(`/api/organizations/${slug}/desk/growth?period=${period}`);
+}
+export type AdSpendEntry = { month: string; platform: import("@nexus/shared").SpendPlatform; amountAed: number; updatedAt: string };
+/** The monthly ad spend an admin entered, newest month first. */
+export function getAdSpend(slug: BusinessSlug): Promise<{ spend: AdSpendEntry[] }> {
+  return request(`/api/organizations/${slug}/desk/ad-spend`);
+}
+export function saveAdSpend(slug: BusinessSlug, month: string, platform: import("@nexus/shared").SpendPlatform, amountAed: number | string): Promise<{ entry: AdSpendEntry }> {
+  return request(`/api/organizations/${slug}/desk/ad-spend`, { method: "PUT", body: JSON.stringify({ month, platform, amountAed }) });
+}
+export function removeAdSpend(slug: BusinessSlug, month: string, platform: import("@nexus/shared").SpendPlatform): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/desk/ad-spend/${month}/${platform}`, { method: "DELETE" });
+}
+/** One of the ad files (offline conversions, audience lists) as a CSV download. */
+export function downloadAdFile(slug: BusinessSlug, file: import("@nexus/shared").AdFile, period: import("@nexus/shared").GrowthPeriod): Promise<void> {
+  return downloadExport(`/api/organizations/${slug}/desk/ad-files/${file}?period=${period}`, `${file}.csv`);
+}
 /** Zipicka's and ABR's dashboard, REM style (19 Dec 2026): a chat business's cards. */
 export function getChatDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").ChatDashboard }> {
   return request(`/api/organizations/${slug}/chat-dashboard?days=${days}`);

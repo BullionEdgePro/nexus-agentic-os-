@@ -18,8 +18,15 @@ mock.module(new URL("../../../packages/agents/src/anthropic-text.ts", import.met
   exports: { completeText: async () => JSON.stringify({ id: routedTo, days: 30 }) },
 });
 mock.module("@nexus/leads", { exports: { scoreLead: () => ({ score: 0, category: "cold" }) } });
+// Where clients come from (22 Dec 2026): the copilot answers from the same read as the card.
+let growth = null;
+let growthCalls = [];
 mock.module("@nexus/db", {
   exports: {
+    whereClientsComeFrom: async (...args) => {
+      growthCalls.push(args);
+      return growth;
+    },
     getPool: () => ({
       query: async (sql, params) => {
         log.push({ sql, params });
@@ -96,4 +103,75 @@ test("unpaid quotes and stuck files count every file, not the 20 listed (final r
     (await askCopilot(ORG, "stuck?")).answer,
     "22 files stuck for 7 days or more. The longest is Client 0, 30 days. The first 20 are listed."
   );
+});
+
+// ---------------------------------------------------------------------------
+// Where clients come from (22 Dec 2026): JurisPrime only, from the card's own read.
+// ---------------------------------------------------------------------------
+
+const platformRow = (platform, name, over) => ({
+  platform, name, leads: 0, filesOpened: 0, paidFiles: 0, feesAed: 0, spendAed: 0, costPerLeadAed: null,
+  costPerClientAed: null, medianContactMinutes: null, unpaid3: 0, unpaid14: 0, ...over,
+});
+const figures = (over = {}) => ({
+  period: "days", periodName: "Last 30 days", from: "x", to: "y", months: ["2026-12-01"],
+  platforms: [
+    platformRow("google", "Google", { leads: 4, paidFiles: 2, feesAed: 5300, spendAed: 1000, costPerLeadAed: 250, costPerClientAed: 500 }),
+    platformRow("meta", "Meta", { leads: 2, paidFiles: 2, feesAed: 3400, spendAed: 500, costPerLeadAed: 250, costPerClientAed: 250 }),
+    platformRow("tiktok", "TikTok", { leads: 1, spendAed: 300, costPerLeadAed: 300 }),
+    platformRow("linkedin", "LinkedIn", {}),
+    platformRow("other", "Organic / other", { leads: 1 }),
+  ],
+  total: platformRow("all", "All", { leads: 8, paidFiles: 4, feesAed: 8700, spendAed: 1800, costPerLeadAed: 225, costPerClientAed: 450 }),
+  lanes: [], crossSell: { clients: 3, crossSold: 1, rate: 0.33 }, spendEntered: true, ...over,
+});
+
+beforeEach(() => {
+  growth = figures();
+  growthCalls = [];
+});
+
+test("cost per client and where clients come from: any business outside the JurisPrime family is told so, and nothing is read", async () => {
+  for (const other of ["sfs-international", "abr", "zipicka"]) {
+    slug = other;
+    for (const id of ["cost_per_client", "where_clients_come_from"]) {
+      routedTo = id;
+      const reply = await askCopilot(ORG, "where do my clients come from?");
+      assert.equal(reply.matched, true, id);
+      assert.equal(reply.answer, "This is only for Juris Prime.", `${other} ${id}`);
+      assert.deepEqual(reply.rows, []);
+    }
+  }
+  assert.equal(growthCalls.length, 0);
+});
+
+test("cost per client by platform answers from the card's figures, for the days asked", async () => {
+  slug = "juris-prime";
+  routedTo = "cost_per_client";
+  const reply = await askCopilot(ORG, "what does a paying client cost us per platform?");
+  assert.deepEqual(growthCalls[0], [ORG, { days: 30 }]);
+  assert.equal(
+    reply.answer,
+    "Last 30 days: Google AED 500 per paying client (2 paid, AED 1,000 spent); Meta AED 250 per paying client (2 paid, AED 500 spent); " +
+      "TikTok AED 300 spent, no paying client yet. Overall AED 450 per paying client."
+  );
+  assert.deepEqual(reply.rows[0], { platform: "Google", spendAed: 1000, leads: 4, paidClients: 2, costPerLeadAed: 250, costPerClientAed: 500 });
+  assert.equal(reply.rows.length, 5);
+
+  growth = figures({ spendEntered: false });
+  assert.match((await askCopilot(ORG, "cost per client?")).answer, /^No ad spend entered for the last 30 days/);
+});
+
+test("where clients come from counts leads per platform and says where the paying clients came from", async () => {
+  slug = "juris-prime-legal";
+  routedTo = "where_clients_come_from";
+  const reply = await askCopilot(ORG, "where do clients come from?");
+  assert.equal(
+    reply.answer,
+    "Last 30 days: 8 leads — Google 4, Meta 2, TikTok 1, Organic / other 1. 4 paid files, AED 8,700 collected; most paid files came from Google (2)."
+  );
+  assert.deepEqual(reply.rows[1], { platform: "Meta", leads: 2, filesOpened: 0, paidFiles: 2, feesAed: 3400 });
+
+  growth = figures({ total: platformRow("all", "All", {}), platforms: figures().platforms.map((p) => ({ ...p, leads: 0, paidFiles: 0 })) });
+  assert.equal((await askCopilot(ORG, "where?")).answer, "No leads or paid clients in the last 30 days.");
 });

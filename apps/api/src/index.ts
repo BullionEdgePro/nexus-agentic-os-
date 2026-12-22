@@ -51,6 +51,7 @@ import { forecastsRoute } from "./routes/forecasts.js";
 import { workflowAuditRoute } from "./routes/workflow-audit.js";
 import { workflowBoardRoute } from "./routes/workflow-board.js";
 import { clientDeskRoute } from "./routes/client-desk.js";
+import { jurisGrowthRoute } from "./routes/juris-growth.js";
 import { chatDashboardRoute } from "./routes/chat-dashboard.js";
 import { searchRoute } from "./routes/search.js";
 import { meRoute } from "./routes/me.js";
@@ -389,6 +390,8 @@ app.route("/api/organizations", websiteRoute);
 app.route("/api/organizations", calendarRoute);
 app.route("/api/organizations", agreementsRoute);
 app.route("/api/organizations", clientDeskRoute);
+// Where clients come from, ad spend and ad files: JurisPrime's owner only (22 Dec 2026).
+app.route("/api/organizations", jurisGrowthRoute);
 // Zipicka's and ABR's dashboard (19 Dec 2026): reads only, in the tenant scope.
 app.route("/api/organizations", chatDashboardRoute);
 // What this business says in its own words (045). Mounted here for the same

@@ -1,7 +1,7 @@
 import { completeText } from "./anthropic-text.js";
-import { getPool } from "@nexus/db";
+import { getPool, whereClientsComeFrom } from "@nexus/db";
 import { scoreLead } from "@nexus/leads";
-import { deskFor, LANES, QUOTE_EXPIRES_DAYS, STUCK_DAYS, type LaneId } from "@nexus/shared";
+import { deskFor, inJurisPrimeFamily, LANES, QUOTE_EXPIRES_DAYS, STUCK_DAYS, type LaneId } from "@nexus/shared";
 
 /**
  * Ask a question about a business in plain language.
@@ -56,6 +56,17 @@ async function hasDesk(organizationId: string): Promise<boolean> {
   const { rows } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
   return rows[0] ? deskFor(rows[0].slug) !== null : false;
 }
+
+/** A JurisPrime-only question asked of any other business (22 Dec 2026). */
+const NOT_JURIS = { answer: "This is only for Juris Prime.", rows: [] };
+
+/** Whether this business is one of the two JurisPrime businesses, read from its slug. */
+async function isJurisPrime(organizationId: string): Promise<boolean> {
+  const { rows } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+  return rows[0] ? inJurisPrimeFamily(rows[0].slug) : false;
+}
+
+const aed = (n: number) => `AED ${Math.round(n).toLocaleString("en-US")}`;
 
 /** Said when the whole count is more than the rows listed. */
 const listedOf = (total: number, listed: number) => (total > listed ? ` The first ${listed} are listed.` : "");
@@ -546,6 +557,69 @@ const QUESTIONS: Question[] = [
           dueOn: row.due_on,
           overdue: row.overdue ? "yes" : "no",
         })),
+      };
+    },
+  },
+  // Where clients come from (22 Dec 2026), JurisPrime only: answered from the
+  // same read as the dashboard card, so the two never disagree. Counts and
+  // money per platform only: never a client, a matter or a service.
+  {
+    id: "cost_per_client",
+    describes: "Cost per paying client by ad platform (Google, Meta, TikTok, LinkedIn): ad spend over paid clients",
+    run: async (organizationId, days) => {
+      if (!(await isJurisPrime(organizationId))) return NOT_JURIS;
+      const g = await whereClientsComeFrom(organizationId, { days });
+      const rows = g.platforms.map((p) => ({
+        platform: p.name,
+        spendAed: p.spendAed,
+        leads: p.leads,
+        paidClients: p.paidFiles,
+        costPerLeadAed: p.costPerLeadAed,
+        costPerClientAed: p.costPerClientAed,
+      }));
+      if (!g.spendEntered) {
+        return {
+          answer:
+            `No ad spend entered for the last ${days} days, so a paying client's cost cannot be worked out ` +
+            `(${g.total.paidFiles} paid file${g.total.paidFiles === 1 ? "" : "s"}). ` +
+            `An admin enters spend on the dashboard's "Where clients come from" card.`,
+          rows,
+        };
+      }
+      const parts = g.platforms
+        .filter((p) => p.spendAed > 0)
+        .map((p) =>
+          p.costPerClientAed != null
+            ? `${p.name} ${aed(p.costPerClientAed)} per paying client (${p.paidFiles} paid, ${aed(p.spendAed)} spent)`
+            : `${p.name} ${aed(p.spendAed)} spent, no paying client yet`
+        );
+      const overall = g.total.costPerClientAed != null ? ` Overall ${aed(g.total.costPerClientAed)} per paying client.` : "";
+      return { answer: `Last ${days} days: ${parts.join("; ")}.${overall}`, rows };
+    },
+  },
+  {
+    id: "where_clients_come_from",
+    describes: "Where clients come from: leads, files and paid clients by ad platform",
+    run: async (organizationId, days) => {
+      if (!(await isJurisPrime(organizationId))) return NOT_JURIS;
+      const g = await whereClientsComeFrom(organizationId, { days });
+      const rows = g.platforms.map((p) => ({
+        platform: p.name,
+        leads: p.leads,
+        filesOpened: p.filesOpened,
+        paidFiles: p.paidFiles,
+        feesAed: p.feesAed,
+      }));
+      if (g.total.leads === 0 && g.total.paidFiles === 0) return { answer: `No leads or paid clients in the last ${days} days.`, rows };
+      const byLeads = g.platforms.filter((p) => p.leads > 0).map((p) => `${p.name} ${p.leads}`);
+      const top = [...g.platforms].sort((a, b) => b.paidFiles - a.paidFiles)[0];
+      const paid =
+        g.total.paidFiles > 0
+          ? ` ${g.total.paidFiles} paid file${g.total.paidFiles === 1 ? "" : "s"}, ${aed(g.total.feesAed)} collected; most paid files came from ${top!.name} (${top!.paidFiles}).`
+          : " No paid files yet.";
+      return {
+        answer: `Last ${days} days: ${g.total.leads} lead${g.total.leads === 1 ? "" : "s"}${byLeads.length ? ` — ${byLeads.join(", ")}` : ""}.${paid}`,
+        rows,
       };
     },
   },

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   DASH_PERIODS,
   changePct,
   greetingAt,
+  inJurisPrimeFamily,
   type BusinessSlug,
   type DashPeriod,
   type DeskActivityKind,
@@ -16,6 +17,7 @@ import { getDeskDashboard, readableError } from "@/lib/api";
 import { Avatar } from "@/app/kit/avatar";
 import { CardHead, Empty, Info, Spark, aed, ago, duration, plural } from "./rem-dashboard";
 import { BusinessBrand } from "./business-brand";
+import { WhereClientsSection } from "./where-clients";
 
 /**
  * Juris Prime's dashboard, REM style (19 Dec 2026): what needs you now, seven
@@ -88,6 +90,8 @@ export function DeskDashboardView(props: {
   refreshing?: boolean;
   autoRefresh?: boolean;
   onAutoRefresh?: (on: boolean) => void;
+  /** Where clients come from (22 Dec 2026): a JurisPrime business's owner only. */
+  growth?: ReactNode;
 }) {
   const { data: d, now } = props;
   const [kind, setKind] = useState<DeskActivityKind | "all">("all");
@@ -361,6 +365,9 @@ export function DeskDashboardView(props: {
         )}
       </section>
 
+      {/* ---- where clients come from: the owner's, JurisPrime only ---- */}
+      {props.growth ?? null}
+
       {/* ---- funnel · month ---- */}
       <div className="dash-grid-2">
         <section className="dash-card">
@@ -479,6 +486,8 @@ export function DeskDashboard({ slug, owner = false }: { slug: BusinessSlug; own
         onRefresh={() => void load(days)}
         autoRefresh={auto}
         onAutoRefresh={setAuto}
+        // Ad spend and ad files are the owner's: never staff, "View as staff" or ABR's desk.
+        growth={owner && inJurisPrimeFamily(slug) ? <WhereClientsSection slug={slug} /> : undefined}
       />
     </>
   );
