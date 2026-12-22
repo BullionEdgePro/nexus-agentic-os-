@@ -30,6 +30,7 @@ const money = (v: number | null) => (v == null || v === 0 ? DASH : aed(v));
 const minutes = (v: number | null) => (v == null ? DASH : duration(v * 60));
 const count = (v: number) => v.toLocaleString("en-US");
 const PLATFORM_TONE: Record<string, string> = { google: "#4285F4", meta: "#6366F1", tiktok: "#14B8A6", linkedin: "#0A66C2", other: "#94A3B8" };
+type AudiencePlatform = "google" | "meta";
 const AD_FILE_ORDER: AdFile[] = ["google-conversions", "meta-conversions", "audience-r3", "audience-r4", "audience-r6", "audience-r7", "audience-exclusion"];
 
 /** The business's recent months, newest first (YYYY-MM), in Dubai's own time. */
@@ -55,8 +56,9 @@ export function WhereClientsCard(props: {
   data: WhereClientsComeFrom | null;
   period: GrowthPeriod;
   onPeriod: (p: GrowthPeriod) => void;
-  onDownload: (file: AdFile) => void;
-  downloading?: AdFile | null;
+  onDownload: (file: AdFile, platform?: AudiencePlatform) => void;
+  /** The file being made: "<file>" or "<file>:<platform>". */
+  downloading?: string | null;
   spendOpen: boolean;
   onToggleSpend: () => void;
   /** The spend grid, shown when open. */
@@ -233,9 +235,26 @@ export function WhereClientsCard(props: {
                 <small>{AD_FILES[file].about}</small>
                 <small>Upload in: {AD_FILES[file].upload}</small>
               </span>
-              <button type="button" className="dash-btn quiet small" disabled={props.downloading === file} onClick={() => props.onDownload(file)}>
-                {props.downloading === file ? "Preparing…" : "Download"}
-              </button>
+              {file.startsWith("audience-") ? (
+                // Google and Meta hash a phone differently, so each list comes in each one's own form.
+                <span className="dash-where-pair">
+                  {(["google", "meta"] as const).map((platform) => (
+                    <button
+                      key={platform}
+                      type="button"
+                      className="dash-btn quiet small"
+                      disabled={props.downloading === `${file}:${platform}`}
+                      onClick={() => props.onDownload(file, platform)}
+                    >
+                      {props.downloading === `${file}:${platform}` ? "Preparing…" : platform === "google" ? "For Google" : "For Meta"}
+                    </button>
+                  ))}
+                </span>
+              ) : (
+                <button type="button" className="dash-btn quiet small" disabled={props.downloading === file} onClick={() => props.onDownload(file)}>
+                  {props.downloading === file ? "Preparing…" : "Download"}
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -328,7 +347,7 @@ export function WhereClientsSection({ slug }: { slug: BusinessSlug }) {
   const [spendOpen, setSpendOpen] = useState(false);
   const [entries, setEntries] = useState<AdSpendEntry[]>([]);
   const [saving, setSaving] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState<AdFile | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
 
   const load = useCallback(
     (p: GrowthPeriod) =>
@@ -375,11 +394,11 @@ export function WhereClientsSection({ slug }: { slug: BusinessSlug }) {
     }
   };
 
-  const download = async (file: AdFile) => {
-    setDownloading(file);
+  const download = async (file: AdFile, platform?: AudiencePlatform) => {
+    setDownloading(platform ? `${file}:${platform}` : file);
     try {
-      await downloadAdFile(slug, file, period);
-      setNotice(`${AD_FILES[file].label}: downloaded.`);
+      await downloadAdFile(slug, file, period, platform);
+      setNotice(`${AD_FILES[file].label}${platform ? (platform === "google" ? " (Google)" : " (Meta)") : ""}: downloaded.`);
       setProblem("");
     } catch (err) {
       setProblem(readableError(err, "That file could not be made."));
@@ -393,7 +412,7 @@ export function WhereClientsSection({ slug }: { slug: BusinessSlug }) {
       data={data}
       period={period}
       onPeriod={setPeriod}
-      onDownload={(f) => void download(f)}
+      onDownload={(f, p) => void download(f, p)}
       downloading={downloading}
       spendOpen={spendOpen}
       onToggleSpend={() => setSpendOpen((o) => !o)}

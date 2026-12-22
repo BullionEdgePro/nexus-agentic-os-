@@ -164,13 +164,20 @@ test("an ad file downloads as CSV with a generic dated name, and the export is l
   assert.match(logs[0][1], /ad file/i);
 });
 
-test("an audience file is hashes only, from the list asked for; an unknown file is a 404", async () => {
+test("an audience file is hashes only, from the list asked for, in the platform's own form; an unknown file is a 404", async () => {
   answers.audienceRows = [{ phone: "971500000101", email: "A@B.ae" }];
-  const res = await send(ADMIN, "GET", "/juris-prime-legal/desk/ad-files/audience-r4");
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-disposition"), /jp-audience-r4-quoted-/);
   const sha = (s) => createHash("sha256").update(s).digest("hex");
-  assert.equal(await res.text(), `phone_sha256,email_sha256\r\n${sha("971500000101")},${sha("a@b.ae")}\r\n`);
+  const res = await send(ADMIN, "GET", "/juris-prime-legal/desk/ad-files/audience-r4?for=meta");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition"), /jp-audience-r4-quoted-meta-/);
+  assert.equal(await res.text(), `phone,email\r\n${sha("971500000101")},${sha("a@b.ae")}\r\n`);
+  const google = await send(ADMIN, "GET", "/juris-prime-legal/desk/ad-files/audience-r4?for=google");
+  assert.match(google.headers.get("content-disposition"), /jp-audience-r4-quoted-google-/);
+  assert.equal(await google.text(), `Email,Phone\r\n${sha("a@b.ae")},${sha("+971500000101")}\r\n`);
+  // An audience needs its platform: the two hash the phone differently.
+  const unsaid = await send(ADMIN, "GET", "/juris-prime-legal/desk/ad-files/audience-r4");
+  assert.equal(unsaid.status, 400);
+  assert.match((await unsaid.json()).error, /Google or Meta/);
   assert.deepEqual(calls[0][1].slice(0, 2), [JPL.id, "r4"]);
   assert.equal((await send(ADMIN, "GET", "/juris-prime/desk/ad-files/everyone")).status, 404);
 });

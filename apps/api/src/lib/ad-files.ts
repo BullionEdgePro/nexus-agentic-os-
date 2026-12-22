@@ -21,8 +21,14 @@ import { AD_FILES, type AdFile } from "@nexus/shared";
 
 export { AD_FILES, isAdFile, type AdFile } from "@nexus/shared";
 
-export function adFileName(file: AdFile, on: Date): string {
-  return `${AD_FILES[file].name}-${on.toISOString().slice(0, 10)}.csv`;
+/** Which platform an audience list is shaped for: the two hash a phone differently (22 Dec 2026). */
+export type AudiencePlatform = "google" | "meta";
+export function isAudiencePlatform(v: unknown): v is AudiencePlatform {
+  return v === "google" || v === "meta";
+}
+
+export function adFileName(file: AdFile, on: Date, platform?: AudiencePlatform): string {
+  return `${AD_FILES[file].name}${platform ? `-${platform}` : ""}-${on.toISOString().slice(0, 10)}.csv`;
 }
 
 export function sha256Hex(text: string): string {
@@ -33,6 +39,17 @@ export function sha256Hex(text: string): string {
 export function hashPhone(raw: string | null | undefined): string {
   const digits = (raw ?? "").replace(/\D/g, "");
   return digits.length >= 6 ? sha256Hex(digits) : "";
+}
+
+/**
+ * SHA-256 of the phone in E.164 (a plus, then the digits): Google Customer
+ * Match hashes it that way, so a digits-only hash would match nobody there.
+ * A leading 00 is the international prefix, not part of the number.
+ */
+export function hashPhoneE164(raw: string | null | undefined): string {
+  let digits = (raw ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  return digits.length >= 6 ? sha256Hex(`+${digits}`) : "";
 }
 
 /** SHA-256 of the trimmed, lower-cased email; "" when it is not one. */
@@ -115,16 +132,20 @@ export function metaConversionsCsv(rows: MetaConversion[], now: Date): string {
 
 export type AudienceRow = { phone: string | null; email: string | null };
 
-/** Customer-match format: hashed phone and hashed email, nothing else; one row per person, none blank. */
-export function audienceCsv(rows: AudienceRow[]): string {
+/**
+ * Customer-match format: hashed phone and hashed email, nothing else; one row
+ * per person, none blank. Google's template is "Email,Phone" with the phone
+ * hashed in E.164; Meta's is "phone,email" with the digits hashed.
+ */
+export function audienceCsv(rows: AudienceRow[], platform: AudiencePlatform): string {
   const seen = new Set<string>();
   const out: string[][] = [];
   for (const r of rows) {
-    const pair = [hashPhone(r.phone), hashEmail(r.email)];
+    const pair = platform === "google" ? [hashEmail(r.email), hashPhoneE164(r.phone)] : [hashPhone(r.phone), hashEmail(r.email)];
     const key = pair.join(",");
     if (key === "," || seen.has(key)) continue;
     seen.add(key);
     out.push(pair);
   }
-  return csv(["phone_sha256", "email_sha256"], out);
+  return csv(platform === "google" ? ["Email", "Phone"] : ["phone", "email"], out);
 }

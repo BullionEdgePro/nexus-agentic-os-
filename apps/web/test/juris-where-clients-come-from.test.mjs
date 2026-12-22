@@ -79,7 +79,11 @@ test("the ad files: each says what it is for and where to upload it, and that on
     assert.match(html, new RegExp(label));
   }
   assert.match(html, /hashed/i);
-  assert.equal((html.match(/>Download</g) ?? []).length, 7);
+  // The two paid-client files download as they are; each audience list comes in Google's form and in Meta's,
+  // because the two hash a phone differently (22 Dec 2026).
+  assert.equal((html.match(/>Download</g) ?? []).length, 2);
+  assert.equal((html.match(/>For Google</g) ?? []).length, 5);
+  assert.equal((html.match(/>For Meta</g) ?? []).length, 5);
 });
 
 test("the ad spend grid: recent months by the four ad platforms, with what was entered", () => {

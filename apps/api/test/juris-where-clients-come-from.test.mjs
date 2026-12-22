@@ -24,6 +24,7 @@ import {
   googleConversionsCsv,
   hashEmail,
   hashPhone,
+  hashPhoneE164,
   metaConversionsCsv,
 } from "../src/lib/ad-files.ts";
 
@@ -105,6 +106,10 @@ test("hashes: SHA-256 of the phone's digits and of the trimmed, lower-cased emai
   assert.equal(hashPhone("+971 50-000 0101"), sha("971500000101"));
   assert.equal(hashPhone(null), "");
   assert.equal(hashPhone("n/a"), "");
+  // Google Customer Match hashes the phone in E.164, with the plus (22 Dec 2026).
+  assert.equal(hashPhoneE164("+971 50-000 0101"), sha("+971500000101"));
+  assert.equal(hashPhoneE164("00971500000101"), sha("+971500000101"));
+  assert.equal(hashPhoneE164(null), "");
   assert.equal(hashEmail("  Gus@Example.COM "), sha("gus@example.com"));
   assert.equal(hashEmail(""), "");
   assert.equal(hashEmail("not an email"), "");
@@ -145,19 +150,24 @@ test("Meta's file: Purchase, unix time, value, hashed phone and email, fbc and c
   assert.equal(lines[2], `Purchase,${Date.parse("2026-12-11T08:00:00Z") / 1000},400,AED,${sha("971500000104")},,,ctwa-1`);
 });
 
-test("an audience file is two hash columns and nothing else, one row per person, none blank", () => {
-  const csv = audienceCsv([
+test("an audience file is two hash columns and nothing else, one row per person, none blank, in each platform's own form", () => {
+  const rows = [
     { phone: "971500000101", email: null },
     { phone: "+971 500000101", email: null },
     { phone: null, email: null },
     { phone: null, email: "a@b.ae" },
-  ]);
-  assert.deepEqual(csv.split("\r\n"), ["phone_sha256,email_sha256", `${sha("971500000101")},`, `,${sha("a@b.ae")}`, ""]);
+  ];
+  // Meta: digits only, its own column names.
+  assert.deepEqual(audienceCsv(rows, "meta").split("\r\n"), ["phone,email", `${sha("971500000101")},`, `,${sha("a@b.ae")}`, ""]);
+  // Google Customer Match: its template's column names, the phone hashed with its plus.
+  assert.deepEqual(audienceCsv(rows, "google").split("\r\n"), ["Email,Phone", `,${sha("+971500000101")}`, `${sha("a@b.ae")},`, ""]);
 });
 
 test("file names are generic: what the file is and the date, never a matter or a service", () => {
   const on = new Date("2026-12-22T10:00:00Z");
   assert.equal(adFileName("audience-r4", on), "jp-audience-r4-quoted-2026-12-22.csv");
+  assert.equal(adFileName("audience-r4", on, "google"), "jp-audience-r4-quoted-google-2026-12-22.csv");
+  assert.equal(adFileName("audience-r4", on, "meta"), "jp-audience-r4-quoted-meta-2026-12-22.csv");
   assert.equal(adFileName("google-conversions", on), "jp-google-conversions-2026-12-22.csv");
   for (const f of Object.keys(AD_FILES)) assert.match(adFileName(f, on), /^jp-[a-z0-9-]+-2026-12-22\.csv$/, f);
   assert.deepEqual(Object.keys(AD_FILES).sort(), [
@@ -405,7 +415,7 @@ test("Meta conversions: paid clients with marketing consent who did not opt out,
 });
 
 test("audiences: consent and no opt-out only, the exclusion list all paid clients; hashes and nothing else", db, async () => {
-  const hashes = async (list) => audienceCsv(await lib.audienceRows(ORG, list, NOW));
+  const hashes = async (list) => audienceCsv(await lib.audienceRows(ORG, list, NOW), "meta");
   const lines = async (list) => (await hashes(list)).split("\r\n").filter(Boolean).slice(1);
   assert.deepEqual(await lines("r3"), [`${sha("971500000107")},`], "Quinn is quiet; Rae wrote; Mona's file is a day old");
   assert.deepEqual(await lines("r4"), [`${sha("971500000102")},${sha("gus@example.com")}`], "Gus; Omar gave no marketing consent");
@@ -418,7 +428,7 @@ test("audiences: consent and no opt-out only, the exclusion list all paid client
   );
   for (const list of ["r3", "r4", "r6", "r7", "exclusion"]) {
     const csv = await hashes(list);
-    assert.ok(csv.startsWith("phone_sha256,email_sha256\r\n"), list);
+    assert.ok(csv.startsWith("phone,email\r\n"), list);
     assert.doesNotMatch(csv, /Divorce|custody|Legal|Mona|Gina|971500000/i, list);
   }
 });

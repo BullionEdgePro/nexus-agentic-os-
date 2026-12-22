@@ -13,7 +13,7 @@ import {
 import { growthPeriod, inJurisPrimeFamily, isSpendMonth, isSpendPlatform } from "@nexus/shared";
 import type { SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
-import { adFileName, audienceCsv, googleConversionsCsv, isAdFile, metaConversionsCsv, type AdFile } from "../lib/ad-files.js";
+import { adFileName, audienceCsv, googleConversionsCsv, isAdFile, isAudiencePlatform, metaConversionsCsv, type AdFile, type AudiencePlatform } from "../lib/ad-files.js";
 
 /**
  * Where clients come from (22 Dec 2026), JurisPrime only: the dashboard card's
@@ -101,6 +101,7 @@ jurisGrowthRoute.get("/:slug/desk/ad-files/:file", async (c) => {
   const period = growthPeriod(c.req.query("period") ?? "90d");
   let csv: string;
   let rows: number;
+  let platform: AudiencePlatform | undefined;
   if (file === "google-conversions") {
     const found = await googleConversionRows(w.organization.id, period, now);
     [csv, rows] = [googleConversionsCsv(found, now), found.length];
@@ -108,17 +109,21 @@ jurisGrowthRoute.get("/:slug/desk/ad-files/:file", async (c) => {
     const found = await metaConversionRows(w.organization.id, period, now);
     [csv, rows] = [metaConversionsCsv(found, now), found.length];
   } else {
+    // An audience list is shaped for one platform: Google and Meta hash a phone differently.
+    const wanted = c.req.query("for");
+    if (!isAudiencePlatform(wanted)) return c.json({ error: "Say which platform the list is for: Google or Meta." }, 400);
+    platform = wanted;
     const found = await audienceRows(w.organization.id, AUDIENCE[file]!, now);
-    [csv, rows] = [audienceCsv(found), found.length];
+    [csv, rows] = [audienceCsv(found, platform), found.length];
   }
   logger.info(
-    { organizationId: w.organization.id, business: w.organization.slug, file, rows, by: w.scope.adminId ?? w.scope.sub },
+    { organizationId: w.organization.id, business: w.organization.slug, file, ...(platform ? { platform } : {}), rows, by: w.scope.adminId ?? w.scope.sub },
     "A JurisPrime ad file was exported"
   );
   return new Response(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="${adFileName(file, now)}"`,
+      "content-disposition": `attachment; filename="${adFileName(file, now, platform)}"`,
       "cache-control": "no-store",
     },
   });

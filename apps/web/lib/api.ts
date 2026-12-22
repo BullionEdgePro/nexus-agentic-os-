@@ -4764,9 +4764,17 @@ export function saveAdSpend(slug: BusinessSlug, month: string, platform: import(
 export function removeAdSpend(slug: BusinessSlug, month: string, platform: import("@nexus/shared").SpendPlatform): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/desk/ad-spend/${month}/${platform}`, { method: "DELETE" });
 }
-/** One of the ad files (offline conversions, audience lists) as a CSV download. */
-export function downloadAdFile(slug: BusinessSlug, file: import("@nexus/shared").AdFile, period: import("@nexus/shared").GrowthPeriod): Promise<void> {
-  return downloadExport(`/api/organizations/${slug}/desk/ad-files/${file}?period=${period}`, `${file}.csv`);
+/** One of the ad files (offline conversions, audience lists) as a CSV download; an audience list names its platform (Google or Meta hash a phone differently). */
+export function downloadAdFile(
+  slug: BusinessSlug,
+  file: import("@nexus/shared").AdFile,
+  period: import("@nexus/shared").GrowthPeriod,
+  platform?: "google" | "meta"
+): Promise<void> {
+  return downloadExport(
+    `/api/organizations/${slug}/desk/ad-files/${file}?period=${period}${platform ? `&for=${platform}` : ""}`,
+    `${file}${platform ? `-${platform}` : ""}.csv`
+  );
 }
 /** Zipicka's and ABR's dashboard, REM style (19 Dec 2026): a chat business's cards. */
 export function getChatDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").ChatDashboard }> {
