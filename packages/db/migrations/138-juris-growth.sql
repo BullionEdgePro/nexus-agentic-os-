@@ -6,7 +6,7 @@
 --   - a lead keeps the ad it came from (platform, UTM, click id) and the
 --     client's consent; a contact keeps its first touch and earliest consent;
 --   - a lead that names a service opens (or links to) a desk file;
---   - a file move remembers when the client was told;
+--   - a file remembers the last step its client was told about;
 --   - follow-up tasks fire once per file and kind (desk_followups);
 --   - an admin enters monthly ad spend per platform (ad_spend), so cost per
 --     paying client can be worked out.
@@ -55,7 +55,12 @@ alter table contacts add column if not exists first_touch          jsonb;
 alter table contacts add column if not exists consent_contact_at   timestamptz;
 alter table contacts add column if not exists consent_marketing_at timestamptz;
 
-alter table client_file_moves add column if not exists client_told_at timestamptz;
+-- "Tell the client" (22 Dec 2026): the file remembers the last step its client
+-- was told about. Kept on the file, not the move: a file's history is
+-- append-only (114 revokes update on client_file_moves), and re-running 114
+-- must never take this away.
+alter table client_files add column if not exists client_told_step text;
+alter table client_files add column if not exists client_told_at   timestamptz;
 
 create table if not exists desk_followups (
   id              uuid primary key default gen_random_uuid(),

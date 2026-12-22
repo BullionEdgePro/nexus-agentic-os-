@@ -659,10 +659,13 @@ export async function fileHistory(
   id: string
 ): Promise<{ kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string; toldAt: string | null }[] | null> {
   return withTenant(organizationId, async () => {
-    const file = await getPool().query(`select 1 from client_files where organization_id = $1 and id = $2`, [organizationId, id]);
+    const file = await getPool().query(
+      `select client_told_step, client_told_at from client_files where organization_id = $1 and id = $2`,
+      [organizationId, id]
+    );
     if (!file.rowCount) return null;
     const { rows } = await getPool().query(
-      `select m.kind, m.from_step, m.to_step, m.closed_reason, m.at, m.by_ai, m.client_told_at, coalesce(e.full_name, a.full_name) as by_name
+      `select m.kind, m.from_step, m.to_step, m.closed_reason, m.at, m.by_ai, coalesce(e.full_name, a.full_name) as by_name
          from client_file_moves m
          left join employees e on e.id = m.by_employee_id
          left join admins a on a.id = m.by_admin_id
@@ -670,15 +673,25 @@ export async function fileHistory(
         order by m.at, case m.kind when 'open' then 0 when 'move' then 1 when 'close' then 2 else 3 end`,
       [organizationId, id]
     );
-    return rows.map((r) => ({
+    // "Tell the client" (22 Dec 2026) stamps the file, never a move (history is
+    // append-only): the told move is the latest one into the told step made
+    // before the telling.
+    const toldStep = str(file.rows[0].client_told_step);
+    const toldAt = file.rows[0].client_told_at ? new Date(file.rows[0].client_told_at as string | Date).getTime() : null;
+    let toldIndex = -1;
+    if (toldStep && toldAt !== null) {
+      rows.forEach((r, i) => {
+        if (str(r.to_step) === toldStep && new Date(r.at as string | Date).getTime() <= toldAt) toldIndex = i;
+      });
+    }
+    return rows.map((r, i) => ({
       kind: String(r.kind),
       from: str(r.from_step),
       to: str(r.to_step),
       reason: str(r.closed_reason),
       by: r.by_ai ? "AI" : (str(r.by_name) ?? "Unknown"),
       at: iso(r.at),
-      // When "Tell the client" sent this move's sentence (22 Dec 2026).
-      toldAt: isoOrNull(r.client_told_at),
+      toldAt: i === toldIndex ? isoOrNull(file.rows[0].client_told_at) : null,
     }));
   });
 }

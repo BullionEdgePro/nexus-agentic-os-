@@ -80,7 +80,7 @@ each piece (a non-JurisPrime business gets the old behaviour).
 - **Tell the client**: after a file moves step, the file detail offers "Tell the client" with the step's client
   sentence written in (editable). Pressing it sends it in the client's chat if WhatsApp's 24-hour window is open
   (the same path Quick messages use), else says "The 24-hour window is closed — call them, or they will hear it
-  when they next write." The move remembers it was told (`client_file_moves.client_told_at`).
+  when they next write." The file remembers the step its client was told about (`client_files.client_told_step / client_told_at`; a file's history stays append-only).
 
 ### 3. Where clients come from (dashboard, spend, exports)
 - **Ad spend**: an admin enters each month's spend per platform (google, meta, tiktok, linkedin) in AED
@@ -106,7 +106,7 @@ each piece (a non-JurisPrime business gets the old behaviour).
 - `captured_leads`: platform, utm_source/medium/campaign/content/term, click_id, click_id_kind, ad_campaign_id,
   ad_group_id, ad_id, consent_contact_at, consent_marketing_at, service_id, file_id, is_b2b.
 - `contacts`: first_touch jsonb, consent_contact_at, consent_marketing_at.
-- `client_file_moves`: client_told_at.
+- `client_files`: client_told_step, client_told_at.
 - `desk_followups` (organization_id, file_id, kind, task_id, created_at; unique (file_id, kind)).
 - `ad_spend` (organization_id, month (first day), platform, amount_aed; unique (organization_id, month, platform)).
 - RLS like every business table; nexus_app may select/insert/update; no delete except ad_spend rows (an admin can

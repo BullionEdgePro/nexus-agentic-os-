@@ -365,8 +365,9 @@ async function movedFile(org, contactId) {
   );
   return f;
 }
-const toldAt = async (fileId) =>
-  (await owner.query(`select kind, client_told_at from client_file_moves where file_id = $1 order by at`, [fileId])).rows;
+// The file is stamped, never a move: a file's history stays append-only.
+const told = async (fileId) =>
+  (await owner.query(`select client_told_step, client_told_at from client_files where id = $1`, [fileId])).rows[0];
 
 test("Tell the client: inside the 24 hours it goes out in their chat and the move remembers", { skip: db.skip }, async () => {
   const zara = await contact(LEGAL, 14, "Zara Told");
@@ -383,12 +384,13 @@ test("Tell the client: inside the 24 hours it goes out in their chat and the mov
   assert.equal(sent[0].body, text);
   const out = (await owner.query(`select body, sender_type, wa_message_id from messages where conversation_id = $1 and direction = 'outbound'`, [conversation])).rows;
   assert.deepEqual(out, [{ body: text, sender_type: "human_agent", wa_message_id: "wamid.TELL1" }]);
-  const moves = await toldAt(f);
-  assert.equal(moves[0].client_told_at, null, "only the latest move");
-  assert.ok(moves[1].client_told_at);
-  // The history says so.
+  const stamp = await told(f);
+  assert.equal(stamp.client_told_step, "B2");
+  assert.ok(stamp.client_told_at);
+  // The history says so, on the latest move only.
   const history = await lib.fileHistory(LEGAL, f);
   assert.ok(history.at(-1).toldAt);
+  assert.equal(history[0].toldAt, null, "only the latest move");
 });
 
 test("Tell the client: outside the 24 hours nothing is sent and the window is named; another business's file is not found", { skip: db.skip }, async () => {
@@ -401,7 +403,7 @@ test("Tell the client: outside the 24 hours nothing is sent and the window is na
   );
   assert.deepEqual(result, { error: WINDOW_CLOSED, status: 409 });
   assert.equal(sent.length, 0);
-  assert.ok((await toldAt(f)).every((m) => m.client_told_at === null));
+  assert.equal((await told(f)).client_told_at, null);
 
   // A JurisPrime file, asked for from the sister business: not this business's.
   assert.equal(await tell.tellClient({ organizationId: PRIME, fileId: f, text: "Hello", sender: { id: STAFF_P, name: "Peter", employeeId: STAFF_P } }), null);

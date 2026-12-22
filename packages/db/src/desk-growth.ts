@@ -20,8 +20,8 @@ import { organizationIdsForSlugs } from "./client-desk.js";
  * the follow-up plan's tasks, the conflict search, and what "Tell the client"
  * needs from the database. ABR's desk and every other business never reach it.
  *
- * Kept out of client-desk.ts on purpose: that file only ever adds to a file's
- * history, and stamping client_told_at is an update of a move.
+ * A file's history stays append-only: "Tell the client" stamps the file
+ * itself (client_files.client_told_step / client_told_at), never a move.
  * Spec: docs/superpowers/specs/2026-12-22-juris-growth-design.md §2
  */
 
@@ -246,8 +246,6 @@ export type TellTarget = {
   lane: LaneId;
   step: string;
   closed: boolean;
-  /** The file's latest move, which the telling is stamped on. */
-  moveId: string | null;
   /** The client's latest chat with this business (its own, or routed to it). */
   conversationId: string | null;
 };
@@ -259,8 +257,6 @@ export async function tellClientTarget(organizationId: string, fileId: string): 
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
       `select f.contact_id, f.lane, f.step, f.closed_at,
-              (select m.id from client_file_moves m where m.file_id = f.id and m.organization_id = $1
-                order by m.at desc limit 1) as move_id,
               (select c.id from conversations c
                 where c.contact_id = f.contact_id and coalesce(c.routed_organization_id, c.organization_id) = $1
                 order by (select max(m.created_at) from messages m where m.conversation_id = c.id) desc nulls last, c.opened_at desc
@@ -276,15 +272,17 @@ export async function tellClientTarget(organizationId: string, fileId: string): 
       lane: row.lane as LaneId,
       step: String(row.step),
       closed: row.closed_at !== null,
-      moveId: str(row.move_id),
       conversationId: str(row.conversation_id),
     };
   });
 }
 
-/** The move remembers the client was told (client_file_moves.client_told_at). */
-export async function markClientTold(organizationId: string, moveId: string): Promise<void> {
+/** The file remembers its client was told about this step (client_files.client_told_step / client_told_at). */
+export async function markClientTold(organizationId: string, fileId: string, step: string): Promise<void> {
   await withTenant(organizationId, async () => {
-    await getPool().query(`update client_file_moves set client_told_at = now() where organization_id = $1 and id = $2`, [organizationId, moveId]);
+    await getPool().query(
+      `update client_files set client_told_step = $3, client_told_at = now() where organization_id = $1 and id = $2`,
+      [organizationId, fileId, step]
+    );
   });
 }

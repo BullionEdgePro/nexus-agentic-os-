@@ -92,7 +92,7 @@ export async function tellClient(input: {
       waMessageId: dispatched.waMessageId ?? undefined,
     })
   );
-  if (target.moveId) await markClientTold(input.organizationId, target.moveId);
+  await markClientTold(input.organizationId, input.fileId, target.step);
   await publishInboxEvent({
     type: "message",
     organizationId: conversation.organizationId,
