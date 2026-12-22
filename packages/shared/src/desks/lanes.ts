@@ -164,6 +164,15 @@ export function deskFamily(slug: string): string[] {
   return JURISPRIME_FAMILY.includes(slug) ? [...JURISPRIME_FAMILY] : [slug];
 }
 
+/**
+ * Whether this business is one of the two JurisPrime businesses (22 Dec 2026):
+ * the growth pieces (follow-ups, conflict search, Tell the client) run for
+ * these alone; ABR and every other business stay as they were.
+ */
+export function inJurisPrimeFamily(slug: string): boolean {
+  return JURISPRIME_FAMILY.includes(slug);
+}
+
 /** The family business whose desk runs this lane, or null when `slug` has no desk. */
 export function businessForLane(slug: string, lane: LaneId): string | null {
   for (const b of deskFamily(slug)) {

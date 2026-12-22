@@ -29,6 +29,7 @@ export const SCHEDULED_JOBS = [
   "bayut-sync",
   "lead-report-email",
   "lead-email-sequences",
+  "desk-followups",
 ] as const;
 
 export type ScheduledJob = (typeof SCHEDULED_JOBS)[number];
@@ -81,6 +82,8 @@ export const JOB_STALE_AFTER_SECONDS: Record<ScheduledJob, number> = {
   // REM's scheduled email report (16 Dec 2026): hourly; three intervals.
   "lead-report-email": 3 * HOUR,
   "lead-email-sequences": 3 * HOUR,
+  // Juris Prime desk follow-ups (22 Dec 2026): hourly; three intervals.
+  "desk-followups": 3 * HOUR,
 };
 
 /**

@@ -37,6 +37,8 @@ import { LEAD_REPORT_QUEUE, scheduleLeadReportEmails } from "./queue/lead-report
 import { processLeadReportJob } from "./queue/lead-report-processor.js";
 import { LEAD_SEQUENCE_QUEUE, scheduleLeadSequences } from "./queue/lead-sequence-queue.js";
 import { processLeadSequenceJob } from "./queue/lead-sequence-processor.js";
+import { DESK_FOLLOWUP_QUEUE, scheduleDeskFollowUps } from "./queue/desk-followup-queue.js";
+import { processDeskFollowUpJob } from "./queue/desk-followup-processor.js";
 import { PF_SYNC_QUEUE, schedulePfSync } from "./queue/pf-sync-queue.js";
 import { processPfSyncJob } from "./queue/pf-sync-processor.js";
 import { BAYUT_SYNC_QUEUE, scheduleBayutSync } from "./queue/bayut-sync-queue.js";
@@ -216,6 +218,9 @@ const leadReportWorker = new Worker(LEAD_REPORT_QUEUE, processLeadReportJob, { c
 leadReportWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Lead report email job failed"));
 const leadSequenceWorker = new Worker(LEAD_SEQUENCE_QUEUE, processLeadSequenceJob, { connection: getRedisConnection(), concurrency: 1 });
 leadSequenceWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Lead follow-up email job failed"));
+// Juris Prime desk follow-ups (22 Dec 2026): hourly, one at a time; tasks for staff, never a message.
+const deskFollowUpWorker = new Worker(DESK_FOLLOWUP_QUEUE, processDeskFollowUpJob, { connection: getRedisConnection(), concurrency: 1 });
+deskFollowUpWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Desk follow-up job failed"));
 
 // Property Finder (7 Nov 2026): the ten-minute cycle and each unit's own run.
 // One at a time, so the cycle and a unit's job never work on the same unit at
@@ -247,6 +252,9 @@ scheduleLeadReportEmails()
 scheduleLeadSequences()
   .then(() => logger.info("Lead follow-up emails scheduled (hourly at :30)"))
   .catch((err) => logger.warn({ err }, "Could not schedule the lead follow-up emails"));
+scheduleDeskFollowUps()
+  .then(() => logger.info("Desk follow-ups scheduled (hourly at :15)"))
+  .catch((err) => logger.warn({ err }, "Could not schedule the desk follow-ups"));
 
 scheduleHqChecks()
   .then(() => logger.info("Business HQ checks scheduled (daily 06:00 Asia/Dubai)"))
@@ -349,6 +357,7 @@ async function shutdown() {
     forecastWorker.close(),
     leadReportWorker.close(),
     leadSequenceWorker.close(),
+    deskFollowUpWorker.close(),
     scheduledMessagesWorker.close(),
     pfSyncWorker.close(),
     bayutSyncWorker.close(),

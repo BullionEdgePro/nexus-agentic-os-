@@ -14,6 +14,7 @@ const INDEX = readFileSync(join(root, "apps", "api", "src", "index.ts"), "utf8")
 
 const JPL = { id: "org-jpl", slug: "juris-prime-legal", name: "JurisPrime Legal", timezone: "Asia/Dubai" };
 const SFS = { id: "org-sfs", slug: "sfs-international", name: "SFS International", timezone: "Asia/Dubai" };
+const ABR = { id: "org-abr", slug: "abr", name: "ABR Advocates", timezone: "Asia/Dubai" };
 
 const calls = [];
 let answers = {};
@@ -26,7 +27,7 @@ const stub = (name) => async (...args) => {
 
 mock.module("@nexus/db", {
   exports: {
-    findOrganizationBySlug: async (slug) => ({ [JPL.slug]: JPL, [SFS.slug]: SFS })[slug] ?? null,
+    findOrganizationBySlug: async (slug) => ({ [JPL.slug]: JPL, [SFS.slug]: SFS, [ABR.slug]: ABR })[slug] ?? null,
     getDesk: stub("getDesk"),
     listServices: stub("listServices"),
     createService: stub("createService"),
@@ -39,7 +40,17 @@ mock.module("@nexus/db", {
     reopenFile: stub("reopenFile"),
     fileHistory: stub("fileHistory"),
     deskDashboard: stub("deskDashboard"),
+    deskConflicts: stub("deskConflicts"),
+    // Who pressed Tell the client (lib/actor.ts).
+    findEmployeeById: async () => ({ fullName: "Staff One" }),
+    findAdminById: async () => ({ fullName: "Admin One" }),
+    isolated: (fn) => fn(),
   },
+});
+
+// Tell the client (22 Dec 2026): the send itself is tested against the database.
+mock.module(new URL("../src/lib/tell-client.ts", import.meta.url), {
+  exports: { tellClient: stub("tellClient") },
 });
 
 const { clientDeskRoute } = await import("../src/routes/client-desk.ts");
@@ -231,5 +242,47 @@ test("the dashboard (19 Dec 2026): the whole desk for admins, a staff member's o
   calls.length = 0;
   const none = await send(STAFF, "GET", "/sfs-international/desk/dashboard");
   assert.equal(none.status, 404);
+  assert.equal(calls.length, 0);
+});
+
+// Juris Prime growth (22 Dec 2026): the conflict search and Tell the client,
+// for the two JurisPrime businesses alone. Spec: 2026-12-22-juris-growth-design.md §2
+test("the conflict search: a file's matches, a typed name, 404 for a file not here", async () => {
+  answers.deskConflicts = { otherParty: "Al Noor", matches: [] };
+  const res = await send(STAFF, "GET", `${D}/files/f1/conflicts`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { otherParty: "Al Noor", matches: [] });
+  assert.deepEqual(calls[0][1], ["org-jpl", "f1", null]);
+  await send(PREVIEW, "GET", `${D}/files/f1/conflicts?name=${encodeURIComponent("Blue Sky LLC")}`);
+  assert.deepEqual(calls[1][1], ["org-jpl", "f1", "Blue Sky LLC"]);
+  assert.equal((await send(STAFF, "GET", `${D}/files/f1/conflicts?name=${"x".repeat(201)}`)).status, 400);
+  answers.deskConflicts = null;
+  assert.equal((await send(STAFF, "GET", `${D}/files/f9/conflicts`)).status, 404);
+});
+
+test("Tell the client: sent, the window's words, look-only, and a file not here", async () => {
+  answers.tellClient = { sent: true };
+  const ok = await send(STAFF, "POST", `${D}/files/f1/tell-client`, { text: "  Your quote has been sent.  " });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { sent: true });
+  assert.deepEqual(calls[0][1][0], { organizationId: "org-jpl", fileId: "f1", text: "Your quote has been sent.", sender: { id: "emp-1", name: "Staff One", employeeId: "emp-1" } });
+  answers.tellClient = { error: "The 24-hour window is closed — call them, or they will hear it when they next write.", status: 409 };
+  const shut = await send(STAFF, "POST", `${D}/files/f1/tell-client`, { text: "Hello" });
+  assert.equal(shut.status, 409);
+  assert.deepEqual(await shut.json(), { error: "The 24-hour window is closed — call them, or they will hear it when they next write." });
+  answers.tellClient = null;
+  assert.equal((await send(STAFF, "POST", `${D}/files/f9/tell-client`, { text: "Hello" })).status, 404);
+  calls.length = 0;
+  assert.equal((await send(STAFF, "POST", `${D}/files/f1/tell-client`, { text: "   " })).status, 400);
+  assert.equal((await send(STAFF, "POST", `${D}/files/f1/tell-client`, { text: "x".repeat(4097) })).status, 400);
+  assert.equal((await send(PREVIEW, "POST", `${D}/files/f1/tell-client`, { text: "Hello" })).status, 403);
+  assert.equal(calls.length, 0);
+});
+
+test("ABR's desk and other businesses do not get the JurisPrime growth tools", async () => {
+  for (const slug of ["abr", "sfs-international"]) {
+    assert.equal((await send(STAFF, "GET", `/${slug}/desk/files/f1/conflicts`)).status, 404);
+    assert.equal((await send(STAFF, "POST", `/${slug}/desk/files/f1/tell-client`, { text: "Hello" })).status, 404);
+  }
   assert.equal(calls.length, 0);
 });

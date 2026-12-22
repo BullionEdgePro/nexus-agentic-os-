@@ -87,6 +87,28 @@ export type ClientFileStatus = {
   note: string | null;
 };
 
+/**
+ * A possible conflict (22 Dec 2026): someone in the JurisPrime family with the
+ * other party's name — a client, or the other party on another file. Only what
+ * a person needs to check it: never a file's notes or summary.
+ */
+export type DeskConflictMatch = {
+  name: string;
+  how: "client" | "other_party";
+  /** The business's name. */
+  business: string;
+  /** Null for a client with no file. */
+  lane: LaneId | null;
+  laneName: string | null;
+  /** The step's name. */
+  step: string | null;
+  /** The day the file was opened, YYYY-MM-DD. */
+  openedOn: string | null;
+  closed: boolean;
+};
+
+export type DeskConflicts = { otherParty: string | null; matches: DeskConflictMatch[] };
+
 export type FileFacts = Pick<
   DeskFile,
   "lane" | "step" | "quoteAed" | "paidAed" | "paidOn" | "otherParty" | "conflictCheckedAt" | "engagementSignedOn" | "closedAt"

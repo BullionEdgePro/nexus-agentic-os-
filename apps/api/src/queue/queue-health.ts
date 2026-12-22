@@ -15,6 +15,7 @@ import { SOCIAL_INBOUND_QUEUE } from "./social-inbound-queue.js";
 import { HQ_CHECKS_QUEUE } from "./hq-checks-queue.js";
 import { LEAD_REPORT_QUEUE } from "./lead-report-queue.js";
 import { LEAD_SEQUENCE_QUEUE } from "./lead-sequence-queue.js";
+import { DESK_FOLLOWUP_QUEUE } from "./desk-followup-queue.js";
 import { PF_SYNC_QUEUE } from "./pf-sync-queue.js";
 import { BAYUT_SYNC_QUEUE } from "./bayut-sync-queue.js";
 
@@ -72,6 +73,7 @@ const QUEUES = [
   HQ_CHECKS_QUEUE,
   LEAD_REPORT_QUEUE,
   LEAD_SEQUENCE_QUEUE,
+  DESK_FOLLOWUP_QUEUE,
   PF_SYNC_QUEUE,
   BAYUT_SYNC_QUEUE,
 ] as const;

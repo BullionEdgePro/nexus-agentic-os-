@@ -1,6 +1,8 @@
 export * from "./types.js";
 export * from "./lanes.js";
 export * from "./dashboard.js";
+export * from "./followups.js";
+export * from "./conflicts.js";
 export {
   STUCK_DAYS,
   QUOTE_EXPIRES_DAYS,

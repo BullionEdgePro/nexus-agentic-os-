@@ -657,12 +657,12 @@ export async function reopenFile(organizationId: string, actor: { adminId: strin
 export async function fileHistory(
   organizationId: string,
   id: string
-): Promise<{ kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string }[] | null> {
+): Promise<{ kind: string; from: string | null; to: string | null; reason: string | null; by: string; at: string; toldAt: string | null }[] | null> {
   return withTenant(organizationId, async () => {
     const file = await getPool().query(`select 1 from client_files where organization_id = $1 and id = $2`, [organizationId, id]);
     if (!file.rowCount) return null;
     const { rows } = await getPool().query(
-      `select m.kind, m.from_step, m.to_step, m.closed_reason, m.at, m.by_ai, coalesce(e.full_name, a.full_name) as by_name
+      `select m.kind, m.from_step, m.to_step, m.closed_reason, m.at, m.by_ai, m.client_told_at, coalesce(e.full_name, a.full_name) as by_name
          from client_file_moves m
          left join employees e on e.id = m.by_employee_id
          left join admins a on a.id = m.by_admin_id
@@ -677,6 +677,8 @@ export async function fileHistory(
       reason: str(r.closed_reason),
       by: r.by_ai ? "AI" : (str(r.by_name) ?? "Unknown"),
       at: iso(r.at),
+      // When "Tell the client" sent this move's sentence (22 Dec 2026).
+      toldAt: isoOrNull(r.client_told_at),
     }));
   });
 }

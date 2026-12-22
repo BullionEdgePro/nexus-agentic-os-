@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import {
   closeFile,
   createService,
+  deskConflicts,
   deskDashboard,
   fileHistory,
   filesForContact,
@@ -17,8 +18,10 @@ import {
   type FileFields,
   type ServiceFields,
 } from "@nexus/db";
-import { dashPeriod, deskFor, LANES, type LaneId } from "@nexus/shared";
+import { dashPeriod, deskFor, inJurisPrimeFamily, LANES, type LaneId } from "@nexus/shared";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
+import { actorOf as personOf } from "../lib/actor.js";
+import { tellClient } from "../lib/tell-client.js";
 
 /**
  * The client desk (1 Dec 2026): JurisPrime staff move clients' files through a
@@ -298,4 +301,49 @@ clientDeskRoute.get("/:slug/desk/files/:id/history", async (c) => {
   if (!organization) return no;
   const moves = await fileHistory(organization.id, c.req.param("id"));
   return moves === null ? c.json({ error: "File not found" }, 404) : c.json(moves);
+});
+
+// ---------------------------------------------------------------------------
+// Juris Prime growth (22 Dec 2026): the conflict search and Tell the client,
+// for the two JurisPrime businesses alone. ABR's desk and every other business
+// answer 404, as if the routes were not there.
+// Spec: docs/superpowers/specs/2026-12-22-juris-growth-design.md §2
+// ---------------------------------------------------------------------------
+
+const NOT_HERE = "This is not on this business's desk.";
+const TELL_MAX = 4096;
+
+/** Possible conflicts for a file's other party (or a name typed but not saved: ?name=). Never a file's notes. */
+clientDeskRoute.get("/:slug/desk/files/:id/conflicts", async (c) => {
+  const { organization, answer: no } = await deskBusiness(c);
+  if (!organization) return no;
+  if (!inJurisPrimeFamily(organization.slug)) return c.json({ error: NOT_HERE }, 404);
+  const name = c.req.query("name");
+  if (name !== undefined && name.length > 200) return c.json({ error: "The other party's name is at most 200 characters." }, 400);
+  const found = await deskConflicts(organization.id, c.req.param("id"), name ?? null);
+  return found === null ? c.json({ error: "File not found" }, 404) : c.json(found);
+});
+
+/**
+ * A person sends a step's sentence in the client's chat, through the inbox's
+ * own door and only inside WhatsApp's 24 hours; the move remembers it was told.
+ */
+clientDeskRoute.post("/:slug/desk/files/:id/tell-client", async (c) => {
+  const w = await writer(c);
+  if (!w.organization) return w.answer;
+  if (!inJurisPrimeFamily(w.organization.slug)) return c.json({ error: NOT_HERE }, 404);
+  const raw = await body(c);
+  const text = typeof raw.text === "string" ? raw.text.trim() : "";
+  if (!text) return c.json({ error: "Write the message first." }, 400);
+  if (text.length > TELL_MAX) return c.json({ error: "Keep the message under 4,096 characters." }, 400);
+  const person = await personOf(c);
+  const result = await tellClient({
+    organizationId: w.organization.id,
+    fileId: c.req.param("id"),
+    text,
+    sender: { id: person.id, name: person.name, employeeId: "employeeId" in w.actor ? w.actor.employeeId : null },
+  });
+  if (result === null) return c.json({ error: "File not found" }, 404);
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  return c.json({ sent: true });
 });
