@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { parseLeadInput } from "@nexus/shared";
-import { captureLead, leadFormPublic } from "@nexus/db";
+import { captureLead, leadFormPage } from "@nexus/db";
 import { notifyNewLead } from "../services/push-dispatcher.js";
 import { clientKey } from "../lib/login-throttle.js";
 import { LEADS_PER_SENDER, overPublicLimit } from "../lib/public-limit.js";
@@ -36,14 +36,15 @@ async function readBody(c: Context): Promise<Record<string, unknown>> {
 leadFormsPublicRoute.get("/:token", async (c) => {
   const token = c.req.param("token");
   if (!TOKEN.test(token)) return unavailable(c);
-  const form = await leadFormPublic(token);
-  if (!form) return unavailable(c);
+  // A JurisPrime form also lists its desk services (22 Dec 2026); any other answer is as before.
+  const page = await leadFormPage(token);
+  if (!page) return unavailable(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Robots-Tag", "noindex, nofollow");
-  return c.json({ businessName: form.businessName, formName: form.formName });
+  return c.json(page);
 });
 
-// A lead is a name, a phone, an email and a message: 32 KB is plenty (QA m13).
+// A lead is a name, a phone, an email, a message and its ad words: 32 KB is plenty (QA m13).
 leadFormsPublicRoute.post("/:token", bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.json({ error: "That message is too long." }, 413) }), async (c) => {
   const token = c.req.param("token");
   if (!TOKEN.test(token)) return unavailable(c);
@@ -56,6 +57,9 @@ leadFormsPublicRoute.post("/:token", bodyLimit({ maxSize: 32 * 1024, onError: (c
   }
   const got = await captureLead(token, parsed.lead);
   if (got === null) return unavailable(c);
+  // Google's test lead and a lead sent twice are thanked; nothing more is kept (22 Dec 2026).
+  if ("test" in got || "already" in got) return c.json({ ok: true });
+  if ("refused" in got) return c.json({ error: got.refused }, 400);
   if ("limited" in got) return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);
   if (got.assignedTo) {
     void notifyNewLead(got.assignedTo.id, `New lead from ${got.source}: ${parsed.lead.name}${got.returningCustomer ? " (returning customer)" : ""}`).catch(

@@ -1,8 +1,15 @@
 import { randomBytes } from "node:crypto";
 import {
+  LANES,
   LEADS_PER_HOUR,
+  deskFamily,
+  matchDeskService,
   nextAgent,
+  platformFromSource,
   type BayutEnquiry,
+  type LaneId,
+  type LeadAdSource,
+  type LeadPlatform,
   type CapturedLead,
   type LeadFormFields,
   type LeadFormView,
@@ -12,6 +19,7 @@ import {
 } from "@nexus/shared";
 import { LEAD_STATUSES, leadStatus, type LeadReport, type LeadStatusChange, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
+import { listServices, openFile } from "./client-desk.js";
 import { contactServedBy } from "./contacts.js";
 import type { Actor, Viewer } from "./workflow-board.js";
 
@@ -97,22 +105,46 @@ export async function leadForms(organizationId: string): Promise<LeadFormView[]>
   });
 }
 
-type PublicForm = { organizationId: string; formId: string; businessName: string; formName: string };
+type PublicForm = { organizationId: string; formId: string; businessName: string; formName: string; slug: string };
 
 /** A working form behind a token (no sign-in), or null for every reason it does not work. */
 export async function leadFormPublic(token: string): Promise<PublicForm | null> {
   if (!TOKEN.test(token)) return null;
   return withAllTenants("lead form: the token names its business", async () => {
-    const { rows } = await getPool().query<{ id: string; organization_id: string; name: string; business: string }>(
-      `select f.id, f.organization_id, f.name, o.name as business
+    const { rows } = await getPool().query<{ id: string; organization_id: string; name: string; business: string; slug: string }>(
+      `select f.id, f.organization_id, f.name, o.name as business, o.slug
          from lead_forms f join organizations o on o.id = f.organization_id
         where f.token = $1 and f.active and f.code is null and o.is_active`,
       [token]
     );
     const r = rows[0];
-    return r ? { organizationId: String(r.organization_id), formId: String(r.id), businessName: r.business, formName: r.name } : null;
+    return r ? { organizationId: String(r.organization_id), formId: String(r.id), businessName: r.business, formName: r.name, slug: r.slug } : null;
   });
 }
+
+/** The JurisPrime family (22 Dec 2026): its forms ask for consent and a service, and open desk files. */
+const isJurisPrime = (slug: string) => deskFamily(slug).includes("juris-prime-legal");
+
+export type LeadFormPage =
+  | { businessName: string; formName: string }
+  | { businessName: string; formName: string; desk: true; services: { id: string; name: string; lane: LaneId }[] };
+
+/**
+ * What the hosted form page shows (22 Dec 2026): the business and form names;
+ * for a JurisPrime business also its active desk services, for the service
+ * list. Any other business's answer is exactly as before.
+ */
+export async function leadFormPage(token: string): Promise<LeadFormPage | null> {
+  const form = await leadFormPublic(token);
+  if (!form) return null;
+  const page = { businessName: form.businessName, formName: form.formName };
+  if (!isJurisPrime(form.slug)) return page;
+  const services = await listServices(form.organizationId, { activeOnly: true });
+  return { ...page, desk: true, services: services.map((s) => ({ id: s.id, name: s.name, lane: s.lane })) };
+}
+
+/** A JurisPrime lead without contact consent (PDPL; the blueprint's four fields). */
+export const NEEDS_CONSENT = "Please tick that we may contact you.";
 
 /** The pool for a form: its ticked agents still on the staff, or every active staff member; with their load. */
 async function seats(organizationId: string, agentIds: string[]): Promise<RotationSeat[]> {
@@ -146,12 +178,21 @@ export type Captured = {
 
 /**
  * A lead through a form's link. Null when the link does not work; `limited`
- * when the form has taken its hour's share.
+ * when the form has taken its hour's share. Juris growth (22 Dec 2026): `test`
+ * for Google's test lead and `already` for a lead id kept before (both
+ * answered, nothing kept); `refused` for a JurisPrime lead without contact
+ * consent, refused before anything is written.
  */
-export async function captureLead(token: string, input: LeadInput): Promise<Captured | { limited: true } | null> {
+export async function captureLead(
+  token: string,
+  input: LeadInput
+): Promise<Captured | { limited: true } | { test: true } | { already: true } | { refused: string } | null> {
   const form = await leadFormPublic(token);
   if (!form) return null;
+  if (input.isTest) return { test: true };
   const { organizationId } = form;
+  const jurisPrime = isJurisPrime(form.slug);
+  if (jurisPrime && !input.consentContact) return { refused: NEEDS_CONSENT };
   return withTenant(organizationId, async () => {
     const { rows: fr } = await getPool().query<FormRow>(`${FORM_SELECT} where f.organization_id = $1 and f.id = $2`, [organizationId, form.formId]);
     const f = toForm(fr[0]);
@@ -161,7 +202,8 @@ export async function captureLead(token: string, input: LeadInput): Promise<Capt
     );
     if (Number(recent[0].n) >= LEADS_PER_HOUR) return { limited: true as const };
 
-    return (await recordLead(organizationId, f, input, NO_EXTRA))!;
+    const kept = await recordLead(organizationId, f, input, { ...NO_EXTRA, externalId: input.externalId ?? null, viaForm: { jurisPrime } });
+    return kept ?? { already: true as const };
   });
 }
 
@@ -177,6 +219,12 @@ type Extra = {
   /** Who got it on Bayut, kept so they can collect it when they connect their Bayut later. */
   bayutAgentName?: string | null;
   bayutAgentEmail?: string | null;
+  /**
+   * A lead through a form's link (22 Dec 2026): it gets a platform (the form's
+   * source when it carried none) and sets the customer's first touch; a
+   * JurisPrime one may open a desk file.
+   */
+  viaForm?: { jurisPrime: boolean };
 };
 const NO_EXTRA: Extra = { preferred: null, externalId: null, unitId: null, channel: null };
 
@@ -251,20 +299,85 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
       contactIsNew = true;
     }
 
+    // The ad it came from and the consent it carried (22 Dec 2026). A form lead
+    // with no ad words takes its platform from the form's own source.
+    const platform: LeadPlatform | null = input.platform ?? (extra.viaForm ? platformFromSource(f.source) : null);
+    const jurisPrime = extra.viaForm?.jurisPrime === true;
+    const consentContact = input.consentContact === true;
+    const consentMarketing = input.consentMarketing === true;
     const { rows: ins } = await getPool().query<{ id: string }>(
       `insert into captured_leads (organization_id, form_id, contact_id, name, phone, email, message, source, returning_customer, contact_is_new,
                                    assigned_employee_id, assigned_at, tried_employee_ids, external_id, unit_id, channel, created_at, status_changed_at, from_history,
-                                   bayut_agent_name, bayut_agent_email)
+                                   bayut_agent_name, bayut_agent_email,
+                                   platform, utm_source, utm_medium, utm_campaign, utm_content, utm_term, click_id, click_id_kind,
+                                   ad_campaign_id, ad_group_id, ad_id, consent_contact_at, consent_marketing_at, is_b2b)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $11::uuid is null then null else now() end,
                case when $11::uuid is null then '{}'::uuid[] else array[$11::uuid] end, $12, $13, $14,
-               least(coalesce($15::timestamptz, now()), now()), least(coalesce($15::timestamptz, now()), now()), $16, $17, $18)
+               least(coalesce($15::timestamptz, now()), now()), least(coalesce($15::timestamptz, now()), now()), $16, $17, $18,
+               $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29,
+               case when $30::boolean then now() end, case when $31::boolean then now() end, $32)
        returning id`,
       [organizationId, f.id, contactId, input.name, input.phone, input.email, input.message, f.source, keptOwner !== null, contactIsNew, assigned,
        extra.externalId, extra.unitId, extra.channel, extra.createdAt ?? null, extra.fromHistory === true,
-       extra.bayutAgentName ?? null, extra.bayutAgentEmail ?? null]
+       extra.bayutAgentName ?? null, extra.bayutAgentEmail ?? null,
+       platform, input.utmSource ?? null, input.utmMedium ?? null, input.utmCampaign ?? null, input.utmContent ?? null, input.utmTerm ?? null,
+       input.clickId ?? null, input.clickId ? (input.clickIdKind ?? null) : null,
+       input.adCampaignId ?? null, input.adGroupId ?? null, input.adId ?? null, consentContact, consentMarketing,
+       jurisPrime && platform === "linkedin"]
     );
+    const leadId = String(ins[0].id);
+
+    // The customer's first touch is kept once, never overwritten; each consent keeps its earliest time.
+    const firstTouch = extra.viaForm
+      ? {
+          platform,
+          source: f.source,
+          form: f.name,
+          utmSource: input.utmSource ?? null,
+          utmMedium: input.utmMedium ?? null,
+          utmCampaign: input.utmCampaign ?? null,
+          clickIdKind: input.clickId ? (input.clickIdKind ?? null) : null,
+          adCampaignId: input.adCampaignId ?? null,
+          adId: input.adId ?? null,
+          leadId,
+          at: new Date().toISOString(),
+        }
+      : null;
+    if (firstTouch || consentContact || consentMarketing) {
+      await getPool().query(
+        `update contacts ct
+            set first_touch = coalesce(ct.first_touch, $3::jsonb),
+                consent_contact_at = case when $4::boolean then coalesce(ct.consent_contact_at, now()) else ct.consent_contact_at end,
+                consent_marketing_at = case when $5::boolean then coalesce(ct.consent_marketing_at, now()) else ct.consent_marketing_at end
+          where ct.id = $2 and ${contactServedBy("$1")}`,
+        [organizationId, contactId, firstTouch ? JSON.stringify(firstTouch) : null, consentContact, consentMarketing]
+      );
+    }
+
+    // JurisPrime: a lead naming one of the desk's services opens a file at the
+    // lane's first step, or links the client's file already open on that lane.
+    if (jurisPrime && input.service) {
+      const services = await listServices(organizationId, { activeOnly: true });
+      const serviceId = matchDeskService(services, input.service);
+      const service = services.find((s) => s.id === serviceId);
+      if (service) {
+        const opened = await openFile(organizationId, { ai: true }, {
+          contactId,
+          lane: service.lane,
+          serviceId: service.id,
+          summary: input.message ? `From ${f.name}: ${input.message}` : `From ${f.name}`,
+        });
+        await getPool().query(`update captured_leads set service_id = $3, file_id = $4 where organization_id = $1 and id = $2`, [
+          organizationId,
+          leadId,
+          service.id,
+          "file" in opened ? opened.file.id : null,
+        ]);
+      }
+    }
+
     return {
-      leadId: String(ins[0].id),
+      leadId,
       organizationId,
       assignedTo: assigned ? await employeeName(organizationId, assigned) : null,
       returningCustomer: keptOwner !== null,
@@ -352,11 +465,34 @@ const LEAD_SELECT = `
   select l.id, f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
          l.channel, l.unit_id, coalesce(u.title, u.reference) as unit_title,
          l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at,
-         l.status, l.sub_status, l.temperature, ${LEAD_AMOUNT} as amount_aed, l.status_changed_at
+         l.status, l.sub_status, l.temperature, ${LEAD_AMOUNT} as amount_aed, l.status_changed_at,
+         l.platform, coalesce(l.utm_campaign, l.ad_campaign_id) as ad_campaign, coalesce(l.ad_id, l.utm_content) as ad_ref,
+         l.consent_contact_at, l.consent_marketing_at, l.is_b2b, ds.name as service_name,
+         l.file_id, cf.lane as file_lane, cf.step as file_step, cf.closed_at as file_closed_at
     from captured_leads l
     join lead_forms f on f.id = l.form_id
     left join employees e on e.id = l.assigned_employee_id
-    left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id`;
+    left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
+    left join desk_services ds on ds.id = l.service_id and ds.organization_id = l.organization_id
+    left join client_files cf on cf.id = l.file_id and cf.organization_id = l.organization_id`;
+
+/** A JurisPrime lead's ad, consent and file, from a LEAD_SELECT row (22 Dec 2026). */
+function adSource(r: Record<string, any>): LeadAdSource {
+  const lane = r.file_lane ? LANES[r.file_lane as LaneId] : null;
+  return {
+    platform: r.platform ?? null,
+    campaign: r.ad_campaign ?? null,
+    adId: r.ad_ref ?? null,
+    consentContact: r.consent_contact_at !== null,
+    consentMarketing: r.consent_marketing_at !== null,
+    b2b: r.is_b2b === true,
+    service: r.service_name ?? null,
+    file:
+      r.file_id && lane
+        ? { id: String(r.file_id), lane: lane.name, step: lane.steps.find((s) => s.id === r.file_step)?.name ?? String(r.file_step), closed: r.file_closed_at !== null }
+        : null,
+  };
+}
 
 /** Which leads a viewer sees, given the parameters for sees-all, employee and team: the list and the tiles agree. */
 const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
@@ -413,7 +549,11 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, opts
         limit $4`,
       [organizationId, viewer.seesAll, viewer.employeeId, limit, viewer.team ?? []]
     );
+    // Only a JurisPrime business's leads say where they came from; every other business's list is as before.
+    const { rows: org } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+    const withAd = org[0] ? isJurisPrime(org[0].slug) : false;
     return rows.map((r) => ({
+      ...(withAd ? { ad: adSource(r) } : {}),
       id: String(r.id),
       formName: r.form_name,
       source: r.source,

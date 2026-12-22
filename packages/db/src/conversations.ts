@@ -688,8 +688,9 @@ export async function resumeAiForContact(contactId: string): Promise<void> {
  *
  * Meta sends a `referral` on the first message of a "click to WhatsApp" ad
  * chat. Only the FIRST ad is kept — a later one never overwrites it — and only
- * the fields the inbox shows, each capped. Anything that is not an ad referral
- * (absent, not an object, nothing usable in it) is ignored.
+ * the fields the inbox shows, plus Meta's click id (ctwa_clid), each capped.
+ * Anything that is not an ad referral (absent, not an object, nothing usable
+ * in it) is ignored.
  */
 export async function recordAdReferral(conversationId: string, referral: unknown): Promise<boolean> {
   if (!referral || typeof referral !== "object") return false;
@@ -700,6 +701,8 @@ export async function recordAdReferral(conversationId: string, referral: unknown
     source_id: pick("source_id", 80),
     source_url: pick("source_url", 500),
     headline: pick("headline", 200),
+    // Meta's click id for offline conversions (22 Dec 2026).
+    ctwa_clid: pick("ctwa_clid", 500),
   };
   if (!kept.source_type && !kept.source_url && !kept.headline) return false;
   const { rowCount } = await getPool().query(
