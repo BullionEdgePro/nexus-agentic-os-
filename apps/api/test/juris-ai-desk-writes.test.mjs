@@ -191,7 +191,6 @@ test("setConflictDecision records clear and stamps the check", db, async () => {
   assert.equal(byPerson.conflictReason.length, 2000);
 
   // Unticking the check takes the decision with it.
-  await lib.setConflictDecision(LEGAL, AI, f.id, { decision: "clear", reason: "Again" });
   const unticked = await lib.updateFile(LEGAL, jana, f.id, { conflictChecked: false });
   assert.deepEqual([unticked.conflictDecision, unticked.conflictReason, unticked.conflictDecidedByAi], [null, null, false]);
 
@@ -216,4 +215,48 @@ test("the AI writes nothing outside the JurisPrime family", db, async () => {
   assert.equal(await lib.closeFile(ABR, AI, f.id, { reason: "lost" }), null);
   assert.equal(await lib.setConflictDecision(ABR, AI, f.id, { decision: "clear", reason: "x" }), null);
   assert.deepEqual(await row(f.id), before_);
+});
+
+// ---------------------------------------------------------------------------
+// Final review fixes (23 Dec 2026)
+// ---------------------------------------------------------------------------
+
+test("finding 8: the AI never records over a conflict check already made", db, async () => {
+  const f = await opened(LEGAL, AI, "legal", 20, { otherParty: "Acme Trading LLC" });
+  await owner.query(`update client_files set step = 'L3' where id = $1`, [f.id]);
+  const ticked = await lib.updateFile(LEGAL, jana, f.id, { conflictChecked: true });
+  assert.ok(ticked.conflictCheckedAt);
+  const before_ = await row(f.id);
+  assert.deepEqual(await lib.setConflictDecision(LEGAL, AI, f.id, { decision: "clear", reason: "No match." }), {
+    refused: "The conflict check is already recorded.",
+  });
+  const after_ = await row(f.id);
+  assert.deepEqual(
+    [after_.conflict_checked_at, after_.conflict_checked_by_employee_id, after_.conflict_decision, after_.conflict_decided_by_ai],
+    [before_.conflict_checked_at, STAFF_L, null, false]
+  );
+  // A person's own decision is no different.
+  const g = await opened(LEGAL, AI, "legal", 21, { otherParty: "Acme Trading LLC" });
+  await lib.setConflictDecision(LEGAL, jana, g.id, { decision: "conflict", reason: "Found one." });
+  assert.deepEqual(await lib.setConflictDecision(LEGAL, AI, g.id, { decision: "clear", reason: "x" }), { refused: "The conflict check is already recorded." });
+  assert.deepEqual([(await row(g.id)).conflict_decision, (await row(g.id)).conflict_reason], ["conflict", "Found one."]);
+  // A person may still change it.
+  assert.equal((await lib.setConflictDecision(LEGAL, jana, g.id, { decision: "clear", reason: "Not the same." })).conflictDecision, "clear");
+});
+
+test("finding 10: the data layer keeps the AI off work steps and person-only closes", db, async () => {
+  const f = await opened(LEGAL, AI, "legal", 22, { otherParty: "Acme Trading LLC" });
+  await owner.query(`update client_files set step = 'L7' where id = $1`, [f.id]);
+  assert.deepEqual(await lib.moveFile(LEGAL, AI, f.id, { from: "L7", to: "L6" }), { refused: "Only a person moves a file into or out of a work step." });
+  assert.deepEqual(await lib.closeFile(LEGAL, AI, f.id, { reason: "conflict" }), { refused: "Only a person closes a file that is on a work step." });
+  const stored = await row(f.id);
+  assert.deepEqual([stored.step, stored.closed_at], ["L7", null]);
+  const v = await opened(PRIME, AI, "attestation", 23);
+  await owner.query(`update client_files set step = 'A4', quote_aed = 500, paid_aed = 500, paid_on = current_date where id = $1`, [v.id]);
+  assert.deepEqual(await lib.moveFile(PRIME, AI, v.id, { from: "A4", to: "A5" }), { refused: "Only a person moves a file into or out of a work step." });
+  assert.deepEqual(await lib.closeFile(PRIME, AI, v.id, { reason: "delivered" }), { refused: "Only a person closes a file that way." });
+  assert.equal((await row(v.id)).step, "A4");
+  // A person is not held by either.
+  assert.ok("ok" in (await lib.moveFile(PRIME, admin, v.id, { from: "A4", to: "A5" })));
+  assert.deepEqual(await lib.closeFile(PRIME, admin, v.id, { reason: "delivered" }), { ok: true });
 });

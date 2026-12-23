@@ -5,6 +5,7 @@ import {
   inJurisPrimeFamily,
   missingDocuments,
   normaliseName,
+  sharedNameWords,
   STUCK_DAYS,
   type AiAction,
   type AiDecision,
@@ -131,7 +132,8 @@ export async function filesToManage(organizationId: string, now: Date): Promise<
           and not exists (select 1 from ai_desk_actions h
                            where h.organization_id = $1 and h.file_id = f.id
                              and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null)
-          -- The AI's latest word on the file was to wait, or (while the business is
+          -- The AI's latest word on the file was to wait, a run that failed or a write
+          -- that was refused (final review: they back off), or (while the business is
           -- still in watch mode) a would-do, with a time to look again not yet come.
           -- Switched to act, a file watched minutes ago is looked at now.
           and not exists (select 1 from (select l.action, l.result, l.input->>'lookAgainAfter' as again from ai_desk_actions l
@@ -139,7 +141,7 @@ export async function filesToManage(organizationId: string, now: Date): Promise<
                                           order by l.at desc, l.id desc limit 1) latest
                            where (case when latest.result = 'watched'
                                        then (select o.ai_desk_manager = 'watch' from organizations o where o.id = $1)
-                                       else latest.action = 'wait' end)
+                                       else latest.action = 'wait' or latest.result in ('failed', 'refused') end)
                              and (case when latest.again ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then latest.again::timestamptz end) > $2)
         order by (select max(a.at) from ai_desk_actions a where a.organization_id = $1 and a.file_id = f.id) nulls first,
                  f.created_at, f.id`,
@@ -186,8 +188,9 @@ export async function aiDeskFileForInbound(input: {
 
 /**
  * Family files of other clients whose other party carries this client's name:
- * the same name once normalised, or two words or more in common. Null when the
- * file is not this business's or the business is outside the family.
+ * the same name once normalised, or two words or more in common (particles such
+ * as "al" and company words such as "llc" not counted). Null when the file is
+ * not this business's or the business is outside the family.
  */
 export async function reverseConflicts(organizationId: string, fileId: string): Promise<AiFileFacts["reverseMatches"]> {
   return withServingTenant(organizationId, async () => {
@@ -201,7 +204,6 @@ export async function reverseConflicts(organizationId: string, fileId: string): 
     if (!own[0]) return null;
     const client = normaliseName(own[0].name ?? "");
     if (!client) return [];
-    const words = new Set(client.split(" "));
     const family = await familyIds();
     const rows = await acrossEveryBusiness("conflict check: this client as the other party on a JurisPrime family file", async () => {
       const found = await getPool().query<{ id: string; other_party: string; open: boolean }>(
@@ -215,7 +217,7 @@ export async function reverseConflicts(organizationId: string, fileId: string): 
     return rows
       .filter((r) => {
         const other = normaliseName(r.other_party);
-        return other === client || [...new Set(other.split(" "))].filter((w) => words.has(w)).length >= 2;
+        return other === client || sharedNameWords(other, client) >= 2;
       })
       .map((r) => ({ name: r.other_party, fileId: r.id, open: r.open }));
   });
@@ -247,9 +249,11 @@ export async function buildFileFacts(organizationId: string, fileId: string, now
     const contactId = String(f.contact_id);
     // The contact's latest WhatsApp chat with this business (its own, or routed to it).
     const chat = (
-      await db.query<{ id: string; owner: string; line: string | null; handoff: boolean }>(
+      await db.query<{ id: string; owner: string; line: string | null; handoff: boolean; last_out: Date | null }>(
         `select c.id, c.organization_id as owner, coalesce(c.phone_number_id, o.whatsapp_phone_number_id) as line,
-                c.is_human_handoff as handoff
+                c.is_human_handoff as handoff,
+                -- The last message out, from anyone: no AI message lands right on top of it.
+                (select max(m.created_at) from messages m where m.conversation_id = c.id and m.direction = 'outbound') as last_out
            from conversations c join organizations o on o.id = c.organization_id
           where c.contact_id = $2 and coalesce(c.routed_organization_id, c.organization_id) = $1
             and coalesce(c.channel, 'whatsapp') = 'whatsapp'
@@ -391,6 +395,7 @@ export async function buildFileFacts(organizationId: string, fileId: string, now
     reverseMatches: await reverseConflicts(String(f.organization_id), fileId),
     staff: read.staff.map((s) => ({ id: s.id, name: s.name, openFiles: s.open_files, lanesHandled: s.lanes })),
     appointment: read.booking ? { at: iso(read.booking.at), cancelled: read.booking.cancelled } : null,
+    lastOutboundAt: isoOrNull(chat?.last_out),
   };
 }
 
@@ -448,13 +453,18 @@ export async function aiFileNow(
   chatHandoff: boolean;
   /** The contact's own AI pause, as buildFileFacts reads it. */
   contactPausedUntil: string | null;
+  /** The client has said STOP, here or at any business, as buildFileFacts reads it. */
+  optedOut: boolean;
+  /** The business's switch as it stands now. */
+  mode: AiDeskMode;
 } | null> {
   return withServingTenant(organizationId, async () => {
     if (!(await familySlug(organizationId))) return null;
     const { rows } = await getPool().query(
       `select f.contact_id, f.closed_at is not null as closed, f.ai_paused_until, f.ai_hold_until, f.due_on::text as due_on,
               f.conflict_decided_by_ai as conflict_by_ai,
-              ct.ai_paused_until as contact_paused_until,
+              ct.ai_paused_until as contact_paused_until, ct.wa_id, coalesce(ct.reengagement_opted_out, false) as opted_out,
+              (select o.ai_desk_manager from organizations o where o.id = f.organization_id) as mode,
               -- The contact's latest WhatsApp chat with this business, the one buildFileFacts reads.
               coalesce((select c.is_human_handoff from conversations c
                          where c.contact_id = f.contact_id and coalesce(c.routed_organization_id, c.organization_id) = $1
@@ -472,8 +482,17 @@ export async function aiFileNow(
     );
     const r = rows[0] as Row | undefined;
     if (!r) return null;
+    const stopped =
+      Boolean(r.opted_out) ||
+      (await acrossEveryBusiness("AI desk manager: has this client opted out anywhere, at the last look", async () => {
+        if (!r.wa_id) return false;
+        const { rowCount } = await getPool().query(`select 1 from contacts where wa_id = $1 and reengagement_opted_out limit 1`, [r.wa_id]);
+        return (rowCount ?? 0) > 0;
+      }));
     return {
       contactId: String(r.contact_id),
+      optedOut: stopped,
+      mode: (MODES.includes(String(r.mode)) ? r.mode : "off") as AiDeskMode,
       chatHandoff: Boolean(r.chat_handoff),
       contactPausedUntil: isoOrNull(r.contact_paused_until),
       closed: Boolean(r.closed),
@@ -484,6 +503,28 @@ export async function aiFileNow(
       conflictByAi: Boolean(r.conflict_by_ai),
       aiClosedBefore: Boolean(r.ai_closed_before),
     };
+  });
+}
+
+/**
+ * How many runs in a row the model gave no answer on this file (an outage, a
+ * 429, a timeout): the latest no-answer rows, counted back until any row that is
+ * not a failure. Another failure in between neither counts nor ends the run.
+ */
+export async function aiNoAnswerStreak(organizationId: string, fileId: string): Promise<number> {
+  return withServingTenant(organizationId, async () => {
+    if (!(await familySlug(organizationId))) return 0;
+    const { rows } = await getPool().query<{ result: string; no_answer: boolean }>(
+      `select result, coalesce(input->>'noAnswer', '') = 'true' as no_answer from ai_desk_actions
+        where organization_id = $1 and file_id = $2 order by at desc, id desc limit 20`,
+      [organizationId, fileId]
+    );
+    let streak = 0;
+    for (const r of rows) {
+      if (r.result !== "failed") break;
+      if (r.no_answer) streak++;
+    }
+    return streak;
   });
 }
 
@@ -852,10 +893,11 @@ export async function undoAiAction(organizationId: string, actionId: string, by:
         if (action.undone_at) return { refused: ALREADY_UNDONE };
         // A wait, or a watched, refused, failed or handed row, changed nothing.
         if (action.result !== "done" || action.action === "wait") return { refused: NOTHING_DONE };
-        // "wait" did nothing, so it stands in front of nothing.
+        // "wait" did nothing, so it stands in front of nothing; nor does an action
+        // already undone (undo the close, then the conflict decision under it).
         const { rows: latest } = await db.query<{ id: string }>(
           `select id from ai_desk_actions
-            where organization_id = $1 and file_id = $2 and result = 'done' and action <> 'wait'
+            where organization_id = $1 and file_id = $2 and result = 'done' and action <> 'wait' and undone_at is null
             order by at desc, id desc limit 1`,
           [organizationId, fileId]
         );

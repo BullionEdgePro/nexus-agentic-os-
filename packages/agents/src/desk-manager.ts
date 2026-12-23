@@ -61,6 +61,7 @@ function systemPrompt(facts: AiFileFacts): string {
     "- Never name or quote a fee on the legal lane or any lawyer's lane.",
     `- Never move a file into or out of a work step (${workSteps}). Only staff do that.`,
     "- Never close a file as completed, delivered or refused.",
+    "- On the legal lane, move to L4 only when a consultation is booked and not cancelled, and to L5 only once that consultation's time has passed.",
     "- Never name another client in a message, and never say why the firm cannot act.",
     "- When unsure, choose hand_to_person.",
     "",
@@ -167,7 +168,12 @@ function parseObject(text: string | null): Record<string, unknown> | null {
 }
 
 const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
-const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v));
+/** A real day, read back as itself: "2026-02-31" is not rolled over into March. */
+const isDate = (v: unknown): v is string => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v) || Number.isNaN(Date.parse(v))) return false;
+  const day = new Date(`${v.slice(0, 10)}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(v.slice(0, 10));
+};
 /** A model often writes null for a field it is not using. */
 const given = (o: Record<string, unknown>) => Object.entries(o).filter(([, v]) => v !== null && v !== undefined);
 

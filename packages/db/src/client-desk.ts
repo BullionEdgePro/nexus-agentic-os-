@@ -8,9 +8,11 @@ import {
   isStuck,
   LANES,
   missingDocuments,
+  PERSON_ONLY_CLOSES,
   quoteIsLive,
   quoteStatus,
   serviceProblem,
+  WORK_STEPS,
   type ClientFileStatus,
   type Desk,
   type DeskBoard,
@@ -104,6 +106,12 @@ const AI_NO_LEGAL_FEE = "A lawyer sets legal fees, not the AI.";
 const ADMIN_REOPENS = "Only an admin can reopen a file a person closed.";
 const FILE_CLOSED = "This file is closed.";
 const BAD_DECISION = "A conflict decision is clear or conflict.";
+// The AI desk manager's own rules, kept here too (final review, 23 Dec 2026): a
+// write that skips checkDecision still cannot do what only a person does.
+const AI_WORK_STEP_MOVE = "Only a person moves a file into or out of a work step.";
+const AI_WORK_STEP_CLOSE = "Only a person closes a file that is on a work step.";
+const AI_PERSON_CLOSE = "Only a person closes a file that way.";
+const AI_CONFLICT_RECORDED = "The conflict check is already recorded.";
 /** A person's write on a step keeps the AI off it for this long. */
 const AI_HOLD = "ai_hold_until = now() + interval '30 minutes'";
 const NOT_ON_DESK = "That lane is not on this business's desk.";
@@ -592,6 +600,11 @@ export async function updateFile(
     if (fields.assignedEmployeeId &&!(await isStaff(organizationId, fields.assignedEmployeeId))) return { refused: NOT_STAFF };
     if (fields.serviceId && !(await serviceOnLane(organizationId, fields.serviceId, current.lane))) return { refused: NOT_THIS_LANE };
     const { conflictChecked, ...rest } = fields;
+    // The AI only ever adds a document: a tick a person or the document job made
+    // since the AI read the file stays (the row is locked, so this read is current).
+    if ("ai" in by && rest.documentsIn !== undefined) {
+      rest.documentsIn = [...current.documentsIn, ...rest.documentsIn.filter((doc) => !current.documentsIn.includes(doc))];
+    }
     const { sql, args } = setClause(rest, FILE_COLUMNS, 5);
     const stamps: string[] = [];
     if (fields.quoteAed === null) stamps.push("quote_sent_at = null");
@@ -614,6 +627,16 @@ export async function updateFile(
         where organization_id = $1 and id = $2`,
       [organizationId, id, employeeId, adminId, ...args]
     );
+    // A person has recorded the payment: the AI's "check payment" hand-off for a
+    // receipt is answered (final review, 23 Dec 2026). No rows outside the family.
+    if (!byAi && fields.paidOn) {
+      await getPool().query(
+        `update ai_desk_actions set resolved_at = now()
+          where organization_id = $1 and file_id = $2 and action = 'hand_to_person' and result = 'handed'
+            and resolved_at is null and input->>'check' = 'payment'`,
+        [organizationId, id]
+      );
+    }
     return (await readFile(organizationId, id))!;
   });
 }
@@ -631,6 +654,9 @@ export async function moveFile(
     if (!current) return null;
     if (current.closedAt) return { closed: true };
     if (current.step !== move.from) return { moved: current.step };
+    if ("ai" in by && (WORK_STEPS[current.lane].includes(move.to) || WORK_STEPS[current.lane].includes(current.step))) {
+      return { refused: AI_WORK_STEP_MOVE };
+    }
     const problem = deskMoveProblem(current, move.to);
     if (problem) return { refused: problem };
     // Entering the quote step with an amount is when the quote goes out (final review, 1 Dec 2026).
@@ -665,6 +691,8 @@ export async function closeFile(organizationId: string, by: DeskBy, id: string, 
     const current = await readFile(organizationId, id, true);
     if (!current) return null;
     if (current.closedAt) return { closed: true };
+    if ("ai" in by && WORK_STEPS[current.lane].includes(current.step)) return { refused: AI_WORK_STEP_CLOSE };
+    if ("ai" in by && PERSON_ONLY_CLOSES.includes(close.reason)) return { refused: AI_PERSON_CLOSE };
     const problem = deskCloseProblem(current.lane, close.reason);
     if (problem) return { refused: problem };
     const [employeeId, adminId, byAi] = byIds(by);
@@ -736,6 +764,10 @@ export async function setConflictDecision(
     if (!current) return null;
     if (current.closedAt) return { refused: FILE_CLOSED };
     if (input.decision !== "clear" && input.decision !== "conflict") return { refused: BAD_DECISION };
+    // A check a person made while the model was deciding is theirs: the AI never records over it.
+    if ("ai" in by && (current.conflictCheckedAt !== null || (current.conflictDecision !== null && !current.conflictDecidedByAi))) {
+      return { refused: AI_CONFLICT_RECORDED };
+    }
     const [employeeId, adminId, byAi] = byIds(by);
     await getPool().query(
       `update client_files

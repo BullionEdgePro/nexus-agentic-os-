@@ -146,6 +146,8 @@ test("facts carry the gates, documents and caps", db, async () => {
   assert.ok(facts.aiHoldUntil, "a person has just moved it");
   assert.equal(facts.aiPausedUntil, null);
   assert.deepEqual(facts.recentMessages.map((m) => [m.from, m.text]), [["client", "hello"], ["business", "hi there"]]);
+  // Final review, finding 12: the last message out on the chat, from anyone.
+  assert.equal(facts.lastOutboundAt, facts.recentMessages[1].at);
   assert.deepEqual([facts.conflictMatches, facts.reverseMatches], [null, []]);
   const jan = facts.staff.find((s) => s.id === STAFF_L);
   assert.deepEqual(jan, { id: STAFF_L, name: "Jana", openFiles: 0, lanesHandled: ["visa"] });
@@ -185,6 +187,7 @@ test("opted out on any business, a paused chat and no chat are read", db, async 
   const f = await opened(LEGAL, "visa", 3);
   let facts = await lib.buildFileFacts(LEGAL, f.id, new Date());
   assert.deepEqual([facts.optedOut, facts.handover, facts.windowOpen, facts.appointment, facts.service], [false, false, false, null, null]);
+  assert.equal(facts.lastOutboundAt, null, "no chat, nothing out");
   await owner.query(`update contacts set ai_paused_until = now() + interval '1 hour' where id = $1`, [f.contact.id]);
   await contact(ABR, 3, "AID Twin", { optedOut: true });
   facts = await lib.buildFileFacts(LEGAL, f.id, new Date());
@@ -439,4 +442,49 @@ test("two locks on one file: second gets \"locked\"", db, async () => {
   release();
   assert.equal(await first, 1);
   assert.equal(await lib.withFileLock(fileId, async () => "ran"), "ran");
+});
+
+// ---------------------------------------------------------------------------
+// Final review fixes (23 Dec 2026)
+// ---------------------------------------------------------------------------
+
+test("finding 1: undo the close, then the conflict decision, in turn; both land and the decision is cleared", db, async () => {
+  const c = await opened(LEGAL, "legal", 50);
+  await owner.query(`update client_files set step = 'L3', other_party = 'AID Opponent Holdings' where id = $1`, [c.id]);
+  await lib.setConflictDecision(LEGAL, AI, c.id, { decision: "conflict", reason: "same name" });
+  const decided = await log(LEGAL, c.id, "conflict_decision", {
+    input: { before: { conflictDecision: null, conflictReason: null }, decision: "conflict", reason: "same name" },
+  });
+  await lib.closeFile(LEGAL, AI, c.id, { reason: "conflict" });
+  const close = await log(LEGAL, c.id, "close", { input: { closeReason: "conflict" } });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, close, jana), { undone: true });
+  assert.equal((await row(c.id)).closed_at, null);
+  assert.deepEqual(await lib.undoAiAction(LEGAL, decided, jana), { undone: true });
+  const cleared = await row(c.id);
+  assert.deepEqual([cleared.closed_at, cleared.conflict_decision, cleared.conflict_decided_by_ai, cleared.conflict_checked_at], [null, null, false, null]);
+});
+
+test("finding 15: a shared particle is no shared name in the reverse check", db, async () => {
+  const theirs = await opened(PRIME, "attestation", 51, "AID Third Party");
+  await lib.updateFile(PRIME, admin, theirs.id, { otherParty: "Sara Al Mansoori Trading" });
+  const mine = await opened(LEGAL, "legal", 52, "Ahmed Al Mansoori");
+  assert.deepEqual(await lib.reverseConflicts(LEGAL, mine.id), [], "only mansoori is shared");
+  await lib.updateFile(PRIME, admin, theirs.id, { otherParty: "Ahmed bin Mansoori LLC" });
+  assert.deepEqual(await lib.reverseConflicts(LEGAL, mine.id), [{ name: "Ahmed bin Mansoori LLC", fileId: theirs.id, open: true }]);
+});
+
+test("findings 2 and 11: the sweep honours a look-again time on a failed or refused row", db, async () => {
+  const ahead = new Date(Date.now() + 3_600_000).toISOString();
+  const failed = await opened(PRIME, "attestation", 53);
+  const refused = await opened(PRIME, "attestation", 54);
+  const due = await opened(PRIME, "attestation", 55);
+  await log(PRIME, failed.id, "wait", { result: "failed", input: { noAnswer: true, lookAgainAfter: ahead } });
+  await log(PRIME, refused.id, "move", { result: "refused", refusedWhy: "The file has moved since; it is now on A2.", input: { lookAgainAfter: ahead } });
+  await log(PRIME, due.id, "move", { result: "refused", input: { lookAgainAfter: new Date(Date.now() - 60_000).toISOString() } });
+  const list = await lib.filesToManage(PRIME, new Date());
+  assert.ok(!list.includes(failed.id), "a failed run looks again later");
+  assert.ok(!list.includes(refused.id), "a refused write looks again later");
+  assert.ok(list.includes(due.id), "its time has come");
+  const later = await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000));
+  assert.ok(later.includes(failed.id) && later.includes(refused.id));
 });

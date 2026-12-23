@@ -42,6 +42,7 @@ const facts = (over = {}) => ({
   reverseMatches: null,
   staff: [{ id: "e1", name: "Noor", openFiles: 3, lanesHandled: ["setup"] }],
   appointment: null,
+  lastOutboundAt: null,
   ...over,
 });
 
@@ -252,4 +253,28 @@ test("conflictJudgement returns null on a bad answer", async () => {
   for (const reply of bad) {
     assert.equal(await conflictJudgement(facts(), { complete: stub(reply).complete }), null, String(reply));
   }
+});
+
+// Final review, finding 11: a date that does not exist is no date.
+test("a date that does not exist is refused, not rolled over", async () => {
+  for (const bad of [
+    JSON.stringify({ ...move, lookAgainAfter: "2026-02-31" }),
+    JSON.stringify({ ...move, lookAgainAfter: "2026-13-01" }),
+    JSON.stringify({ ...move, facts: { dueOn: "2026-02-30" } }),
+    JSON.stringify({ ...move, facts: { engagementSignedOn: "2026-04-31" } }),
+  ]) {
+    assert.equal(await decideNextAction(facts(), { complete: stub(bad).complete }), null, bad);
+  }
+  const fine = { ...move, lookAgainAfter: "2028-02-29", facts: { dueOn: "2026-12-31T10:00:00Z" } };
+  assert.deepEqual((await decideNextAction(facts(), { complete: stub(JSON.stringify(fine)).complete })).decision, fine);
+});
+
+// Final review, finding 5: the model is told the consultation steps turn on the booking.
+test("the prompt says L4 needs a booked consultation and L5 one that has taken place", async () => {
+  const { calls, complete } = stub(JSON.stringify(move));
+  await decideNextAction(facts({ lane: "legal", step: "L3" }), { complete });
+  assert.ok(
+    calls[0].system.includes("On the legal lane, move to L4 only when a consultation is booked and not cancelled, and to L5 only once that consultation's time has passed."),
+    calls[0].system
+  );
 });

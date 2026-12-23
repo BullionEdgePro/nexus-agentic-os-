@@ -419,3 +419,41 @@ test("replacing an AI-filed document keeps its file and its label", db, async ()
   assert.equal(more.length, 0);
   assert.deepEqual([now.fileName, now.clientFileId, now.label], ["passport-v2.pdf", c.file.id, "Passport"]);
 });
+
+// ---------------------------------------------------------------------------
+// Final review fixes (23 Dec 2026)
+// ---------------------------------------------------------------------------
+
+test("finding 3: a person ticking paid answers the receipt's payment check, and the AI is no longer stood down", db, async () => {
+  const c = await client();
+  await lib.updateFile(LEGAL, admin, c.file.id, { assignedEmployeeId: STAFF });
+  // Another hand-off on the file is not the payment check: it stays.
+  const other = await lib.recordAiAction(LEGAL, { fileId: c.file.id, action: "hand_to_person", input: {}, reason: "something else", confidence: "high", result: "handed" });
+  await send(LEGAL, c, stubs({ label: "payment receipt", confidence: "high" }));
+  const check = (await owner.query(`select id from ai_desk_actions where file_id = $1 and input->>'check' = 'payment'`, [c.file.id])).rows[0].id;
+  // Saving something else resolves nothing.
+  await lib.updateFile(LEGAL, admin, c.file.id, { notes: "Called the client." });
+  assert.equal((await owner.query(`select resolved_at from ai_desk_actions where id = $1`, [check])).rows[0].resolved_at, null);
+
+  await lib.updateFile(LEGAL, { employeeId: STAFF }, c.file.id, { paidAed: 1500, paidOn: "2026-12-22" });
+  const stamps = (await owner.query(`select id, resolved_at from ai_desk_actions where id in ($1, $2)`, [check, other])).rows;
+  assert.ok(stamps.find((r) => r.id === check).resolved_at, "the payment check is answered");
+  assert.equal(stamps.find((r) => r.id === other).resolved_at, null, "the other hand-off is not");
+  await owner.query(`update ai_desk_actions set resolved_at = now() where id = $1`, [other]);
+  assert.equal((await lib.buildFileFacts(LEGAL, c.file.id, new Date())).openHandOff, false, "a run is no longer stood down");
+});
+
+test("finding 7: the AI's document write only adds; a tick made at the same moment stays", db, async () => {
+  const c = await client();
+  await lib.updateFile(LEGAL, admin, c.file.id, { documentsIn: ["Emirates ID"] });
+  // The document job ticks the passport...
+  await lib.recordDocumentFacts(LEGAL, c.file.id, { label: "Passport", watch: false });
+  assert.deepEqual((await fileRow(c.file.id)).documents_in, ["Emirates ID", "Passport"]);
+  // ...while a run that read the file before it writes what it saw plus a photo.
+  const written = await lib.updateFile(LEGAL, { ai: true }, c.file.id, { documentsIn: ["Emirates ID", "Photo"] });
+  assert.deepEqual(written.documentsIn, ["Emirates ID", "Passport", "Photo"]);
+  assert.deepEqual((await fileRow(c.file.id)).documents_in, ["Emirates ID", "Passport", "Photo"]);
+  // A person may still take a tick off.
+  await lib.updateFile(LEGAL, admin, c.file.id, { documentsIn: ["Emirates ID"] });
+  assert.deepEqual((await fileRow(c.file.id)).documents_in, ["Emirates ID"]);
+});

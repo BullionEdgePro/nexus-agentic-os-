@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   checkDecision, strictConflict, normaliseName, isQuietHour, dubaiDay,
-  WORK_STEPS, PERSON_ONLY_CLOSES, deskMoveProblem,
+  WORK_STEPS, PERSON_ONLY_CLOSES, deskMoveProblem, namedParty, sharedNameWords,
 } from "@nexus/shared";
 
 // The AI desk manager's code gate (23 Dec 2026). Pure: no database.
@@ -18,7 +18,7 @@ const facts = (o = {}) => ({
   windowOpen: true, aiMessagesToday: 0, aiMessagesThisStep: 0, aiMessagesBusinessLastHour: 0,
   openHandOff: false, service: { id: "s1", name: "Licence", feeKind: "fixed", feeAed: 5000 },
   recentMessages: [], conflictMatches: null, reverseMatches: null,
-  staff: [{ id: "e1", name: "A", openFiles: 0, lanesHandled: [] }], appointment: null,
+  staff: [{ id: "e1", name: "A", openFiles: 0, lanesHandled: [] }], appointment: null, lastOutboundAt: null,
   ...o,
 });
 const d = (action, o = {}) => ({ action, reason: "r", confidence: "high", ...o });
@@ -111,23 +111,38 @@ test("refuses a quote on a range fee, a missing service, or a legal lane", () =>
 });
 
 test("refuses a quote that would overwrite a figure or be sent twice", () => {
-  ok(facts({ quoteAed: 5000 }), d("send_quote"));
   refused(facts({ quoteAed: 4000 }), d("send_quote"));
   refused(facts({ quoteAed: 5000, quoteSentAt: "2026-12-20T00:00:00Z" }), d("send_quote"));
   refused(facts({ paidOn: "2026-12-20" }), d("send_quote"));
 });
 
-test("a quote obeys the sending rules but not the daily chase cap", () => {
+test("a quote obeys the sending rules", () => {
   refused(facts({ optedOut: true }), d("send_quote"));
   refused(facts({ windowOpen: false }), d("send_quote"));
   refused(facts({ aiMessagesThisStep: 4 }), d("send_quote"));
   refused(facts({ aiMessagesBusinessLastHour: 30 }), d("send_quote"));
   refused(facts(), d("send_quote"), /21:00/, new Date("2026-12-23T17:30:00Z"));
-  ok(facts({ aiMessagesToday: 1 }), d("send_quote"));
+});
+
+// Final review, finding 4: a quote is a message like any other under the day's cap, and is made once.
+test("a second quote is refused: a person re-quotes", () => {
+  for (const quoteAed of [5000, 4000]) {
+    const r = check(facts({ quoteAed }), d("send_quote"));
+    assert.equal(typeof r.refused, "string", JSON.stringify(r));
+    assert.match(r.refused, /quote is already on this file/i);
+    assert.equal("later" in r, false, "time never clears it");
+  }
+});
+
+test("a quote after a chase the same day is held for later", () => {
+  assert.deepEqual(check(facts({ aiMessagesToday: 1 }), d("send_quote")), {
+    refused: "The client has already had an AI message today.",
+    later: true,
+  });
 });
 
 test("set_facts carries only the four facts", () => {
-  ok(facts(), d("set_facts", { facts: { otherParty: "X", documentsIn: ["Passport"], engagementSignedOn: "2026-12-01", dueOn: "2026-12-30" } }));
+  ok(facts(), d("set_facts", { facts: { otherParty: "Xavier Holdings", documentsIn: ["Passport"], engagementSignedOn: "2026-12-01", dueOn: "2026-12-30" } }));
 });
 
 test("refuses payment keys in set_facts", () => {
@@ -230,12 +245,12 @@ test("set_facts refuses blank or empty values", () => {
 });
 
 test("the other party does not change once the conflict check is recorded", () => {
-  const change = d("set_facts", { facts: { otherParty: "Y" } });
-  ok(facts({ lane: "legal", step: "L2", otherParty: "X" }), change);
+  const change = d("set_facts", { facts: { otherParty: "Yusuf Trading" } });
+  ok(facts({ lane: "legal", step: "L2", otherParty: "Xavier Holdings" }), change);
   for (const o of [{ conflictCheckedAt: "2026-12-01T00:00:00Z" }, { conflictDecision: "conflict" }, { conflictDecision: "clear" }]) {
-    const f = facts({ lane: "legal", step: "L3", otherParty: "X", ...o });
+    const f = facts({ lane: "legal", step: "L3", otherParty: "Xavier Holdings", ...o });
     refused(f, change, /conflict check/i);
-    ok(f, d("set_facts", { facts: { otherParty: "X", dueOn: "2026-12-30" } }));
+    ok(f, d("set_facts", { facts: { otherParty: "Xavier Holdings", dueOn: "2026-12-30" } }));
     ok(f, d("set_facts", { facts: { dueOn: "2026-12-30" } }));
   }
 });
@@ -313,4 +328,59 @@ test("every other refusal has no later", () => {
   // Time never clears the per-step cap: a file at it goes to a person.
   plain(facts({ aiMessagesThisStep: 4 }), msg());
   plain(facts({ aiMessagesThisStep: 4 }), d("send_quote"));
+});
+
+// Final review, finding 5: the consultation steps of the legal lane turn on the booking.
+test("legal: L4 needs a consultation booked, L5 one that has taken place", () => {
+  const legal = (o) => facts({ lane: "legal", step: "L3", otherParty: "Al Futtaim Real Estate LLC", conflictCheckedAt: "2026-12-01T00:00:00Z", ...o });
+  const past = "2026-12-22T08:00:00Z";
+  const ahead = "2026-12-24T08:00:00Z";
+  refused(legal({ appointment: null }), d("move", { to: "L4" }), /^No consultation is booked\.$/);
+  refused(legal({ appointment: { at: ahead, cancelled: true } }), d("move", { to: "L4" }), /^No consultation is booked\.$/);
+  ok(legal({ appointment: { at: ahead, cancelled: false } }), d("move", { to: "L4" }));
+
+  refused(legal({ step: "L4", appointment: { at: ahead, cancelled: false } }), d("move", { to: "L5" }), /^The consultation has not taken place yet\.$/);
+  refused(legal({ step: "L4", appointment: { at: past, cancelled: true } }), d("move", { to: "L5" }), /^No consultation is booked\.$/);
+  refused(legal({ step: "L4", appointment: null }), d("move", { to: "L5" }), /^No consultation is booked\.$/);
+  ok(legal({ step: "L4", appointment: { at: past, cancelled: false } }), d("move", { to: "L5" }));
+  // A jump past both is held by both; moving back needs neither.
+  refused(legal({ appointment: null }), d("move", { to: "L5" }), /^No consultation is booked\.$/);
+  ok(legal({ step: "L5", appointment: null }), d("move", { to: "L4" }));
+  // Other lanes are not touched.
+  ok(facts({ appointment: null }), d("move", { to: "B2" }));
+});
+
+// Final review, finding 6: a role or a placeholder is not a name, so it is never checked for conflicts.
+test("an other party that is a role or a placeholder is not named", () => {
+  for (const bad of ["my landlord", "N/A", "-", "the company", "My Company", "landlord", "Tenant", "unknown", "TBC", "not sure", "the employer", "my wife", "x", "  ", "Other party", "na"]) {
+    assert.equal(namedParty(bad), false, bad);
+    refused(facts({ lane: "legal", step: "L2" }), d("set_facts", { facts: { otherParty: bad } }), bad.trim() ? /^The other party is not named\.$/ : /empty/i);
+  }
+  for (const good of ["Al Futtaim Real Estate LLC", "Emaar Properties", "Sara Khan", "Landlord Holdings FZE"]) {
+    assert.equal(namedParty(good), true, good);
+    ok(facts({ lane: "legal", step: "L2" }), d("set_facts", { facts: { otherParty: good } }));
+  }
+  assert.equal(namedParty(null), false);
+  // The check itself is never made on an unnamed party.
+  refused(facts({ lane: "legal", step: "L3", otherParty: "my landlord" }), d("conflict_decision"), /^The other party is not named\.$/);
+  ok(facts({ lane: "legal", step: "L3", otherParty: "Al Futtaim Real Estate LLC" }), d("conflict_decision"));
+});
+
+// Final review, finding 12: the chat agent and the desk manager do not message back to back.
+test("a message or quote within 10 minutes of the last one out is held for later", () => {
+  const ago = (min) => new Date(NOON.getTime() - min * 60_000).toISOString();
+  const recent = "A message went to this client less than 10 minutes ago.";
+  for (const decision of [msg(), d("send_quote")]) {
+    assert.deepEqual(check(facts({ lastOutboundAt: ago(5) }), decision), { refused: recent, later: true });
+    ok(facts({ lastOutboundAt: ago(15) }), decision);
+  }
+  // The runner's own closing notice is not held by it.
+  ok(facts({ lastOutboundAt: ago(5) }), msg({ messageKind: "conflict" }));
+});
+
+// Final review, finding 15: particles and company words are not a shared name.
+test("shared name words ignore particles and company words", () => {
+  assert.equal(sharedNameWords("Ahmed Al Mansoori", "Sara Al Mansoori Trading"), 1);
+  assert.equal(sharedNameWords("Ahmed Al Mansoori", "Ahmed bin Mansoori LLC"), 2);
+  assert.equal(sharedNameWords("The Gulf Company LLC", "Gulf Company of Dubai FZE"), 1);
 });

@@ -70,6 +70,8 @@ export type AiFileFacts = {
   reverseMatches: { name: string; fileId: string; open: boolean }[] | null;
   staff: { id: string; name: string; openFiles: number; lanesHandled: LaneId[] }[];
   appointment: { at: string; cancelled: boolean } | null;
+  /** The last message that went out on the client's WhatsApp chat, from anyone (a person, the chat agent, the AI). */
+  lastOutboundAt: string | null;
 };
 
 /** Steps that record work only a person or a government office does: staff move these. */
@@ -88,6 +90,8 @@ const FACT_KEYS: readonly string[] = ["otherParty", "documentsIn", "engagementSi
 const PER_DAY = 1;
 const PER_STEP = 4;
 const PER_HOUR = 30;
+/** No AI message within this long of the last message out, so two never land back to back. */
+const RECENT_MS = 10 * 60_000;
 /** Asia/Dubai is UTC+4 all year. */
 const DUBAI_MS = 4 * 3_600_000;
 const QUIET_FROM = 21;
@@ -116,6 +120,41 @@ export function normaliseName(s: string): string {
     .replace(/\bl\s+l\s+c\b/g, "llc")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
+}
+
+/**
+ * What a client writes when they do not give a name (final review, 23 Dec 2026):
+ * a role or a placeholder. Kept normalised, as normaliseName leaves them.
+ */
+const NOT_A_NAME = new Set(
+  [
+    "landlord", "tenant", "employer", "employee", "company", "husband", "wife", "spouse", "partner", "bank",
+    "unknown", "none", "n/a", "na", "tbc", "tbd", "not sure", "someone", "client", "other party",
+  ].map(normaliseName)
+);
+
+/**
+ * Whether an other party is a name the conflict check can run on: two letters
+ * at least, and not a role or a placeholder ("my landlord", "N/A", "-"), with
+ * or without "my" or "the" in front.
+ */
+export function namedParty(s: string | null | undefined): boolean {
+  const name = normaliseName(s ?? "");
+  if ((name.match(/\p{L}/gu) ?? []).length < 2) return false;
+  const bare = name.replace(/^(?:my|the)\s+/, "");
+  return !NOT_A_NAME.has(name) && !NOT_A_NAME.has(bare);
+}
+
+/** Words that join or dress a name and so say nothing about whose it is. */
+const NAME_PARTICLES = new Set([
+  "al", "bin", "bint", "ibn", "abu", "um", "el", "the", "and", "of", "llc", "fze", "fzco", "dmcc", "co", "ltd", "company",
+]);
+
+/** How many words two names share, leaving out particles and company words. */
+export function sharedNameWords(a: string, b: string): number {
+  const words = (s: string) => new Set(normaliseName(s).split(" ").filter((w) => w && !NAME_PARTICLES.has(w)));
+  const other = words(b);
+  return [...words(a)].filter((w) => other.has(w)).length;
 }
 
 /**
@@ -156,6 +195,7 @@ export const SEND_LATER = {
   window: "The 24-hour WhatsApp window is closed.",
   day: "The client has already had an AI message today.",
   hour: "The business has sent 30 AI messages in the last hour.",
+  recent: "A message went to this client less than 10 minutes ago.",
 } as const;
 const STEP_CAP = "The client has had four AI messages on this step.";
 const LATER_REASONS: readonly string[] = Object.values(SEND_LATER);
@@ -167,6 +207,26 @@ function sendProblem(f: AiFileFacts, now: Date, notice = false): string | null {
   if (isQuietHour(now)) return SEND_LATER.quiet;
   if (!notice && f.aiMessagesThisStep >= PER_STEP) return STEP_CAP;
   if (f.aiMessagesBusinessLastHour >= PER_HOUR) return SEND_LATER.hour;
+  // The runner's own closing notice is exempt: it goes with the close.
+  if (!notice && f.lastOutboundAt !== null && now.getTime() - Date.parse(f.lastOutboundAt) < RECENT_MS) return SEND_LATER.recent;
+  return null;
+}
+
+const NOT_NAMED = "The other party is not named.";
+
+/**
+ * The legal lane's consultation steps (final review, 23 Dec 2026): into L4 only
+ * with a consultation booked, into L5 only once it has taken place. Moving back
+ * needs neither.
+ */
+function consultationProblem(f: AiFileFacts, to: string, now: Date): string | null {
+  if (f.lane !== "legal") return null;
+  const steps = LANES.legal.steps.map((s) => s.id);
+  const from = steps.indexOf(f.step);
+  const into = (step: string) => steps.indexOf(to) >= steps.indexOf(step) && from < steps.indexOf(step);
+  const booked = f.appointment !== null && !f.appointment.cancelled;
+  if ((into("L4") || into("L5")) && !booked) return "No consultation is booked.";
+  if (into("L5") && Date.parse(f.appointment!.at) > now.getTime()) return "The consultation has not taken place yet.";
   return null;
 }
 
@@ -182,6 +242,7 @@ function factsProblem(f: AiFileFacts, facts: NonNullable<AiDecision["facts"]>): 
     const given = key === "documentsIn" ? Array.isArray(value) && value.length > 0 && value.every(filled) : filled(value);
     if (!given) return `${key} is empty.`;
   }
+  if (facts.otherParty !== undefined && !namedParty(facts.otherParty)) return NOT_NAMED;
   const checked = f.conflictCheckedAt !== null || f.conflictDecision !== null;
   if (checked && facts.otherParty !== undefined && facts.otherParty !== f.otherParty) {
     return "The other party cannot change once the conflict check is recorded.";
@@ -211,7 +272,7 @@ function actionProblem(f: AiFileFacts, d: AiDecision, now: Date): string | null 
       if (WORK_STEPS[f.lane].includes(d.to) || WORK_STEPS[f.lane].includes(f.step)) {
         return "Only a person moves a file into or out of a work step.";
       }
-      return moveProblem(file, d.to);
+      return moveProblem(file, d.to) ?? consultationProblem(f, d.to, now);
     case "close":
       if (!d.closeReason) return "No reason to close was given.";
       if (WORK_STEPS[f.lane].includes(f.step)) return "Only a person closes a file that is on a work step.";
@@ -221,13 +282,17 @@ function actionProblem(f: AiFileFacts, d: AiDecision, now: Date): string | null 
       return factsProblem(f, d.facts ?? {});
     case "conflict_decision":
       if (!LANES[f.lane].lawyer) return "This lane has no conflict check.";
-      return f.conflictCheckedAt ? "The conflict check is already recorded." : null;
+      if (f.conflictCheckedAt) return "The conflict check is already recorded.";
+      // A missing other party is the runner's to say; a role or a placeholder is never checked.
+      return f.otherParty && !namedParty(f.otherParty) ? NOT_NAMED : null;
     case "send_quote":
       if (f.conflictDecision === "conflict") return "A conflict was found; no quote is sent.";
       if (isLawyerLane(f.lane)) return "A lawyer sets legal fees, not the AI.";
       if (f.service?.feeKind !== "fixed" || f.service.feeAed == null) return "Only a fixed fee is quoted by the AI.";
       if (f.paidOn || f.quoteSentAt) return "This file's quote has already been sent or paid.";
-      if (f.quoteAed !== null && f.quoteAed !== f.service.feeAed) return "A different quote amount is already on the file.";
+      // The quote is made once: a different figure, or the same one again, is a person's to send.
+      if (f.quoteAed !== null) return "A quote is already on this file; a person re-quotes.";
+      if (f.aiMessagesToday >= PER_DAY) return SEND_LATER.day;
       return sendProblem(f, now);
     case "message_client": {
       if (!d.message?.trim()) return "The message is empty.";
