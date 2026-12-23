@@ -658,37 +658,6 @@ export async function moveFile(
   });
 }
 
-/**
- * A person's step back for an undone AI move, where moveFile refuses it
- * (23 Dec 2026). Back only: the gates on the way forward stay moveFile's.
- */
-export async function stepBackFile(
-  organizationId: string,
-  actor: Actor,
-  id: string,
-  move: { from: string; to: string }
-): Promise<DeskFile | Refused | null> {
-  return withTenant(organizationId, async () => {
-    const current = await readFile(organizationId, id, true);
-    if (!current) return null;
-    if (current.closedAt) return { refused: FILE_CLOSED };
-    if (current.step !== move.from) return { refused: "The file has moved since." };
-    if (!LANES[current.lane].steps.some((s) => s.id === move.to)) return { refused: "That step is not on this lane." };
-    if (move.to === move.from) return current;
-    if (atOrAfterStep(current.lane, move.to, move.from)) return { refused: "A step back only goes back." };
-    const [employeeId, adminId] = byIds(actor);
-    await getPool().query(
-      `update client_files
-          set step = $3, in_step_since = now(), updated_at = now(), updated_by_employee_id = $4, updated_by_admin_id = $5,
-              updated_by_ai = false, ${AI_HOLD}
-        where organization_id = $1 and id = $2`,
-      [organizationId, id, move.to, employeeId, adminId]
-    );
-    await logMove(organizationId, actor, id, "move", move.from, move.to);
-    return (await readFile(organizationId, id))!;
-  });
-}
-
 /** Closes an open file with one of its lane's reasons. */
 export async function closeFile(organizationId: string, by: DeskBy, id: string, close: { reason: string }): Promise<CloseResult> {
   return withTenant(organizationId, async () => {

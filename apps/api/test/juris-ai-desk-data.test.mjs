@@ -220,13 +220,6 @@ test("undo a move goes back and pauses the AI 48 hours", db, async () => {
   assert.equal(stamped.undone_by_employee_id, STAFF_L);
   assert.ok((await lib.undoAiAction(LEGAL, action, jana)).refused, "not twice");
   assert.equal(await lib.undoAiAction(PRIME, action, admin), null);
-
-  // The step back itself: back only, from the step the file is on.
-  await lib.moveFile(LEGAL, admin, f.id, { from: "V1", to: "V2" });
-  assert.match((await lib.stepBackFile(LEGAL, admin, f.id, { from: "V1", to: "V1" })).refused, /moved/);
-  assert.match((await lib.stepBackFile(LEGAL, admin, f.id, { from: "V2", to: "V3" })).refused, /back/);
-  assert.equal((await lib.stepBackFile(LEGAL, admin, f.id, { from: "V2", to: "V1" })).step, "V1");
-  assert.equal((await lib.fileHistory(LEGAL, f.id)).at(-1).kind, "move");
 });
 
 test("undo refuses an older action", db, async () => {
@@ -265,10 +258,58 @@ test("undo puts back an assignee, facts, a conflict decision, a close and only m
   const c = await opened(LEGAL, "legal", 9);
   await lib.setConflictDecision(LEGAL, AI, c.id, { decision: "conflict", reason: "same name" });
   await lib.closeFile(LEGAL, AI, c.id, { reason: "conflict" });
-  const decided = await log(LEGAL, c.id, "conflict_decision", { input: { before: { conflictDecision: null, conflictReason: null } } });
+  const decided = await log(LEGAL, c.id, "conflict_decision", { input: { before: { conflictDecision: null, conflictReason: null }, decision: "conflict", reason: "same name" } });
   assert.deepEqual(await lib.undoAiAction(LEGAL, decided, jana), { undone: true });
   const cleared = await row(c.id);
   assert.deepEqual([cleared.closed_at, cleared.conflict_decision, cleared.conflict_checked_at], [null, null, null]);
+});
+
+const SINCE = "The file has changed since; undo it by hand.";
+
+test("undo does not wipe facts a person has edited since", db, async () => {
+  const f = await opened(LEGAL, "visa", 16);
+  const facts = { documentsIn: ["Passport"], dueOn: "2027-01-10" };
+  await lib.updateFile(LEGAL, AI, f.id, facts);
+  const action = await log(LEGAL, f.id, "set_facts", { input: { before: { documentsIn: [], dueOn: null }, facts } });
+  await lib.updateFile(LEGAL, jana, f.id, { dueOn: "2027-02-01" });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { refused: SINCE });
+  let stored = await row(f.id);
+  assert.deepEqual([stored.documents_in, stored.ai_paused_until], [["Passport"], null]);
+  await lib.updateFile(LEGAL, jana, f.id, { dueOn: "2027-01-10", documentsIn: ["Passport", "Photo"] });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { refused: SINCE });
+  // As the AI left it again: the undo goes through, dates and all.
+  await lib.updateFile(LEGAL, jana, f.id, { documentsIn: ["Passport"] });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { undone: true });
+  stored = await row(f.id);
+  assert.deepEqual([stored.documents_in, stored.due_on], [[], null]);
+});
+
+test("undo does not wipe a conflict decision a person has recorded since", db, async () => {
+  const f = await opened(LEGAL, "legal", 17);
+  await lib.setConflictDecision(LEGAL, AI, f.id, { decision: "clear", reason: "no match" });
+  const input = { before: { conflictDecision: null, conflictReason: null }, decision: "clear", reason: "no match" };
+  const action = await log(LEGAL, f.id, "conflict_decision", { input });
+  // The same answer, but now it is the person's.
+  await lib.setConflictDecision(LEGAL, jana, f.id, { decision: "clear", reason: "I checked the register" });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { refused: SINCE });
+  await lib.setConflictDecision(LEGAL, jana, f.id, { decision: "conflict", reason: "found one" });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { refused: SINCE });
+  const stored = await row(f.id);
+  assert.deepEqual([stored.conflict_decision, stored.conflict_reason], ["conflict", "found one"]);
+});
+
+test("undo of a quote puts the amount back, unless a person has changed it", db, async () => {
+  const f = await opened(LEGAL, "visa", 18);
+  await lib.updateFile(LEGAL, AI, f.id, { quoteAed: 1500 });
+  const input = { before: { quoteAed: null }, quoteAed: 1500 };
+  const action = await log(LEGAL, f.id, "send_quote", { input });
+  await lib.updateFile(LEGAL, jana, f.id, { quoteAed: 1800 });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { refused: SINCE });
+  assert.equal(Number((await row(f.id)).quote_aed), 1800);
+  await lib.updateFile(LEGAL, jana, f.id, { quoteAed: 1500 });
+  assert.deepEqual(await lib.undoAiAction(LEGAL, action, jana), { undone: true });
+  const stored = await row(f.id);
+  assert.deepEqual([stored.quote_aed, stored.quote_sent_at, stored.updated_by_employee_id], [null, null, STAFF_L]);
 });
 
 test("needs-person lists unresolved hand-offs only", db, async () => {

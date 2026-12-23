@@ -11,7 +11,7 @@ import {
   type LaneId,
 } from "@nexus/shared";
 import { acrossEveryBusiness, getPool, withSavepoint, withServingTenant, withTenant } from "./client.js";
-import { moveFile, organizationIdsForSlugs, reopenFile, setConflictDecision, stepBackFile, updateFile, type FileFields } from "./client-desk.js";
+import { moveFile, organizationIdsForSlugs, reopenFile, setConflictDecision, updateFile, type FileFields } from "./client-desk.js";
 import { deskConflicts } from "./desk-growth.js";
 import { openWindowConversations } from "./messages.js";
 import type { Actor } from "./workflow-board.js";
@@ -456,9 +456,35 @@ function must<T extends object>(result: T | null): T {
   return result;
 }
 
-type FileNow = { step: string; closed: boolean; assignee: string | null };
+/** The file as it stands, read under its row lock. */
+type FileNow = {
+  step: string;
+  closed: boolean;
+  assignee: string | null;
+  otherParty: string | null;
+  documentsIn: string[];
+  engagementSignedOn: string | null;
+  dueOn: string | null;
+  quoteAed: number | null;
+  conflictDecision: string | null;
+  conflictByAi: boolean;
+};
 
-/** Puts back what one action did. A sent message cannot be unsent, so a send has nothing to put back. */
+const FILE_NOW = `
+  select step, closed_at is not null as closed, assigned_employee_id as assignee, other_party as "otherParty",
+         documents_in as "documentsIn", engagement_signed_on::text as "engagementSignedOn", due_on::text as "dueOn",
+         quote_aed::float8 as "quoteAed", conflict_decision as "conflictDecision", conflict_decided_by_ai as "conflictByAi"
+    from client_files where organization_id = $1 and id = $2 for update`;
+
+/** The facts the AI may write, so the only ones an undo puts back. */
+const FACTS = ["otherParty", "documentsIn", "engagementSignedOn", "dueOn"] as const;
+
+/** A person's later edit is not the AI's to take back. */
+function unchanged(now: unknown, written: unknown): void {
+  if (JSON.stringify(now) !== JSON.stringify(written)) throw new UndoRefused(CHANGED_SINCE);
+}
+
+/** Puts back what one action did. A sent message cannot be unsent, so only what it wrote on the file goes back. */
 async function putBack(organizationId: string, by: Actor, fileId: string, action: string, input: Row, file: FileNow): Promise<void> {
   const db = getPool();
   const before = (input.before ?? null) as Row | null;
@@ -478,26 +504,32 @@ async function putBack(organizationId: string, by: Actor, fileId: string, action
     );
     const last = rows[0];
     if (!last?.by_ai || last.to_step !== file.step) throw new UndoRefused(CHANGED_SINCE);
-    const back = { from: last.to_step, to: last.from_step };
-    const moved = await moveFile(organizationId, by, fileId, back);
-    if (moved && "refused" in moved) must(await stepBackFile(organizationId, by, fileId, back));
-    else must(moved);
+    must(await moveFile(organizationId, by, fileId, { from: last.to_step, to: last.from_step }));
   } else if (action === "close") {
     if (!file.closed || !(await lastClose())?.by_ai) throw new UndoRefused(CHANGED_SINCE);
     must(await reopenFile(organizationId, by, fileId));
   } else if (action === "assign") {
-    if (!before || !("assignedEmployeeId" in before)) throw new UndoRefused(NOTHING_KEPT);
-    if (file.assignee !== (input.employeeId ?? null)) throw new UndoRefused(CHANGED_SINCE);
+    if (!before || !("assignedEmployeeId" in before) || !("employeeId" in input)) throw new UndoRefused(NOTHING_KEPT);
+    unchanged(file.assignee, input.employeeId);
     must(await updateFile(organizationId, by, fileId, { assignedEmployeeId: before.assignedEmployeeId as string | null }));
   } else if (action === "set_facts") {
-    if (!before) throw new UndoRefused(NOTHING_KEPT);
-    const fields: FileFields = {};
-    if ("otherParty" in before) fields.otherParty = before.otherParty as string | null;
-    if ("documentsIn" in before) fields.documentsIn = (before.documentsIn as string[] | null) ?? [];
-    if ("engagementSignedOn" in before) fields.engagementSignedOn = before.engagementSignedOn as string | null;
-    if ("dueOn" in before) fields.dueOn = before.dueOn as string | null;
-    must(await updateFile(organizationId, by, fileId, fields));
+    const wrote = (input.facts ?? null) as Row | null;
+    const keys = FACTS.filter((key) => wrote && key in wrote);
+    if (!before || keys.length === 0 || keys.some((key) => !(key in before))) throw new UndoRefused(NOTHING_KEPT);
+    for (const key of keys) unchanged(file[key], wrote![key]);
+    const fields = Object.fromEntries(keys.map((key) => [key, key === "documentsIn" ? (before[key] ?? []) : before[key]]));
+    must(await updateFile(organizationId, by, fileId, fields as FileFields));
+  } else if (action === "send_quote") {
+    if (!before || !("quoteAed" in before) || !("quoteAed" in input)) throw new UndoRefused(NOTHING_KEPT);
+    unchanged(file.quoteAed, input.quoteAed);
+    // An amount that was already there stays, with its sent stamp.
+    if (before.quoteAed !== input.quoteAed) {
+      must(await updateFile(organizationId, by, fileId, { quoteAed: before.quoteAed as number | null }));
+    }
   } else if (action === "conflict_decision") {
+    if (!input.decision) throw new UndoRefused(NOTHING_KEPT);
+    // Still the AI's own answer: the same one recorded by a person is theirs.
+    unchanged([file.conflictDecision, file.conflictByAi], [input.decision, true]);
     // A conflict found closes the file with it: open it again first.
     if (file.closed) {
       if (!(await lastClose())?.by_ai) throw new UndoRefused(CHANGED_SINCE);
@@ -531,11 +563,7 @@ export async function undoAiAction(organizationId: string, actionId: string, by:
         const fileId = found[0]?.file_id;
         if (!fileId) return null;
         // The file's row first, so two undos of it take turns.
-        const { rows: files } = await db.query<{ step: string; closed: boolean; assignee: string | null }>(
-          `select step, closed_at is not null as closed, assigned_employee_id as assignee
-             from client_files where organization_id = $1 and id = $2 for update`,
-          [organizationId, fileId]
-        );
+        const { rows: files } = await db.query<FileNow>(FILE_NOW, [organizationId, fileId]);
         if (!files[0]) return null;
         const { rows } = await db.query<{ action: string; input: Row; result: string; undone_at: Date | null }>(
           `select action, input, result, undone_at from ai_desk_actions where organization_id = $1 and id = $2`,
