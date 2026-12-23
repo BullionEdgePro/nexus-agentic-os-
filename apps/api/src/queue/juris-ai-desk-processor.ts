@@ -24,6 +24,8 @@ export type DeskJobDeps = {
   manageFile: (organizationId: string, fileId: string) => Promise<unknown>;
   fileInboundDocument: (input: { organizationId: string; conversationId: string; messageId: string; contactId: string }) => Promise<unknown>;
   queueFileRun: (organizationId: string, fileId: string) => Promise<void>;
+  businesses: () => Promise<string[]>;
+  filesToManage: (organizationId: string, now: Date) => Promise<string[]>;
   now: () => Date;
 };
 
@@ -31,6 +33,8 @@ const defaults: DeskJobDeps = {
   manageFile: (organizationId, fileId) => manageFile(organizationId, fileId),
   fileInboundDocument: (input) => fileInboundDocument(input),
   queueFileRun: (organizationId, fileId) => queueFileRun(organizationId, fileId),
+  businesses: () => aiDeskBusinesses(),
+  filesToManage: (organizationId, now) => filesToManage(organizationId, now),
   now: () => new Date(),
 };
 
@@ -74,14 +78,23 @@ export async function runJurisAiDeskJob(job: DeskJob, deps: Partial<DeskJobDeps>
   logger.warn({ name: job.name }, "AI desk manager: an unknown job was ignored");
 }
 
+/** One business that fails does not stop the others; the sweep throws at the end so its heartbeat records it. */
 async function sweep(d: DeskJobDeps): Promise<{ queued: number }> {
   const now = d.now();
   let queued = 0;
-  for (const organizationId of await aiDeskBusinesses()) {
-    for (const fileId of await filesToManage(organizationId, now)) {
-      await d.queueFileRun(organizationId, fileId);
-      queued += 1;
+  const failures: string[] = [];
+  for (const organizationId of await d.businesses()) {
+    try {
+      for (const fileId of await d.filesToManage(organizationId, now)) {
+        await d.queueFileRun(organizationId, fileId);
+        queued += 1;
+      }
+    } catch (err) {
+      failures.push(`${organizationId}: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+  if (failures.length > 0) {
+    throw new Error(`AI desk sweep: ${failures.length} business${failures.length === 1 ? "" : "es"} failed (${queued} runs queued). ${failures[0]}`);
   }
   return { queued };
 }

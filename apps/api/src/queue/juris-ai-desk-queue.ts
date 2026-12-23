@@ -19,9 +19,10 @@ import { getRedisConnection } from "./queue.js";
  * - `file-held-<fileId>`: a run after a person's move, close or reassignment,
  *   31 minutes on, when their 30-minute hold has passed. Its own id, so a
  *   waiting immediate run does not swallow it (and it does not swallow one).
- * - `file-again-<fileId>`: an event while that file's run is already going: one
- *   more run a minute later, so what arrived mid-run is not missed until the
- *   sweep. A run that starts while the other still holds the file's lock does
+ * - `file-again-<fileId>`: an event while any run on that file is going (now,
+ *   held or follow-up): one more run a minute later, so what arrived mid-run is
+ *   not missed until the sweep (the plain id when the follow-up is the one
+ *   running). A run that starts while the other still holds the file's lock does
  *   nothing; the sweep is the floor.
  * - `doc-<messageId>`: filing one WhatsApp document. Kept a day after it ends,
  *   so Meta redelivering the webhook within the day files nothing twice.
@@ -71,20 +72,44 @@ export async function scheduleJurisAiDesk(q: DeskQueue = getJurisAiDeskQueue()):
 /**
  * One manager run on one file, now or after `delayMs`. A run already waiting
  * under the same id takes this one in (BullMQ drops a duplicate id).
+ *
+ * While any run on the file is going (now, held or follow-up), a new run would
+ * start, find the file's lock taken and stand down, and the running one read
+ * the facts before this event. So one more run is queued a minute later
+ * instead. The same when the add itself lands on a job that started between
+ * the check and the add: BullMQ drops it, and the follow-up takes its place.
  */
 export async function queueFileRun(organizationId: string, fileId: string, delayMs = 0, q: DeskQueue = getJurisAiDeskQueue()): Promise<void> {
   const data: FileRunJob = { organizationId, fileId };
-  const once = { attempts: 1, removeOnComplete: true, removeOnFail: true };
   if (delayMs > 0) {
-    await q.add("file", data, { ...once, jobId: heldFileJobId(fileId), delay: delayMs });
+    await q.add("file", data, { ...ONCE, jobId: heldFileJobId(fileId), delay: delayMs });
     return;
   }
-  const running = await q.getJob(fileJobId(fileId));
-  if (running && (await running.isActive())) {
-    await q.add("file", data, { ...once, jobId: againFileJobId(fileId), delay: AGAIN_DELAY_MS });
+  const ids = [fileJobId(fileId), heldFileJobId(fileId), againFileJobId(fileId)];
+  if ((await Promise.all(ids.map((id) => isActive(q, id)))).some(Boolean)) {
+    await queueFollowUp(q, data);
     return;
   }
-  await q.add("file", data, { ...once, jobId: fileJobId(fileId), delay: SETTLE_MS });
+  const job = await q.add("file", data, { ...ONCE, jobId: fileJobId(fileId), delay: SETTLE_MS });
+  if (job && (await job.isActive())) await queueFollowUp(q, data);
+}
+
+const ONCE = { attempts: 1, removeOnComplete: true, removeOnFail: true };
+
+async function isActive(q: DeskQueue, id: string): Promise<boolean> {
+  const job = await q.getJob(id);
+  return Boolean(job && (await job.isActive()));
+}
+
+/**
+ * One more run a minute later, under an id that is not the running one: the
+ * follow-up id, or the plain id when the follow-up itself is running. (Should
+ * the plain id be waiting then, that waiting run is the one more run.)
+ */
+async function queueFollowUp(q: DeskQueue, data: FileRunJob): Promise<void> {
+  const again = againFileJobId(data.fileId);
+  const jobId = (await isActive(q, again)) ? fileJobId(data.fileId) : again;
+  await q.add("file", data, { ...ONCE, jobId, delay: AGAIN_DELAY_MS });
 }
 
 /** Files one client document in the worker; its run is queued once it is filed. */

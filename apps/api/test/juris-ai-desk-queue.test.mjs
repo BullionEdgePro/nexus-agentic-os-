@@ -119,6 +119,37 @@ test("an event while the file's run is going queues one more, a minute later", a
   assert.equal(queued("file").length, 2);
 });
 
+test("an event while the held run (or the follow-up run) is going queues one more, not a run that would stand down", async () => {
+  await deskQueue.queueFileRun("org-1", "file-6", deskQueue.AFTER_HOLD_MS);
+  jobs.get("file-held-file-6").state = "active";
+  await deskQueue.queueFileRun("org-1", "file-6");
+  assert.equal(jobs.get("file-file-6"), undefined, "no run now: the lock is held, it would stand down");
+  assert.equal(jobs.get("file-again-file-6")?.opts.delay, 60_000, "one more, a minute later");
+
+  // The follow-up itself running: the next event's run goes under the plain id, a minute later.
+  jobs.clear();
+  await deskQueue.queueFileRun("org-1", "file-7");
+  jobs.delete("file-file-7");
+  await deskQueue.queueFileRun("org-1", "file-7");
+  assert.ok(jobs.get("file-file-7"));
+  jobs.get("file-file-7").state = "active";
+  await deskQueue.queueFileRun("org-1", "file-7");
+  jobs.delete("file-file-7");
+  jobs.get("file-again-file-7").state = "active";
+  await deskQueue.queueFileRun("org-1", "file-7");
+  assert.equal(jobs.get("file-file-7")?.opts.delay, 60_000, "not dropped behind the running follow-up");
+});
+
+test("a run that turns active between the check and the add still gets its follow-up", async () => {
+  const real = new FakeQueue("juris-ai-desk");
+  await real.add("file", { organizationId: "org-1", fileId: "file-8" }, { jobId: "file-file-8" });
+  jobs.get("file-file-8").state = "active";
+  // The check saw nothing running (it started a moment later); the add then lands on the active id.
+  const racing = { add: (...a) => real.add(...a), getJob: async () => undefined };
+  await deskQueue.queueFileRun("org-1", "file-8", 0, racing);
+  assert.equal(jobs.get("file-again-file-8")?.opts.delay, 60_000, "BullMQ dropped the add; the follow-up is queued instead");
+});
+
 test("a person's move waits out the 30-minute hold, beside a waiting run, not inside it", async () => {
   await deskQueue.queueFileRun("org-1", "file-3");
   await deskQueue.queueFileRun("org-1", "file-3", deskQueue.AFTER_HOLD_MS);
@@ -349,6 +380,27 @@ test("sweep queues open files of watch/act businesses only", db, async () => {
   assert.ok(!files.includes(abr.id));
 });
 
+test("one business whose files cannot be read does not stop the sweep for the other", db, async () => {
+  const sent = [];
+  await assert.rejects(
+    processor.runJurisAiDeskJob(
+      { name: "sweep", data: {} },
+      {
+        businesses: async () => ["org-broken", "org-fine"],
+        filesToManage: async (org) => {
+          if (org === "org-broken") throw new Error("the read failed");
+          return ["f-1", "f-2"];
+        },
+        queueFileRun: async (org, fileId) => void sent.push([org, fileId]),
+      }
+    ),
+    /AI desk sweep: 1 business failed \(2 runs queued\)\. org-broken: the read failed/
+  );
+  assert.deepEqual(sent, [["org-fine", "f-1"], ["org-fine", "f-2"]]);
+  const beat = await owner.query(`select last_error from job_heartbeats where job = 'juris-ai-desk'`);
+  assert.match(beat.rows[0].last_error, /org-broken/, "the heartbeat records the failure");
+});
+
 test("a file job runs the manager for that one file", db, async () => {
   const ran = [];
   await processor.runJurisAiDeskJob({ name: "file", data: { organizationId: LEGAL, fileId: "f-1" } }, { manageFile: async (...a) => void ran.push(a) });
@@ -518,11 +570,13 @@ test("a lead form that opens a file queues it", db, async () => {
   const file = (await owner.query(`select organization_id from client_files where id = $1`, [got.fileId])).rows[0];
   assert.equal(file.organization_id, LEGAL);
   await triggers.aiDeskAfterLead(got.organizationId, got.fileId);
+  await triggers.aiDeskTriggersSettled(); // the route awaits the switch check; the add to Redis is fired, not awaited
   assert.deepEqual(jobs.get(`file-${got.fileId}`)?.data, { organizationId: LEGAL, fileId: got.fileId });
 
   jobs.clear();
   await mode(LEGAL, "off");
   await triggers.aiDeskAfterLead(got.organizationId, got.fileId);
+  await triggers.aiDeskTriggersSettled(); // the route awaits the switch check; the add to Redis is fired, not awaited
   assert.equal(jobs.size, 0, "switched off: nothing");
 });
 
