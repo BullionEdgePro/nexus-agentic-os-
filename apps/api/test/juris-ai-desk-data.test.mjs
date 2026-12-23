@@ -222,6 +222,13 @@ test("undo a move goes back and pauses the AI 48 hours", db, async () => {
   assert.equal(await lib.undoAiAction(PRIME, action, admin), null);
 });
 
+test("undo of a wait says there is nothing to undo", db, async () => {
+  const f = await opened(LEGAL, "visa", 40);
+  const wait = await log(LEGAL, f.id, "wait");
+  assert.deepEqual(await lib.undoAiAction(LEGAL, wait, jana), { refused: "Nothing to undo." });
+  assert.equal((await row(f.id)).ai_paused_until, null);
+});
+
 test("undo refuses an older action", db, async () => {
   const f = await opened(LEGAL, "visa", 7);
   await lib.updateFile(LEGAL, AI, f.id, { assignedEmployeeId: STAFF_L });

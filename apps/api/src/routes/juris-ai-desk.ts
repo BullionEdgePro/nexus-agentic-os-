@@ -30,6 +30,7 @@ export const jurisAiDeskRoute = new Hono();
 
 const LOOK_ONLY = "Viewing as staff is look-only here.";
 const ADMINS_ONLY = "Only an admin can do this.";
+const NOT_YOURS = "You don't have access to that business.";
 const BAD_MODE = "Pick Off, Watch or Act.";
 const RUN_FAILED = "The run failed. Check this file by hand.";
 const MODES = ["off", "watch", "act"] as const;
@@ -50,19 +51,27 @@ async function family(c: Context) {
   return { organization };
 }
 
+/** A write stays in the caller's own business, checked here as well as by the tenant guard. */
+const own = (scope: SessionScope, organizationId: string) => scope.role === "operator" || scope.organizationId === organizationId;
+
 /** A write: the business and who acted, or the answer to send. */
 async function writer(c: Context) {
   const { organization, answer } = await family(c);
   if (!organization) return { answer };
-  const actor = actorOf(scopeOf(c));
+  const scope = scopeOf(c);
+  const actor = actorOf(scope);
   if (!actor) return { answer: c.json({ error: LOOK_ONLY }, 403) };
+  if (!own(scope, organization.id)) return { answer: c.json({ error: NOT_YOURS }, 403) };
   return { organization, actor };
 }
 
 /** What a screen may read of an action's stored input; nothing else leaves. */
-const SHOWN = ["from", "to", "closeReason", "employeeId", "quoteAed", "messageKind", "message", "facts", "decision", "check"] as const;
+const SHOWN = ["from", "to", "closeReason", "employeeId", "quoteAed", "messageKind", "message", "facts", "decision", "check", "sent", "heldWhy", "heldNotice"] as const;
 
-/** One log row as a screen gets it: no model name, no raw error, only the input it shows. */
+/**
+ * One log row as a screen gets it: no model name, only the input it shows, and no raw error. refusedWhy,
+ * heldWhy and heldNotice are the code's own words; a failed run's reason quotes the error, so it is replaced.
+ */
 function forScreen(row: AiActionRow): AiActionRow {
   // A watched or refused row keeps what the AI picked under `decision`; a conflict check's `decision` is its answer.
   const picked = typeof row.input.decision === "object" && row.input.decision ? (row.input.decision as Record<string, unknown>) : {};
@@ -70,7 +79,7 @@ function forScreen(row: AiActionRow): AiActionRow {
   const input = Object.fromEntries(
     SHOWN.filter((key) => all[key] !== undefined && !(key === "decision" && typeof all[key] !== "string")).map((key) => [key, all[key]])
   );
-  return { ...row, input, model: null, refusedWhy: null, reason: row.result === "failed" ? RUN_FAILED : row.reason };
+  return { ...row, input, model: null, reason: row.result === "failed" ? RUN_FAILED : row.reason };
 }
 
 jurisAiDeskRoute.get("/:slug/desk/ai/mode", async (c) => {
@@ -84,7 +93,7 @@ jurisAiDeskRoute.put("/:slug/desk/ai/mode", async (c) => {
   if (!w.organization) return w.answer;
   const scope = scopeOf(c);
   const actor = actorOf(scope);
-  if (!actor || !seesWholeBusiness(scope)) return c.json({ error: ADMINS_ONLY }, 403);
+  if (!actor || !seesWholeBusiness(scope) || !own(scope, w.organization.id)) return c.json({ error: ADMINS_ONLY }, 403);
   const raw = (await c.req.json().catch(() => null)) as { mode?: unknown } | null;
   const mode = MODES.find((m) => m === raw?.mode);
   if (!mode) return c.json({ error: BAD_MODE }, 400);

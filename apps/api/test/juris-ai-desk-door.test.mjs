@@ -52,14 +52,14 @@ const scopes = () => {
   };
 };
 
-/** The route as index.ts mounts it: the tenant guard, then the business's database scope. */
-function as(scope) {
+/** The route as index.ts mounts it: the tenant guard, then the business's database scope. `guarded: false` leaves the route on its own. */
+function as(scope, { guarded = true } = {}) {
   const app = new Hono();
   app.use("*", async (c, next) => {
     c.set("scope", scope);
     await next();
   });
-  app.use("/:slug/*", guard);
+  if (guarded) app.use("/:slug/*", guard);
   app.use("/:slug/*", tenant);
   app.route("/", route);
   return app;
@@ -300,6 +300,56 @@ test("the sister business's action is a 404: untouched and not told", db, async 
   }
   // Staff of one business do not reach the other's door at all.
   assert.equal((await send("staff", "GET", "/juris-prime/desk/ai/actions?since=today")).status, 403);
+});
+
+test("a refused row says why it was refused", db, async () => {
+  const { file } = await moved();
+  const why = "The file has moved since; it is now on V3.";
+  const refused = await log(LEGAL, file.id, "move", { result: "refused", refusedWhy: why, input: { decision: { action: "move", to: "V2" } } });
+  const { actions } = await (await send("staff", "GET", `${LEGAL_AI}/actions?since=today`)).json();
+  assert.equal(actions.find((a) => a.id === refused).refusedWhy, why);
+});
+
+test("a quote or notice that was held does not look sent", db, async () => {
+  const { file } = await moved();
+  const heldWhy = "The reply judge held this message.";
+  const quote = await log(LEGAL, file.id, "send_quote", {
+    input: { before: { quoteAed: null }, quoteAed: 900, messageKind: "quote_followup", sent: false, heldWhy },
+  });
+  const heldNotice = { messageKind: "conflict", message: "We are unable to act for you on this matter.", heldWhy };
+  const close = await log(LEGAL, file.id, "close", { input: { closeReason: "conflict", heldNotice } });
+  const { actions } = await (await send("staff", "GET", `${LEGAL_AI}/actions?since=today`)).json();
+  assert.deepEqual(actions.find((a) => a.id === quote).input, { quoteAed: 900, messageKind: "quote_followup", sent: false, heldWhy });
+  assert.deepEqual(actions.find((a) => a.id === close).input, { closeReason: "conflict", heldNotice });
+});
+
+test("the route itself refuses another business's admin on every write", db, async () => {
+  const { file, action } = await moved();
+  const hand = await log(LEGAL, file.id, "hand_to_person", { result: "handed" });
+  await owner.query(`update organizations set ai_desk_manager = 'off' where id = $1`, [LEGAL]);
+  // The sister's business admin, with the tenant guard taken away.
+  const sister = { sub: "p", role: "employee", employeeId: STAFF_L, organizationId: PRIME, organizationSlug: "juris-prime", businessAdmin: true };
+  const app = as(sister, { guarded: false });
+  for (const [method, path, body] of [
+    ["PUT", `${LEGAL_AI}/mode`, { mode: "act" }],
+    ["POST", `${LEGAL_AI}/actions/${action}/undo`],
+    ["POST", `${LEGAL_AI}/needs-person/${hand}/resolve`],
+  ]) {
+    const res = await app.request(path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) });
+    assert.equal(res.status, 403, `${method} ${path}`);
+  }
+  assert.equal((await row("organizations", LEGAL)).ai_desk_manager, "off");
+  assert.equal((await row("client_files", file.id)).step, "V2");
+  assert.equal((await row("ai_desk_actions", hand)).resolved_at, null);
+});
+
+test("a done wait has nothing to undo", db, async () => {
+  const f = await opened(LEGAL);
+  const wait = await log(LEGAL, f.id, "wait");
+  const res = await send("staff", "POST", `${LEGAL_AI}/actions/${wait}/undo`);
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: "Nothing to undo." });
+  assert.equal((await row("client_files", f.id)).ai_paused_until, null);
 });
 
 test("the brief is yesterday's, in Dubai", db, async () => {

@@ -848,8 +848,8 @@ export async function undoAiAction(organizationId: string, actionId: string, by:
         );
         const action = rows[0];
         if (action.undone_at) return { refused: ALREADY_UNDONE };
-        // A watched, refused, failed or handed row changed nothing.
-        if (action.result !== "done") return { refused: NOTHING_DONE };
+        // A wait, or a watched, refused, failed or handed row, changed nothing.
+        if (action.result !== "done" || action.action === "wait") return { refused: NOTHING_DONE };
         // "wait" did nothing, so it stands in front of nothing.
         const { rows: latest } = await db.query<{ id: string }>(
           `select id from ai_desk_actions
