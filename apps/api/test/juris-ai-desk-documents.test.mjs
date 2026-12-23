@@ -408,3 +408,14 @@ test("the label call sends the file and accepts only a listed label", async () =
   const down = { messages: { create: async () => { throw new Error("529"); } } };
   assert.equal(await labelDocument({ bytes: JPEG, mime: "image/jpeg", labels }, { client: down }), null);
 });
+
+test("replacing an AI-filed document keeps its file and its label", db, async () => {
+  const c = await client();
+  await send(LEGAL, c, stubs({ label: "Passport", confidence: "high" }));
+  const [old] = await documents(c.contactId);
+  const out = await lib.replaceDocument(LEGAL, admin, SEES_ALL, old.id, { fileName: "passport-v2.pdf", bytes: PDF });
+  assert.deepEqual([out.document.clientFileId, out.document.label], [c.file.id, "Passport"]);
+  const [now, ...more] = await lib.listDocuments(LEGAL, SEES_ALL, { kind: "contact", id: c.contactId });
+  assert.equal(more.length, 0);
+  assert.deepEqual([now.fileName, now.clientFileId, now.label], ["passport-v2.pdf", c.file.id, "Passport"]);
+});

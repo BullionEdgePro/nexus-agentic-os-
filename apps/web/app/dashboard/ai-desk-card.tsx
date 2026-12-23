@@ -263,7 +263,7 @@ export function AiDeskView({
             <ul className="dash-ai-list">
               {data.actions.map((a) => (
                 <AiLine key={a.id} action={a} who={who(a)} when={aiTime(a.at)} error={errors[a.id]}>
-                  {canAct && a.result === "done" && !a.undoneAt ? (
+                  {canAct && a.result === "done" && a.action !== "wait" && !a.undoneAt ? (
                     <button type="button" className="dash-btn quiet small" disabled={busy === a.id} onClick={() => onUndo(a.id)}>
                       Undo
                     </button>

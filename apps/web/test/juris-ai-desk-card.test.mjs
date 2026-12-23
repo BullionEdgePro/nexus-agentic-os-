@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { AiDeskView, AiDeskSection, createAiDesk } from "@/app/dashboard/ai-desk-card";
 import { FileDetail } from "@/app/deck/desk/file-detail";
 import { getAiDeskActions } from "@/lib/api";
+import { reloadIfStillOpen } from "@/app/deck/desk/desk-panel";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -257,4 +258,24 @@ test("a file's actions are asked for by its id", async () => {
   calls.length = 0;
   await getAiDeskActions("juris-prime", "f1");
   assert.equal(calls[0].path, "juris-prime/desk/ai/actions?fileId=f1");
+});
+
+test("a done wait offers no Undo: there is nothing to take back", () => {
+  const html = view({ data: data({ actions: [action({ action: "wait", input: {} })] }) });
+  assert.match(html, /Wait/);
+  assert.ok(!buttons(html).includes("Undo"));
+});
+
+test("a change that lands after another file was opened does not reload the first one's lines", async () => {
+  const open = { current: "f1" };
+  const reloaded = [];
+  const reload = (f) => reloaded.push(f.id);
+  await reloadIfStillOpen(open, { id: "f1" }, async () => {}, reload);
+  await reloadIfStillOpen(open, { id: "f1" }, async () => {
+    open.current = "f2";
+  }, reload);
+  assert.deepEqual(reloaded, ["f1"], "the second finished with f2 on screen");
+  const panel = read("app/deck/desk/desk-panel.tsx");
+  assert.match(panel, /async function undoAi[\s\S]{0,500}await reloadIfStillOpen\(historyFor, file, load, loadHistory\)/);
+  assert.equal((panel.match(/void loadHistory\(current\)/g) ?? []).length, 0);
 });

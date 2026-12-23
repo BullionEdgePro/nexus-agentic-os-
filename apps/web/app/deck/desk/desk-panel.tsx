@@ -69,6 +69,21 @@ function latestChat(contact: ContactDetail): string | null {
 
 const NO_AI: Omit<FileAi, "onUndo" | "onRetry"> = { actions: null, documents: null, problem: "", errors: {}, busy: null };
 
+/**
+ * After a change in a file's window: the desk is read again, then that file's
+ * history and AI lines, unless another file was opened meanwhile. A late answer
+ * would put the first file's lines, and its Undo, in the other one's window.
+ */
+export async function reloadIfStillOpen<F extends { id: string }>(
+  open: { current: string | null },
+  file: F,
+  load: () => Promise<unknown>,
+  reload: (file: F) => unknown
+): Promise<void> {
+  await load();
+  if (open.current === file.id) void reload(file);
+}
+
 export function DeskPanel({ slug }: { slug: BusinessSlug }) {
   const desk = deskFor(slug);
   const [board, setBoard] = useState<DeskBoard | null>(null);
@@ -322,8 +337,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
       return false;
     }
     setDetailMessage(done);
-    await load();
-    void loadHistory(file);
+    await reloadIfStillOpen(historyFor, file, load, loadHistory);
     return true;
   }
 
@@ -336,8 +350,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
       return;
     }
     setAi((now) => ({ ...now, busy: null }));
-    await load();
-    void loadHistory(file);
+    await reloadIfStillOpen(historyFor, file, load, loadHistory);
   }
 
   async function create(input: NewFile) {
@@ -539,7 +552,8 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
             void move(current.id, current.step, to)
               .then(() => {
                 setDetailMessage(`Moved to ${laneOf(current.lane).steps.find((s) => s.id === to)?.name ?? to}.`);
-                void loadHistory(current);
+                // The move has already re-read the desk.
+                void reloadIfStillOpen(historyFor, current, async () => {}, loadHistory);
               })
               .catch((err) => setDetailMessage(readableError(err)))
           }

@@ -274,10 +274,10 @@ export async function replaceDocument(
       `with old as (
          update customer_documents set removed_at = now(), removed_by_employee_id = $3, removed_by_admin_id = $4
           where id = $2 and organization_id = $1 and removed_at is null
-          returning contact_id, unit_id, kind),
+          returning contact_id, unit_id, kind, client_file_id, label),
        d as (
-         insert into customer_documents (organization_id, contact_id, unit_id, kind, file_name, mime, size_bytes, bytes, uploaded_by_employee_id, uploaded_by_admin_id)
-         select $1, old.contact_id, old.unit_id, old.kind, $5, $6, $7, $8, $3, $4 from old
+         insert into customer_documents (organization_id, contact_id, unit_id, kind, file_name, mime, size_bytes, bytes, uploaded_by_employee_id, uploaded_by_admin_id, client_file_id, label)
+         select $1, old.contact_id, old.unit_id, old.kind, $5, $6, $7, $8, $3, $4, old.client_file_id, old.label from old
          returning *)
        select ${DOC_FIELDS} from d left join employees e on e.id = d.uploaded_by_employee_id`,
       [
