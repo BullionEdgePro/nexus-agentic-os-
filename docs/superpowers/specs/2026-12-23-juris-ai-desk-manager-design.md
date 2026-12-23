@@ -174,7 +174,7 @@ It is shown on the Juris dashboard and also emailed via the existing email repor
 5. **"AI needs a person" list (builder-check call).** Juris Prime has no staff yet and tasks can only go to staff. Every hand-off is a row in a list on the Juris dashboard that admins see, with the AI's reason; it is also a task for the file's assignee when one exists, and it is counted in the morning brief. Once staff are added, hand-offs go to them first.
 6. **Unsure means a person.** Low confidence, model failure, a timeout, or a refused action leads to `hand_to_person`, never a guess. If the model is down, the manager does nothing and the job heartbeat shows it.
 7. **One file, one decision at a time.** A per-file lock (advisory lock on the file id) stops two runs racing. `moveFile`'s optimistic `from` check stays.
-8. **People win.** If a staff member edits a file, the AI waits 30 minutes before acting on it. Any open task on the file assigned by `hand_to_person` pauses the AI on that file.
+8. **People win.** If a staff member moves, closes or reassigns a file, the AI leaves that step alone for 30 minutes (it never moves a file straight back). A staff edit of facts (paid, documents, quote, other party) is a trigger instead: the manager looks at the file at once. Any open task on the file assigned by `hand_to_person` pauses the AI on that file.
 
 ## 7. What people see
 
