@@ -51,6 +51,7 @@ export * from "./client-desk.js";
 export * from "./desk-dashboard.js";
 export * from "./desk-growth.js";
 export * from "./juris-growth.js";
+export * from "./ai-desk.js";
 export * from "./portal-listings.js";
 export * from "./pf-connection.js";
 export * from "./bayut-connection.js";
