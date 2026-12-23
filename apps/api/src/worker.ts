@@ -39,7 +39,7 @@ import { LEAD_SEQUENCE_QUEUE, scheduleLeadSequences } from "./queue/lead-sequenc
 import { processLeadSequenceJob } from "./queue/lead-sequence-processor.js";
 import { DESK_FOLLOWUP_QUEUE, scheduleDeskFollowUps } from "./queue/desk-followup-queue.js";
 import { processDeskFollowUpJob } from "./queue/desk-followup-processor.js";
-import { JURIS_AI_DESK_QUEUE, scheduleJurisAiDesk } from "./queue/juris-ai-desk-queue.js";
+import { JURIS_AI_DESK_QUEUE, scheduleJurisAiDesk, scheduleJurisAiDeskBrief } from "./queue/juris-ai-desk-queue.js";
 import { processJurisAiDeskJob } from "./queue/juris-ai-desk-processor.js";
 import { PF_SYNC_QUEUE, schedulePfSync } from "./queue/pf-sync-queue.js";
 import { processPfSyncJob } from "./queue/pf-sync-processor.js";
@@ -264,6 +264,10 @@ scheduleDeskFollowUps()
 scheduleJurisAiDesk()
   .then(() => logger.info("AI desk manager sweep scheduled (every 15m)"))
   .catch((err) => logger.warn({ err }, "Could not schedule the AI desk manager sweep"));
+
+scheduleJurisAiDeskBrief()
+  .then(() => logger.info("AI desk manager morning brief scheduled (daily 08:00 Asia/Dubai)"))
+  .catch((err) => logger.warn({ err }, "Could not schedule the AI desk manager morning brief"));
 
 scheduleHqChecks()
   .then(() => logger.info("Business HQ checks scheduled (daily 06:00 Asia/Dubai)"))

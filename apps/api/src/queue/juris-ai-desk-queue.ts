@@ -4,8 +4,9 @@ import { getRedisConnection } from "./queue.js";
 /**
  * The AI desk manager's queue (23 Dec 2026), the JurisPrime family only: a
  * sweep every 15 minutes, one run per file queued by an event (a client's
- * message or document, a lead form, a person's edit), and the filing of a
- * client's WhatsApp document. See juris-ai-desk-processor.ts.
+ * message or document, a lead form, a person's edit), the filing of a
+ * client's WhatsApp document, and the morning brief at 08:00 Dubai. See
+ * juris-ai-desk-processor.ts.
  *
  * JOB IDS USE HYPHENS. BullMQ 5 refuses a custom id with a ":" unless it has
  * exactly three parts ("Custom Id cannot contain :", bullmq job.js), so
@@ -31,6 +32,7 @@ import { getRedisConnection } from "./queue.js";
 export const JURIS_AI_DESK_QUEUE = "juris-ai-desk";
 
 const SWEEP_JOB_ID = "juris-ai-desk-sweep";
+const BRIEF_JOB_ID = "juris-ai-desk-brief";
 const DAY_S = 86_400;
 const AGAIN_DELAY_MS = 60_000;
 /** An immediate run waits this long, so the write that queued it has committed. */
@@ -67,6 +69,11 @@ export function getJurisAiDeskQueue(): Queue {
 
 export async function scheduleJurisAiDesk(q: DeskQueue = getJurisAiDeskQueue()): Promise<void> {
   await q.add("sweep", {}, { jobId: SWEEP_JOB_ID, repeat: { pattern: "*/15 * * * *" } });
+}
+
+/** The morning brief: 04:00 UTC is 08:00 in Dubai all year. */
+export async function scheduleJurisAiDeskBrief(q: DeskQueue = getJurisAiDeskQueue()): Promise<void> {
+  await q.add("brief", {}, { jobId: BRIEF_JOB_ID, repeat: { pattern: "0 4 * * *", tz: "UTC" } });
 }
 
 /**

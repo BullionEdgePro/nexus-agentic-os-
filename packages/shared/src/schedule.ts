@@ -31,6 +31,7 @@ export const SCHEDULED_JOBS = [
   "lead-email-sequences",
   "desk-followups",
   "juris-ai-desk",
+  "juris-ai-desk-brief",
 ] as const;
 
 export type ScheduledJob = (typeof SCHEDULED_JOBS)[number];
@@ -90,6 +91,8 @@ export const JOB_STALE_AFTER_SECONDS: Record<ScheduledJob, number> = {
   // dead sweep looks like nothing at all: files the AI was minding simply stop
   // moving, and only a client's own message would wake one.
   "juris-ai-desk": 60 * MINUTE,
+  // Its morning brief: once a day, at 08:00 Dubai.
+  "juris-ai-desk-brief": 26 * HOUR,
 };
 
 /**

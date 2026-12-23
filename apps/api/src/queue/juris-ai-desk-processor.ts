@@ -1,6 +1,7 @@
 import type { Job } from "bullmq";
 import { aiDeskBusinesses, filesToManage, withJobHeartbeat } from "@nexus/db";
 import { manageFile } from "../services/ai-desk-runner.js";
+import { sendMorningBrief } from "../services/ai-desk-brief.js";
 import { fileInboundDocument } from "../services/ai-desk-documents.js";
 import { logger } from "../lib/logger.js";
 import { queueFileRun, type DocumentJob, type FileRunJob } from "./juris-ai-desk-queue.js";
@@ -18,6 +19,8 @@ import { queueFileRun, type DocumentJob, type FileRunJob } from "./juris-ai-desk
  *   queued, whether or not the filing worked: the message is news either way.
  *   A filing that threw fails the job (once; no retry, so nothing is filed
  *   twice).
+ * - "brief", at 08:00 Dubai: each business with the manager on is emailed
+ *   yesterday's figures.
  */
 
 export type DeskJobDeps = {
@@ -26,6 +29,7 @@ export type DeskJobDeps = {
   queueFileRun: (organizationId: string, fileId: string) => Promise<void>;
   businesses: () => Promise<string[]>;
   filesToManage: (organizationId: string, now: Date) => Promise<string[]>;
+  sendMorningBrief: (organizationId: string, now: Date) => Promise<{ error: string | null }>;
   now: () => Date;
 };
 
@@ -35,6 +39,7 @@ const defaults: DeskJobDeps = {
   queueFileRun: (organizationId, fileId) => queueFileRun(organizationId, fileId),
   businesses: () => aiDeskBusinesses(),
   filesToManage: (organizationId, now) => filesToManage(organizationId, now),
+  sendMorningBrief: (organizationId, now) => sendMorningBrief(organizationId, now),
   now: () => new Date(),
 };
 
@@ -50,6 +55,10 @@ export async function runJurisAiDeskJob(job: DeskJob, deps: Partial<DeskJobDeps>
   const d: DeskJobDeps = { ...defaults, ...deps };
   if (job.name === "sweep") {
     await withJobHeartbeat("juris-ai-desk", () => sweep(d));
+    return;
+  }
+  if (job.name === "brief") {
+    await withJobHeartbeat("juris-ai-desk-brief", () => briefs(d));
     return;
   }
   if (job.name === "file") {
@@ -76,6 +85,19 @@ export async function runJurisAiDeskJob(job: DeskJob, deps: Partial<DeskJobDeps>
     return;
   }
   logger.warn({ name: job.name }, "AI desk manager: an unknown job was ignored");
+}
+
+/** Every business is tried; the job then throws so its heartbeat records what did not go. */
+async function briefs(d: DeskJobDeps): Promise<void> {
+  const now = d.now();
+  const failures: string[] = [];
+  for (const organizationId of await d.businesses()) {
+    const { error } = await d.sendMorningBrief(organizationId, now);
+    if (error) failures.push(`${organizationId}: ${error}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(`AI desk morning brief: ${failures.length} business${failures.length === 1 ? "" : "es"} failed. ${failures[0]}`);
+  }
 }
 
 /** One business that fails does not stop the others; the sweep throws at the end so its heartbeat records it. */

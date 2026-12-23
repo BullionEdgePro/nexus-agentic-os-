@@ -5,6 +5,7 @@ import {
   inJurisPrimeFamily,
   missingDocuments,
   normaliseName,
+  STUCK_DAYS,
   type AiAction,
   type AiDecision,
   type AiFileFacts,
@@ -13,6 +14,7 @@ import {
 import { acrossEveryBusiness, getPool, withSavepoint, withServingTenant, withTenant } from "./client.js";
 import { moveFile, organizationIdsForSlugs, reopenFile, setConflictDecision, updateFile, type FileFields } from "./client-desk.js";
 import { deskConflicts } from "./desk-growth.js";
+import { whereClientsComeFrom } from "./juris-growth.js";
 import { openWindowConversations } from "./messages.js";
 import type { Actor } from "./workflow-board.js";
 
@@ -869,5 +871,94 @@ export async function undoAiAction(organizationId: string, actionId: string, by:
       if (err instanceof UndoRefused) return { refused: err.message };
       throw err;
     }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The morning brief
+// ---------------------------------------------------------------------------
+
+export type MorningBrief = {
+  /** The day summarised: the Dubai day before `now` (YYYY-MM-DD). */
+  date: string;
+  newLeads: number;
+  leadsBySource: { source: string; count: number }[];
+  moved: number;
+  closed: number;
+  conflicts: number;
+  /** As the files stand now. */
+  stuck: number;
+  unpaidQuotes: { count: number; aed: number };
+  /** Hand-offs still waiting now. */
+  needsPerson: number;
+  aiMessages: number;
+  /** The ad most of yesterday's paying clients came from; null when none named one. */
+  bestAd: { name: string; paidClients: number } | null;
+};
+
+// $1 the business, $2 and $3 yesterday's first and next midnight in Dubai. A
+// message went out with a chase, a quote that was sent, or a close's notice.
+const BRIEF_ACTIONS = `
+  select count(*) filter (where action = 'move')::int as moved,
+         count(*) filter (where action = 'close')::int as closed,
+         count(*) filter (where action = 'conflict_decision' and input->>'decision' = 'conflict')::int as conflicts,
+         count(*) filter (where action = 'message_client'
+                             or (action = 'send_quote' and coalesce(input->>'sent', 'true') <> 'false')
+                             or (action = 'close' and input->>'messageKind' is not null))::int as messages
+    from ai_desk_actions
+   where organization_id = $1 and result = 'done' and undone_at is null and at >= $2 and at < $3`;
+
+// $2 is stuck's cut-off.
+const BRIEF_FILES = `
+  select count(*) filter (where in_step_since <= $2)::int as stuck,
+         count(*) filter (where quote_aed is not null and quote_sent_at is not null and paid_on is null)::int as owed,
+         coalesce(sum(quote_aed) filter (where quote_sent_at is not null and paid_on is null), 0)::float8 as owed_aed
+    from client_files
+   where organization_id = $1 and closed_at is null`;
+
+// $2 is the day paid. A client's ad: the lead that opened the file, else their earliest lead that names one.
+const AD = "coalesce(l.utm_campaign, l.ad_campaign_id)";
+const BRIEF_BEST_AD = `
+  select ad as name, count(distinct contact_id)::int as clients
+    from (select f.contact_id,
+                 coalesce((select ${AD} from captured_leads l
+                            where l.organization_id = $1 and l.file_id = f.id and ${AD} is not null order by l.created_at limit 1),
+                          (select ${AD} from captured_leads l
+                            where l.organization_id = $1 and l.contact_id = f.contact_id and ${AD} is not null order by l.created_at limit 1)) as ad
+            from client_files f
+           where f.organization_id = $1 and f.paid_on = $2::date) paid
+   where ad is not null
+   group by ad order by clients desc, ad limit 1`;
+
+/** Yesterday in figures; null for a business outside the family. */
+export async function morningBrief(organizationId: string, now: Date): Promise<MorningBrief | null> {
+  return withServingTenant(organizationId, async () => {
+    if (!(await familySlug(organizationId))) return null;
+    const db = getPool();
+    const date = dubaiDay(new Date(now.getTime() - DAY_MS));
+    const from = new Date(`${date}T00:00:00+04:00`);
+    const to = new Date(from.getTime() + DAY_MS);
+    const did = (await db.query(BRIEF_ACTIONS, [organizationId, from, to])).rows[0];
+    const files = (await db.query(BRIEF_FILES, [organizationId, new Date(now.getTime() - STUCK_DAYS * DAY_MS)])).rows[0];
+    const ad = (await db.query<{ name: string; clients: number }>(BRIEF_BEST_AD, [organizationId, date])).rows[0];
+    // Leads counted as "Where clients come from" counts them, over the one day that ends at `to`.
+    const came = await whereClientsComeFrom(organizationId, { days: 1 }, to);
+    const needs = await aiNeedsPerson(organizationId);
+    return {
+      date,
+      newLeads: came.total.leads,
+      leadsBySource: came.platforms
+        .filter((p) => p.leads > 0)
+        .map((p) => ({ source: p.name, count: p.leads }))
+        .sort((a, b) => b.count - a.count),
+      moved: did.moved,
+      closed: did.closed,
+      conflicts: did.conflicts,
+      stuck: files.stuck,
+      unpaidQuotes: { count: files.owed, aed: files.owed_aed },
+      needsPerson: needs.length,
+      aiMessages: did.messages,
+      bestAd: ad ? { name: ad.name, paidClients: ad.clients } : null,
+    };
   });
 }
