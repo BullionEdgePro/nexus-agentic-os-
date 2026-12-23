@@ -1,5 +1,6 @@
 import {
   aiFileNow,
+  aiNoAnswerStreak,
   aiNoticeSent,
   buildFileFacts,
   closeFile,
@@ -15,7 +16,18 @@ import {
   type FileFields,
 } from "@nexus/db";
 import { conflictJudgement, decideNextAction } from "@nexus/agents";
-import { LANES, SEND_LATER, checkDecision, isLawyerLane, strictConflict, type AiAction, type AiDecision, type AiFileFacts, type LaneId } from "@nexus/shared";
+import {
+  LANES,
+  SEND_LATER,
+  checkDecision,
+  isLawyerLane,
+  namedParty,
+  strictConflict,
+  type AiAction,
+  type AiDecision,
+  type AiFileFacts,
+  type LaneId,
+} from "@nexus/shared";
 import { defaultSendDeps, NOT_SENT, sendAsAi, type AiSendDeps } from "../lib/ai-send.js";
 import { logger } from "../lib/logger.js";
 
@@ -29,8 +41,12 @@ import { logger } from "../lib/logger.js";
  *
  * - off: nothing. watch: the model and the checks run, and a "watched" row says
  *   what it would do; nothing changes and nothing is sent. act: it acts.
- * - Unsure, no usable answer, a refused check or a held message: a hand-off
- *   (one "AI needs a person" row, and a task when the file has an assignee).
+ * - Unsure, a refused check or a held message: a hand-off (one "AI needs a
+ *   person" row, and a task when the file has an assignee).
+ * - No answer from the model (an outage, a 429, a timeout): a failed row that
+ *   looks again in an hour; the third in a row on a file is a hand-off.
+ * - A refused write or a failed run looks again in an hour too, so a file that
+ *   keeps failing does not cost a model call every 15 minutes.
  * - One row per decision acted on, written after the action lands. A thrown
  *   error is logged and recorded as failed, never thrown on.
  * Spec: docs/superpowers/specs/2026-12-23-juris-ai-desk-manager-design.md
@@ -61,7 +77,11 @@ export const defaultDeps: RunnerDeps = {
 
 /** What the runner refuses with when a person or an undo got to the file between the facts and the act. */
 export const STOOD_DOWN = "stood down";
-const NO_ANSWER = "The model gave no usable answer.";
+/** No answer from the model: tried again later, and a person asked after the third time in a row. */
+const NO_REACH = "The AI could not be reached; it will try again.";
+const NO_REACH_HANDOFF = "The AI could not be reached three times in a row; a person should look at this file.";
+const NO_ANSWER_LIMIT = 3;
+const NOT_NAMED = "The other party is not named.";
 const NO_STAFF = "No staff to assign yet";
 const NO_MATCHES = "No matches in the family's files";
 const NO_LEGAL_FEE = "A message on a lawyer's file may not name an amount; a lawyer sets legal fees.";
@@ -75,6 +95,10 @@ const DUBAI_MS = 4 * HOUR_MS;
 const WAIT_DEFAULT_MS = 4 * HOUR_MS;
 const WAIT_MAX_MS = 7 * 24 * HOUR_MS;
 const LATER_MS = 6 * HOUR_MS;
+const RECENT_MS = 10 * 60_000;
+const BACK_OFF_MS = HOUR_MS;
+
+const backOff = (now: Date) => new Date(now.getTime() + BACK_OFF_MS).toISOString();
 
 /** The next time it is `hour`:00 in Dubai (UTC+4 all year), strictly after now. */
 function nextDubaiHour(now: Date, hour: number): Date {
@@ -83,10 +107,14 @@ function nextDubaiHour(now: Date, hour: number): Date {
   return new Date(at > now.getTime() ? at : at + 24 * HOUR_MS);
 }
 
-/** When to look again at a send that time will allow: quiet hours end at 09:00, the day's chase at midnight, the rest in six hours. */
+/**
+ * When to look again at a send that time will allow: quiet hours end at 09:00,
+ * the day's chase at midnight, a message just out in ten minutes, the rest in six hours.
+ */
 function laterUntil(why: string, now: Date): string {
   if (why === SEND_LATER.quiet) return nextDubaiHour(now, 9).toISOString();
   if (why === SEND_LATER.day) return nextDubaiHour(now, 0).toISOString();
+  if (why === SEND_LATER.recent) return new Date(now.getTime() + RECENT_MS).toISOString();
   return new Date(now.getTime() + LATER_MS).toISOString();
 }
 
@@ -174,6 +202,10 @@ async function finish(run: Run, row: Row): Promise<RunResult> {
       row.action === "wait" ? waitUntil(decision?.lookAgainAfter, run.now) : new Date(run.now.getTime() + WAIT_DEFAULT_MS).toISOString();
     row = { ...row, input: { ...row.input, lookAgainAfter: again } };
   }
+  // A refused write or a failed run backs off an hour before the sweep asks again.
+  if ((row.result === "refused" || row.result === "failed") && row.input.lookAgainAfter === undefined) {
+    row = { ...row, input: { ...row.input, lookAgainAfter: backOff(run.now) } };
+  }
   const id = await recordAiAction(run.org, { fileId: run.facts.fileId, ...row, model: row.model ?? null });
   if (!id) {
     logger.warn({ organizationId: run.org, fileId: run.facts.fileId, action: row.action }, "AI desk manager: the action could not be logged");
@@ -219,12 +251,18 @@ async function handOff(run: Run, h: { why?: string; decision?: AiDecision; model
   return finish(run, { ...row, result: "handed" });
 }
 
-/** The last look before acting: has a person, an undo or a hand-off got to the file since the facts were read? */
+/**
+ * The last look before acting: has a person, an undo or a hand-off got to the
+ * file since the facts were read? Or has the client said STOP, or the switch
+ * been turned, while the model was deciding?
+ */
 async function stoodDownNow(run: Run): Promise<boolean> {
   run.fileNow = await aiFileNow(run.org, run.facts.fileId);
   const f = run.fileNow;
   return (
     !f ||
+    f.mode !== (run.watch ? "watch" : "act") ||
+    (f.optedOut && !run.facts.optedOut) ||
     f.closed ||
     after(f.aiPausedUntil, run.now) ||
     after(f.aiHoldUntil, run.now) ||
@@ -317,6 +355,8 @@ async function conflictCheck(run: Run): Promise<RunResult> {
   const pre = checkDecision(f, { action: "conflict_decision", reason: "conflict check", confidence: "high" }, run.now);
   if ("refused" in pre) return handOff(run, { why: pre.refused, decision: asked });
   if (!f.otherParty) return handOff(run, { why: NO_OTHER_PARTY, decision: asked });
+  // A role or a placeholder ("my landlord", "N/A") is never checked: a person names the party.
+  if (!namedParty(f.otherParty)) return handOff(run, { why: NOT_NAMED, decision: asked });
   let found: { decision: "clear" | "conflict"; reason: string; confidence: AiDecision["confidence"] } | { why: string };
   const strict = strictConflict(f);
   if (strict) found = { decision: "conflict", reason: strict.why, confidence: "high" };
@@ -327,11 +367,11 @@ async function conflictCheck(run: Run): Promise<RunResult> {
       found = { decision: "conflict", reason: j.reason, confidence: j.confidence };
     } else if (j && !j.conflict && j.confidence === "high") {
       found = { decision: "clear", reason: j.reason, confidence: j.confidence };
+    } else if (!j) {
+      return noAnswer(run, "conflict_decision");
     } else {
       found = {
-        why: j
-          ? `The conflict check needs a person: the AI judged ${j.conflict ? "a conflict" : "no conflict"} with ${j.confidence} confidence. ${j.reason}`
-          : "The conflict check needs a person: the model gave no usable answer.",
+        why: `The conflict check needs a person: the AI judged ${j.conflict ? "a conflict" : "no conflict"} with ${j.confidence} confidence. ${j.reason}`,
       };
     }
   }
@@ -472,12 +512,21 @@ async function actOn(run: Run, picked: AiDecision, model: string | null): Promis
   return execute(run, d, model);
 }
 
+/**
+ * The model gave no answer: a failed row that looks again in an hour, with no
+ * hand-off and no task; the third in a row on this file goes to a person.
+ */
+async function noAnswer(run: Run, action: AiAction): Promise<RunResult> {
+  if ((await aiNoAnswerStreak(run.org, run.facts.fileId)) + 1 >= NO_ANSWER_LIMIT) return handOff(run, { why: NO_REACH_HANDOFF });
+  return finish(run, { action, input: { noAnswer: true, lookAgainAfter: backOff(run.now) }, reason: NO_REACH, confidence: "low", result: "failed" });
+}
+
 async function runFile(run: Run): Promise<RunResult> {
   const f = run.facts;
   if (f.conflictDecision === "conflict") return finishConflict(run);
   if (f.step === conflictStep(f.lane) && f.conflictCheckedAt === null && f.otherParty) return conflictCheck(run);
   const asked = await run.deps.decide(f, { now: run.now });
-  if (!asked) return handOff(run, { why: NO_ANSWER });
+  if (!asked) return noAnswer(run, "wait");
   return actOn(run, asked.decision, asked.model);
 }
 
@@ -511,7 +560,7 @@ export async function manageFile(
         await recordAiAction(organizationId, {
           fileId,
           action,
-          input: run.tried ? { decision: run.tried } : {},
+          input: { ...(run.tried ? { decision: run.tried } : {}), lookAgainAfter: backOff(run.now) },
           reason: `The run failed: ${message}`.slice(0, 500),
           confidence: run.tried?.confidence ?? "low",
           result: "failed",
