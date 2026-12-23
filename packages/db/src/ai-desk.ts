@@ -521,6 +521,9 @@ export async function resolveHandOff(organizationId: string, actionId: string, b
 // Documents from WhatsApp
 // ---------------------------------------------------------------------------
 
+/** A service may write a document's name in its own casing. */
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /**
  * Where a client's WhatsApp file belongs: their open file anywhere in the
  * family with the manager not off, the chat's own business first (one number is
@@ -570,7 +573,9 @@ export async function inboundDocumentFile(input: {
 
 /**
  * A receipt is never a payment: a person is asked to check it. Nothing when the
- * payment is already recorded. Watch mode only notes what it would ask.
+ * payment is already recorded or a payment check already waits; the file's row
+ * is locked, so receipts arriving together ask once. Watch mode only notes what
+ * it would ask.
  */
 export async function recordPaymentCheck(
   organizationId: string,
@@ -580,15 +585,22 @@ export async function recordPaymentCheck(
   return withServingTenant(organizationId, async () => {
     if (!(await familySlug(organizationId))) return null;
     const { rows } = await getPool().query<{ paid_on: string | null; assignee: string | null }>(
-      `select paid_on, assigned_employee_id as assignee from client_files where organization_id = $1 and id = $2`,
+      `select paid_on, assigned_employee_id as assignee from client_files where organization_id = $1 and id = $2 for update`,
       [organizationId, fileId]
     );
     if (!rows[0] || rows[0].paid_on) return null;
+    const { rowCount: waiting } = await getPool().query(
+      `select 1 from ai_desk_actions
+        where organization_id = $1 and file_id = $2 and action = 'hand_to_person' and result = 'handed'
+          and resolved_at is null and input->>'check' = 'payment' limit 1`,
+      [organizationId, fileId]
+    );
+    if (waiting) return null;
     const reason = "Check payment: the client sent what looks like a payment receipt. Record the payment if it arrived.";
     const id = await recordAiAction(organizationId, {
       fileId,
       action: "hand_to_person",
-      input: { documentId: check.documentId },
+      input: { check: "payment", documentId: check.documentId },
       reason,
       confidence: check.confidence,
       result: check.watch ? "watched" : "handed",
@@ -629,7 +641,7 @@ export async function recordDocumentFacts(
     const facts: FileFields = {};
     const received = (f.documents_in as string[] | null) ?? [];
     const wanted = missingDocuments((f.documents as string[] | null) ?? [], received);
-    const name = wanted.find((d) => d.trim().toLowerCase() === doc.label.trim().toLowerCase());
+    const name = wanted.find((d) => sameName(d, doc.label));
     if (name) {
       before.documentsIn = received;
       facts.documentsIn = [...received, name];
@@ -637,7 +649,7 @@ export async function recordDocumentFacts(
     // A real day, not after today in Dubai.
     const day = doc.signedOn ? new Date(`${doc.signedOn}T00:00:00Z`) : null;
     const real = day !== null && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(doc.signedOn!);
-    if (doc.label === "signed engagement letter" && !f.signed && real && doc.signedOn! <= dubaiDay(new Date())) {
+    if (sameName(doc.label, "signed engagement letter") && !f.signed && real && doc.signedOn! <= dubaiDay(new Date())) {
       before.engagementSignedOn = null;
       facts.engagementSignedOn = doc.signedOn;
     }

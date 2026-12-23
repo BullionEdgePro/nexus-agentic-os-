@@ -111,6 +111,7 @@ const documents = async (contactId) =>
   (await owner.query(`select * from customer_documents where contact_id = $1 order by created_at`, [contactId])).rows;
 const actions = async (fileId) =>
   (await owner.query(`select organization_id, action, input, result, reason from ai_desk_actions where file_id = $1 order by at, id`, [fileId])).rows;
+const tasksFor = async (contactId) => (await owner.query(`select title from tasks where contact_id = $1`, [contactId])).rows;
 const mode = (org, m) => owner.query(`update organizations set ai_desk_manager = $2 where id = $1`, [org, m]);
 
 before(async () => {
@@ -235,6 +236,41 @@ test("a receipt asks a person to check payment and records no payment", db, asyn
   await lib.updateFile(LEGAL, admin, paid.file.id, { paidAed: 1500, paidOn: "2026-12-01" });
   await send(LEGAL, paid, stubs({ label: "payment receipt", confidence: "high" }));
   assert.deepEqual(await actions(paid.file.id), []);
+});
+
+test("two receipts make one payment check and one task", db, async () => {
+  const c = await client();
+  await lib.updateFile(LEGAL, admin, c.file.id, { assignedEmployeeId: STAFF });
+  // A hand-off about something else does not stand in for the payment check.
+  await lib.recordAiAction(LEGAL, { fileId: c.file.id, action: "hand_to_person", input: {}, reason: "something else", confidence: "high", result: "handed" });
+  const receipt = () => send(LEGAL, c, stubs({ label: "payment receipt", confidence: "high" }));
+  await Promise.all([receipt(), receipt()]);
+  await receipt();
+  const checks = (await actions(c.file.id)).filter((a) => /check payment/i.test(a.reason));
+  assert.equal(checks.length, 1);
+  assert.equal((await tasksFor(c.contactId)).length, 1);
+  assert.equal((await documents(c.contactId)).length, 3, "every receipt is still kept");
+
+  // Once a person has resolved it, a new receipt is asked about again.
+  await owner.query(`update ai_desk_actions set resolved_at = now() where file_id = $1`, [c.file.id]);
+  await receipt();
+  assert.equal((await actions(c.file.id)).filter((a) => /check payment/i.test(a.reason)).length, 2);
+});
+
+test("a service that lists these names in its own casing is matched", db, async () => {
+  await owner.query(`update desk_services set documents = '{Passport,"Payment Receipt","Signed Engagement Letter"}' where id = $1`, [SVC_VISA]);
+  try {
+    const c = await client();
+    await send(LEGAL, c, stubs({ label: "Signed Engagement Letter", confidence: "high", signedOn: "2026-12-01" }));
+    const f = await fileRow(c.file.id);
+    assert.deepEqual([f.signed, f.documents_in], ["2026-12-01", ["Signed Engagement Letter"]]);
+
+    await send(LEGAL, c, stubs({ label: "Payment Receipt", confidence: "high" }));
+    assert.deepEqual((await fileRow(c.file.id)).documents_in, ["Signed Engagement Letter"], "a receipt is never ticked");
+    assert.deepEqual((await actions(c.file.id)).map((a) => [a.action, a.result]), [["set_facts", "done"], ["hand_to_person", "handed"]]);
+  } finally {
+    await owner.query(`update desk_services set documents = '{Passport,Photo,"Emirates ID"}' where id = $1`, [SVC_VISA]);
+  }
 });
 
 test("a signed engagement letter with a date sets the engagement date", db, async () => {

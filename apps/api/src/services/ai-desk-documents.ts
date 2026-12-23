@@ -71,7 +71,8 @@ export async function fileInboundDocument(
   const stored = { stored: true, fileId, label };
   if (!answer || !label) return stored;
 
-  if (label === "payment receipt") {
+  // The label carries the service's own casing when the service lists the name.
+  if (label.trim().toLowerCase() === "payment receipt") {
     const handed = await recordPaymentCheck(org, fileId, { documentId, confidence: answer.confidence, watch: mode === "watch" });
     if (handed?.assignedEmployeeId) {
       try {
