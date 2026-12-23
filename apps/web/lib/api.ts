@@ -4859,7 +4859,8 @@ export function setAiDeskMode(slug: BusinessSlug, mode: AiDeskMode): Promise<{ m
 }
 /** Today's actions; with a file's id, that file's from any day. */
 export function getAiDeskActions(slug: BusinessSlug, fileId?: string): Promise<{ actions: AiDeskActionRow[] }> {
-  return request(`/api/organizations/${slug}/desk/ai/actions${fileId ? `?fileId=${encodeURIComponent(fileId)}` : ""}`);
+  if (fileId) return request(`/api/organizations/${slug}/desk/ai/actions?fileId=${encodeURIComponent(fileId)}`);
+  return request(`/api/organizations/${slug}/desk/ai/actions`);
 }
 export function undoAiDeskAction(slug: BusinessSlug, id: string): Promise<{ undone: true }> {
   return request(`/api/organizations/${slug}/desk/ai/actions/${id}/undo`, { method: "POST" });
