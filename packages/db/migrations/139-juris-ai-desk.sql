@@ -20,11 +20,6 @@
 begin;
 set local lock_timeout = '5s';
 
-alter table organizations add column if not exists ai_desk_manager text not null default 'off';
-alter table organizations drop constraint if exists organizations_ai_desk_manager;
-alter table organizations add constraint organizations_ai_desk_manager
-  check (ai_desk_manager in ('off', 'watch', 'act'));
-
 alter table client_files add column if not exists conflict_decision      text;
 alter table client_files add column if not exists conflict_reason        text;
 alter table client_files add column if not exists conflict_decided_by_ai boolean not null default false;
@@ -83,5 +78,12 @@ grant select, insert on ai_desk_actions to nexus_app;
 revoke update, delete, truncate, references, trigger on ai_desk_actions from nexus_app;
 -- After the revoke: revoking UPDATE on the table also takes the column grants.
 grant update (undone_at, undone_by_employee_id, undone_by_admin_id, resolved_at) on ai_desk_actions to nexus_app;
+
+-- The switch, last: organizations is read by every request, so its exclusive
+-- lock is taken at the end and held only until the commit just below.
+alter table organizations add column if not exists ai_desk_manager text not null default 'off';
+alter table organizations drop constraint if exists organizations_ai_desk_manager;
+alter table organizations add constraint organizations_ai_desk_manager
+  check (ai_desk_manager in ('off', 'watch', 'act'));
 
 commit;

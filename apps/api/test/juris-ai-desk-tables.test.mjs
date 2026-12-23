@@ -176,3 +176,16 @@ test("139 runs twice cleanly", db, async () => {
   assert.equal(await failure(ORG, "update ai_desk_actions set undone_at = now()"), null);
   assert.equal((await failure(ORG, "update ai_desk_actions set reason = 'x'"))?.code, "42501");
 });
+
+// Final review, finding 16: organizations is the hottest table, so it is locked last
+// and held for the shortest time inside the migration's transaction.
+test("139 alters the organizations table last", () => {
+  const statements = readFileSync(MIGRATION, "utf8")
+    .replace(/--.*$/gm, "")
+    .split(";")
+    .map((x) => x.trim().replace(/\s+/g, " "))
+    .filter((x) => x && x !== "begin" && x !== "commit" && !x.startsWith("set local"));
+  const onOrgs = statements.map((x, i) => (/^alter table organizations\b/i.test(x) ? i : -1)).filter((i) => i >= 0);
+  assert.equal(onOrgs.length, 3, "the switch: its column and its check");
+  assert.deepEqual(onOrgs, [statements.length - 3, statements.length - 2, statements.length - 1], "and nothing after them");
+});
