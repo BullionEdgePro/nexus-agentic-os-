@@ -218,3 +218,68 @@ test("strictConflict ignores a closed file, a part name and empty names", () => 
   assert.equal(strictConflict(facts({ otherParty: "-", conflictMatches: [match({ name: "." })] })), null);
   assert.equal(strictConflict(facts()), null);
 });
+
+test("set_facts refuses blank or empty values", () => {
+  for (const bad of [
+    { otherParty: "" }, { otherParty: "   " }, { otherParty: undefined }, { otherParty: null },
+    { documentsIn: [] }, { documentsIn: [" "] }, { documentsIn: "Passport" },
+    { engagementSignedOn: "" }, { dueOn: " " },
+  ]) {
+    refused(facts(), d("set_facts", { facts: bad }), /empty/i);
+  }
+});
+
+test("the other party does not change once the conflict check is recorded", () => {
+  const change = d("set_facts", { facts: { otherParty: "Y" } });
+  ok(facts({ lane: "legal", step: "L2", otherParty: "X" }), change);
+  for (const o of [{ conflictCheckedAt: "2026-12-01T00:00:00Z" }, { conflictDecision: "conflict" }, { conflictDecision: "clear" }]) {
+    const f = facts({ lane: "legal", step: "L3", otherParty: "X", ...o });
+    refused(f, change, /conflict check/i);
+    ok(f, d("set_facts", { facts: { otherParty: "X", dueOn: "2026-12-30" } }));
+    ok(f, d("set_facts", { facts: { dueOn: "2026-12-30" } }));
+  }
+});
+
+test("strict rules read dotted and spaced company forms as one name", () => {
+  for (const [a, b] of [["Al Noor L.L.C.", "Al Noor LLC"], ["Al Noor L L C", "al noor llc"], ["Al Noor L.L.C", "AL NOOR LLC."], ["Gulf F.Z.E.", "Gulf FZE"]]) {
+    assert.equal(normaliseName(a), normaliseName(b), `${a} / ${b}`);
+    for (const [x, y] of [[a, b], [b, a]]) {
+      assert.ok(strictConflict(facts({ otherParty: x, conflictMatches: [match({ name: y })] })), `client: ${x} / ${y}`);
+      assert.ok(strictConflict(facts({ contactName: x, reverseMatches: [{ name: y, fileId: "f2", open: true }] })), `reverse: ${x} / ${y}`);
+    }
+  }
+  assert.equal(normaliseName("Ahmed A. Khan"), "ahmed a khan");
+});
+
+test("refuses any close while the file is on a work step", () => {
+  for (const [lane, step, closeReason] of [
+    ["setup", "B6", "lost"], ["setup", "B7", "no_response"], ["visa", "V6", "lost"], ["visa", "V7", "no_response"],
+    ["attestation", "A5", "lost"], ["attestation", "A6", "no_response"], ["legal", "L7", "passed_to_abr"],
+  ]) {
+    refused(facts({ lane, step }), d("close", { closeReason }), /work step/i);
+  }
+});
+
+test("a conflict or ABR notice is not held by the chase caps", () => {
+  const capped = { aiMessagesToday: 1, aiMessagesThisStep: 4 };
+  for (const messageKind of ["conflict", "abr"]) {
+    const notice = msg({ messageKind });
+    ok(facts(capped), notice);
+    refused(facts({ ...capped, optedOut: true }), notice, /opted out/i);
+    refused(facts({ ...capped, windowOpen: false }), notice, /24/);
+    refused(facts({ ...capped, handover: true }), notice, /person/i);
+    refused(facts({ ...capped, aiMessagesBusinessLastHour: 30 }), notice, /hour/i);
+    refused(facts(capped), notice, /21:00/, new Date("2026-12-23T17:30:00Z"));
+    refused(facts(capped), msg({ messageKind, message: " " }), /empty/i);
+  }
+  refused(facts(capped), msg({ messageKind: "payment" }));
+});
+
+test("a conflicted file gets the conflict notice and nothing else", () => {
+  const f = facts({ lane: "legal", step: "L3", conflictDecision: "conflict" });
+  ok(f, msg({ messageKind: "conflict" }));
+  for (const messageKind of ["step_update", "documents", "payment", "quote_followup", "abr", undefined]) {
+    refused(f, msg({ messageKind }), /conflict/i);
+  }
+  refused(facts({ conflictDecision: "conflict" }), d("send_quote"), /conflict/i);
+});

@@ -111,6 +111,9 @@ export function normaliseName(s: string): string {
   return s
     .toLowerCase()
     .replace(/['’]/g, "")
+    // Dotted initials ("L.L.C.", "F.Z.E") become one word before the dots go, then the spaced "l l c".
+    .replace(/(?<![\p{L}\p{N}])\p{L}(?:\.\s*\p{L}(?![\p{L}\p{N}]))+\.?/gu, (m) => `${m.replace(/[.\s]/g, "")} `)
+    .replace(/\bl\s+l\s+c\b/g, "llc")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 }
@@ -144,12 +147,31 @@ function standDown(f: AiFileFacts, now: Date): string | null {
 }
 
 /** Why the AI may not send this client anything now, or null. */
-function sendProblem(f: AiFileFacts, now: Date): string | null {
+function sendProblem(f: AiFileFacts, now: Date, notice = false): string | null {
   if (f.optedOut) return "The client has opted out of messages.";
   if (!f.windowOpen) return "The 24-hour WhatsApp window is closed.";
   if (isQuietHour(now)) return "No messages between 21:00 and 09:00 Dubai time.";
-  if (f.aiMessagesThisStep >= PER_STEP) return "The client has had four AI messages on this step.";
+  if (!notice && f.aiMessagesThisStep >= PER_STEP) return "The client has had four AI messages on this step.";
   if (f.aiMessagesBusinessLastHour >= PER_HOUR) return "The business has sent 30 AI messages in the last hour.";
+  return null;
+}
+
+const filled = (v: unknown) => typeof v === "string" && v.trim() !== "";
+
+/** Why the AI may not save these facts, or null. A blank would wipe what is recorded. */
+function factsProblem(f: AiFileFacts, facts: NonNullable<AiDecision["facts"]>): string | null {
+  const entries = Object.entries(facts);
+  if (entries.length === 0) return "No facts were given.";
+  const barred = entries.map(([k]) => k).filter((k) => !FACT_KEYS.includes(k));
+  if (barred.length) return `The AI does not record ${barred.join(", ")}.`;
+  for (const [key, value] of entries) {
+    const given = key === "documentsIn" ? Array.isArray(value) && value.length > 0 && value.every(filled) : filled(value);
+    if (!given) return `${key} is empty.`;
+  }
+  const checked = f.conflictCheckedAt !== null || f.conflictDecision !== null;
+  if (checked && facts.otherParty !== undefined && facts.otherParty !== f.otherParty) {
+    return "The other party cannot change once the conflict check is recorded.";
+  }
   return null;
 }
 
@@ -178,27 +200,31 @@ function actionProblem(f: AiFileFacts, d: AiDecision, now: Date): string | null 
       return moveProblem(file, d.to);
     case "close":
       if (!d.closeReason) return "No reason to close was given.";
+      if (WORK_STEPS[f.lane].includes(f.step)) return "Only a person closes a file that is on a work step.";
       if (PERSON_ONLY_CLOSES.includes(d.closeReason)) return "Only a person closes a file that way.";
       return closeProblem(f.lane, d.closeReason);
-    case "set_facts": {
-      const keys = Object.keys(d.facts ?? {});
-      if (keys.length === 0) return "No facts were given.";
-      const barred = keys.filter((k) => !FACT_KEYS.includes(k));
-      return barred.length ? `The AI does not record ${barred.join(", ")}.` : null;
-    }
+    case "set_facts":
+      return factsProblem(f, d.facts ?? {});
     case "conflict_decision":
       if (!LANES[f.lane].lawyer) return "This lane has no conflict check.";
       return f.conflictCheckedAt ? "The conflict check is already recorded." : null;
     case "send_quote":
+      if (f.conflictDecision === "conflict") return "A conflict was found; no quote is sent.";
       if (isLawyerLane(f.lane)) return "A lawyer sets legal fees, not the AI.";
       if (f.service?.feeKind !== "fixed" || f.service.feeAed == null) return "Only a fixed fee is quoted by the AI.";
       if (f.paidOn || f.quoteSentAt) return "This file's quote has already been sent or paid.";
       if (f.quoteAed !== null && f.quoteAed !== f.service.feeAed) return "A different quote amount is already on the file.";
       return sendProblem(f, now);
-    case "message_client":
+    case "message_client": {
       if (!d.message?.trim()) return "The message is empty.";
-      if (f.aiMessagesToday >= PER_DAY) return "The client has already had an AI message today.";
-      return sendProblem(f, now);
+      if (f.conflictDecision === "conflict" && d.messageKind !== "conflict") {
+        return "A conflict was found; only the conflict notice is sent.";
+      }
+      // A conflict or ABR notice is told once and is no chase: the chase caps do not hold it.
+      const notice = d.messageKind === "conflict" || d.messageKind === "abr";
+      if (!notice && f.aiMessagesToday >= PER_DAY) return "The client has already had an AI message today.";
+      return sendProblem(f, now, notice);
+    }
     case "hand_to_person":
     case "wait":
       return null;
