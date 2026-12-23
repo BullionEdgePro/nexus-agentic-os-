@@ -188,8 +188,9 @@ export type FileGrowth = {
 
 /**
  * The AI desk manager's part of the window (23 Dec 2026), JurisPrime only: what
- * it decided on this file and why, the documents it kept from WhatsApp, and Undo
- * on its latest action. Any other desk passes none.
+ * it decided on this file and why, the documents it kept from WhatsApp, Undo
+ * on its latest action, and Resolve on a hand-off still waiting for a person
+ * (as the dashboard card offers it). Any other desk passes none.
  * Spec: docs/superpowers/specs/2026-12-23-juris-ai-desk-manager-design.md
  */
 export type FileAi = {
@@ -199,16 +200,18 @@ export type FileAi = {
   documents: CustomerDocument[] | null;
   problem: string;
   documentsProblem?: string;
-  /** Why an Undo was refused, by action. */
+  /** Why an Undo or a Resolve was refused, by action. */
   errors: Record<string, string>;
   busy: string | null;
   onUndo: (id: string) => void;
+  onResolve: (id: string) => void;
   onRetry: () => void;
 };
 
 function AiPart({ file, ai, canEdit }: { file: DeskFile; ai: FileAi; canEdit: boolean }) {
-  // Only the latest thing the AI did can be undone; a wait did nothing.
-  const latest = ai.actions?.find((a) => a.result === "done" && a.action !== "wait");
+  // Only the latest thing the AI did can be undone; a wait did nothing, nor does
+  // an action already undone stand in front of the one under it.
+  const latest = ai.actions?.find((a) => a.result === "done" && a.action !== "wait" && !a.undoneAt);
   const kept = ai.documents?.filter((d) => d.clientFileId === file.id) ?? [];
   return (
     <section className="wf-window-part desk-ai">
@@ -240,6 +243,11 @@ function AiPart({ file, ai, canEdit }: { file: DeskFile; ai: FileAi; canEdit: bo
               {canEdit && a.id === latest?.id && !a.undoneAt ? (
                 <button type="button" className="kit-pill quiet" disabled={ai.busy === a.id} onClick={() => ai.onUndo(a.id)}>
                   Undo
+                </button>
+              ) : null}
+              {canEdit && a.action === "hand_to_person" && a.result === "handed" && !a.resolvedAt ? (
+                <button type="button" className="kit-pill quiet" disabled={ai.busy === a.id} onClick={() => ai.onResolve(a.id)}>
+                  Resolve
                 </button>
               ) : null}
             </AiLine>

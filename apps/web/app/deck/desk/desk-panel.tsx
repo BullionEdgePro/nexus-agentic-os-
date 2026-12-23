@@ -19,6 +19,7 @@ import {
   deskFileHistory,
   getAiDeskActions,
   getDocuments,
+  resolveAiNeedsPerson,
   undoAiDeskAction,
   getContact,
   getContacts,
@@ -67,7 +68,7 @@ function latestChat(contact: ContactDetail): string | null {
   return [...contact.conversationList].sort((a, b) => at(b) - at(a))[0]?.id ?? null;
 }
 
-const NO_AI: Omit<FileAi, "onUndo" | "onRetry"> = { actions: null, documents: null, problem: "", errors: {}, busy: null };
+const NO_AI: Omit<FileAi, "onUndo" | "onResolve" | "onRetry"> = { actions: null, documents: null, problem: "", errors: {}, busy: null };
 
 /**
  * After a change in a file's window: the desk is read again, then that file's
@@ -121,7 +122,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
   const [conflictsProblem, setConflictsProblem] = useState<string | null>(null);
   const conflictsAsked = useRef(0);
   // The AI desk manager's lines in the file window (23 Dec 2026), JurisPrime only.
-  const [ai, setAi] = useState<Omit<FileAi, "onUndo" | "onRetry">>(NO_AI);
+  const [ai, setAi] = useState<Omit<FileAi, "onUndo" | "onResolve" | "onRetry">>(NO_AI);
   const aiFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -353,6 +354,19 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
     await reloadIfStillOpen(historyFor, file, load, loadHistory);
   }
 
+  /** A hand-off on this file dealt with, through the same door as the dashboard card's Resolve. */
+  async function resolveAi(file: DeskFile, id: string) {
+    setAi((now) => ({ ...now, busy: id, errors: {} }));
+    try {
+      await resolveAiNeedsPerson(slug, id);
+    } catch (err) {
+      setAi((now) => ({ ...now, busy: null, errors: { [id]: readableError(err, "The hand-off could not be resolved.") } }));
+      return;
+    }
+    setAi((now) => ({ ...now, busy: null }));
+    await reloadIfStillOpen(historyFor, file, load, loadHistory);
+  }
+
   async function create(input: NewFile) {
     setAddMessage("");
     try {
@@ -546,7 +560,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
             onCheckConflicts: (name) => checkConflicts(current.id, name || undefined),
             onTell: (text) => fromWindow(current, () => tellDeskClient(slug, current.id, text), "Sent in their chat."),
           } : null}
-          ai={jurisPrime ? { ...ai, onUndo: (id) => void undoAi(current, id), onRetry: () => loadAi(current) } : null}
+          ai={jurisPrime ? { ...ai, onUndo: (id) => void undoAi(current, id), onResolve: (id) => void resolveAi(current, id), onRetry: () => loadAi(current) } : null}
           onSave={(fields: DeskFileFields) => fromWindow(current, () => updateDeskFile(slug, current.id, fields), "Saved.")}
           onMove={(to) =>
             void move(current.id, current.step, to)

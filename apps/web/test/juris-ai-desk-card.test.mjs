@@ -279,3 +279,30 @@ test("a change that lands after another file was opened does not reload the firs
   assert.match(panel, /async function undoAi[\s\S]{0,500}await reloadIfStillOpen\(historyFor, file, load, loadHistory\)/);
   assert.equal((panel.match(/void loadHistory\(current\)/g) ?? []).length, 0);
 });
+
+// --- final review fixes (23 Dec 2026) --------------------------------------------
+
+test("finding 1: once the close is undone, the conflict decision under it offers Undo", () => {
+  const actions = [
+    action({ id: "close", action: "close", lane: "legal", input: { closeReason: "conflict" }, undoneAt: "2026-12-23T09:00:00Z" }),
+    action({ id: "decided", action: "conflict_decision", lane: "legal", input: { decision: "conflict" } }),
+  ];
+  const html = detail(file(), { ai: ai({ actions }) });
+  assert.equal(buttons(html).filter((b) => b === "Undo").length, 1, "the decision is now the latest");
+  assert.match(html, /Conflict check: conflict[\s\S]*Undo/);
+});
+
+test("finding 13: the file window resolves its open hand-off, as the card does", () => {
+  const handed = action({ id: "h1", action: "hand_to_person", result: "handed", input: {}, reason: "Check payment: the client sent a receipt." });
+  const done = action({ id: "h0", action: "hand_to_person", result: "handed", input: {}, reason: "Old one.", resolvedAt: "2026-12-22T09:00:00Z" });
+  const resolved = [];
+  const html = detail(file(), { ai: ai({ actions: [handed, done], onResolve: (id) => resolved.push(id) }) });
+  assert.equal(buttons(html).filter((b) => b === "Resolve").length, 1, "only the open one");
+  assert.ok(!buttons(detail(file(), { ai: ai({ actions: [handed] }), canEdit: false })).includes("Resolve"), "View as staff looks only");
+  assert.ok(!buttons(detail(file(), { ai: ai() })).includes("Resolve"), "nothing waiting, nothing to resolve");
+  assert.match(detail(file(), { ai: ai({ actions: [handed], errors: { h1: "That hand-off is already resolved." } }) }), /That hand-off is already resolved\./);
+  // The desk wires it to the same door as the card, and reloads the file after.
+  const panel = read("app/deck/desk/desk-panel.tsx");
+  assert.match(panel, /async function resolveAi[\s\S]{0,600}resolveAiNeedsPerson\(slug, id\)[\s\S]{0,400}await reloadIfStillOpen\(historyFor, file, load, loadHistory\)/);
+  assert.match(panel, /onResolve: \(id\) => void resolveAi\(current, id\)/);
+});
