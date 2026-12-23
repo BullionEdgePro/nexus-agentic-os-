@@ -15,7 +15,7 @@ import {
   type FileFields,
 } from "@nexus/db";
 import { conflictJudgement, decideNextAction } from "@nexus/agents";
-import { LANES, checkDecision, isLawyerLane, strictConflict, type AiAction, type AiDecision, type AiFileFacts, type LaneId } from "@nexus/shared";
+import { LANES, SEND_LATER, checkDecision, isLawyerLane, strictConflict, type AiAction, type AiDecision, type AiFileFacts, type LaneId } from "@nexus/shared";
 import { defaultSendDeps, sendAsAi, type AiSendDeps } from "../lib/ai-send.js";
 import { logger } from "../lib/logger.js";
 
@@ -69,6 +69,33 @@ const ONLY_CHECK_CLOSES = "Only the conflict check closes a file as a conflict."
 const NO_OTHER_PARTY = "The other party is not recorded yet, so the conflict check cannot run.";
 const FILE_CLOSED = "This file is closed.";
 const NOT_HERE = "The file is not this business's.";
+
+const HOUR_MS = 3_600_000;
+const DUBAI_MS = 4 * HOUR_MS;
+const WAIT_DEFAULT_MS = 4 * HOUR_MS;
+const WAIT_MAX_MS = 7 * 24 * HOUR_MS;
+const LATER_MS = 6 * HOUR_MS;
+
+/** The next time it is `hour`:00 in Dubai (UTC+4 all year), strictly after now. */
+function nextDubaiHour(now: Date, hour: number): Date {
+  const dubai = new Date(now.getTime() + DUBAI_MS);
+  const at = Date.UTC(dubai.getUTCFullYear(), dubai.getUTCMonth(), dubai.getUTCDate(), hour) - DUBAI_MS;
+  return new Date(at > now.getTime() ? at : at + 24 * HOUR_MS);
+}
+
+/** When to look again at a send that time will allow: quiet hours end at 09:00, the day's chase at midnight, the rest in six hours. */
+function laterUntil(why: string, now: Date): string {
+  if (why === SEND_LATER.quiet) return nextDubaiHour(now, 9).toISOString();
+  if (why === SEND_LATER.day) return nextDubaiHour(now, 0).toISOString();
+  return new Date(now.getTime() + LATER_MS).toISOString();
+}
+
+/** The model's look-again time when it is a real time ahead, within a week; otherwise four hours on. */
+function waitUntil(given: string | undefined, now: Date): string {
+  const at = given ? Date.parse(given) : Number.NaN;
+  const ok = Number.isFinite(at) && at > now.getTime() && at - now.getTime() <= WAIT_MAX_MS;
+  return new Date(ok ? at : now.getTime() + WAIT_DEFAULT_MS).toISOString();
+}
 
 /** An amount in dirhams: "AED 1,500", "1500 aed", "Dhs. 900", "750 dirhams". */
 const AMOUNT = /\b(?:aed|dhs?|dirhams?)\.?\s*\d|\d\s*(?:aed|dhs?|dirhams?)\b/i;
@@ -235,16 +262,22 @@ async function closeWith(run: Run, d: AiDecision, model: string | null): Promise
   let input: Record<string, unknown> = { closeReason };
   let held: string | null = null;
   if (kind && notice === "send") {
-    const sent = await sendAsAi(run.org, f.fileId, message!, { kind, notice: true, history: history(f), grounding: grounding(f) }, run.deps);
-    if ("sent" in sent) input = { messageKind: kind, message };
-    else held = sent.held;
+    // The file is closed already: a send that throws is a client not told, not a failed run.
+    try {
+      const sent = await sendAsAi(run.org, f.fileId, message!, { kind, notice: true, history: history(f), grounding: grounding(f) }, run.deps);
+      if ("sent" in sent) input = { messageKind: kind, message };
+      else held = sent.held;
+    } catch (err) {
+      logger.warn({ organizationId: run.org, fileId: f.fileId, err }, "AI desk manager: the closing notice could not be sent");
+      held = err instanceof Error ? err.message : String(err);
+    }
   } else if (typeof notice === "object" && notice !== null) {
     held = notice.held;
   }
   if (held) input = { closeReason, heldNotice: { messageKind: kind, message, heldWhy: held } };
   const closed = await finish(run, { ...base, input, result: "done" });
 
-  if (held) await handOff(run, { why: `The file was closed (${closeReason}) but the client was not told: ${held}` });
+  if (held) await handOff(run, { why: `File closed but the client was not told: ${held}` });
   // Spec §5.9: the owner introduces the client to the partner firm.
   if (kind === "abr") await handOff(run, { why: "Passed to ABR: introduce the client to the partner litigation firm." });
   return closed;
@@ -371,7 +404,7 @@ async function execute(run: Run, d: AiDecision, model: string | null): Promise<R
       return finish(run, { action: d.action, input: { messageKind: d.messageKind, message: d.message }, reason: d.reason, confidence: d.confidence, result: "done", model });
     }
     case "wait":
-      return finish(run, { action: d.action, input: { lookAgainAfter: d.lookAgainAfter ?? null }, reason: d.reason, confidence: d.confidence, result: "done", model });
+      return finish(run, { action: d.action, input: { lookAgainAfter: waitUntil(d.lookAgainAfter, run.now) }, reason: d.reason, confidence: d.confidence, result: "done", model });
     default:
       return handOff(run, { why: "That is not an action the AI has.", decision: d, model });
   }
@@ -398,6 +431,11 @@ async function actOn(run: Run, picked: AiDecision, model: string | null): Promis
   run.tried = d;
 
   const check = checkDecision(f, d, run.now);
+  if ("refused" in check && check.later) {
+    // Held only by the clock or a cap: wait, and look again when it may pass.
+    const input = { decision: d, lookAgainAfter: laterUntil(check.refused, run.now) };
+    return finish(run, { action: "wait", input, reason: check.refused, confidence: d.confidence, result: run.watch ? "watched" : "done", model });
+  }
   if ("refused" in check) return handOff(run, { why: check.refused, decision: d, model });
   if (d.action === "message_client" && isLawyerLane(f.lane) && AMOUNT.test(d.message ?? "")) {
     return handOff(run, { why: NO_LEGAL_FEE, decision: d, model });

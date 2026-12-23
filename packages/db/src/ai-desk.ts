@@ -115,7 +115,8 @@ export async function withFileLock<T>(fileId: string, fn: () => Promise<T>): Pro
 
 /**
  * Open files the manager may look at now: not paused, not held by a person's
- * work, no hand-off waiting. The longest unseen first.
+ * work, no hand-off waiting, not waiting for a look-again time. The longest
+ * unseen first. An event still runs a file at once (manageFile directly).
  */
 export async function filesToManage(organizationId: string, now: Date): Promise<string[]> {
   return withTenant(organizationId, async () => {
@@ -128,6 +129,12 @@ export async function filesToManage(organizationId: string, now: Date): Promise<
           and not exists (select 1 from ai_desk_actions h
                            where h.organization_id = $1 and h.file_id = f.id
                              and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null)
+          -- The AI's latest word on the file was to wait until a time not yet come.
+          and not exists (select 1 from (select l.action, l.input->>'lookAgainAfter' as again from ai_desk_actions l
+                                          where l.organization_id = $1 and l.file_id = f.id
+                                          order by l.at desc, l.id desc limit 1) latest
+                           where latest.action = 'wait'
+                             and (case when latest.again ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then latest.again::timestamptz end) > $2)
         order by (select max(a.at) from ai_desk_actions a where a.organization_id = $1 and a.file_id = f.id) nulls first,
                  f.created_at, f.id`,
       [organizationId, now]

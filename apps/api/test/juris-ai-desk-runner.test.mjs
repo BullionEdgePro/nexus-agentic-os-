@@ -530,10 +530,112 @@ test("notices once per file: a chase marked as a notice still meets the caps", d
   await chat(LEGAL, f.contactId);
   // Already chased today.
   await lib.recordAiAction(LEGAL, { fileId: f.id, action: "message_client", input: { messageKind: "documents" }, reason: "x", confidence: "high", result: "done" });
+  await owner.query(`update ai_desk_actions set at = $2 where file_id = $1`, [f.id, new Date(DAY().getTime() - 3_600_000)]);
   const { calls, deps } = stubs({ answer: { action: "message_client", message: "Reminder: please send your passport.", messageKind: "conflict", reason: "Chase.", confidence: "high" } });
-  assert.equal((await runner.manageFile(LEGAL, f.id, DAY(), deps)).result, "handed");
+  // Held by the day's cap: a wait until tomorrow, not a notice sent past the cap.
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "wait" });
   assert.equal(calls.sent.length, 0);
-  assert.equal((await rows(f.id)).at(-1).refused_why, "The client has already had an AI message today.");
+  const last = (await rows(f.id)).at(-1);
+  assert.deepEqual([last.action, last.reason], ["wait", "The client has already had an AI message today."]);
+  assert.equal(last.input.decision.messageKind, undefined, "the notice kind was taken off");
+});
+
+test("a send refused only for now becomes a wait with a look-again time, not a hand-off", db, async () => {
+  const chase = { action: "message_client", message: "Please send your photo.", messageKind: "documents", reason: "Docs.", confidence: "high" };
+  const onlyWait = async (f) => {
+    const all = await rows(f.id);
+    assert.deepEqual(all.map((r) => [r.action, r.result]), [["wait", "done"]], "one wait row, no hand-off");
+    return all[0];
+  };
+  const today = DAY(); // 08:00Z, 12:00 in Dubai
+  // Quiet hours (22:00 Dubai): the next 09:00 Dubai.
+  const night = new Date(today.getTime() + 10 * 3_600_000);
+  const a = await opened(LEGAL, "visa", 70, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, a.contactId);
+  const quiet = stubs({ answer: chase });
+  assert.deepEqual(await runner.manageFile(LEGAL, a.id, night, quiet.deps), { result: "done", action: "wait" });
+  assert.equal(quiet.calls.sent.length, 0);
+  let row = await onlyWait(a);
+  assert.equal(row.reason, "No messages between 21:00 and 09:00 Dubai time.");
+  assert.equal(row.input.lookAgainAfter, new Date(today.getTime() + 21 * 3_600_000).toISOString(), "05:00Z next day = 09:00 Dubai");
+  assert.deepEqual(row.input.decision, chase);
+
+  // Already chased today: the next 00:00 Dubai.
+  const b = await opened(LEGAL, "visa", 71, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, b.contactId);
+  await lib.recordAiAction(LEGAL, { fileId: b.id, action: "message_client", input: { messageKind: "documents" }, reason: "x", confidence: "high", result: "done" });
+  await owner.query(`update ai_desk_actions set at = $2 where file_id = $1`, [b.id, new Date(today.getTime() - 3_600_000)]);
+  assert.equal((await runner.manageFile(LEGAL, b.id, today, stubs({ answer: chase }).deps)).action, "wait");
+  const bRows = await rows(b.id);
+  const bWait = bRows.at(-1);
+  assert.deepEqual([bWait.action, bWait.result, bWait.reason], ["wait", "done", "The client has already had an AI message today."]);
+  assert.equal(bWait.input.lookAgainAfter, new Date(today.getTime() + 12 * 3_600_000).toISOString(), "20:00Z = 00:00 Dubai");
+  assert.ok(!bRows.some((r) => r.action === "hand_to_person"));
+
+  // The window closed: six hours on.
+  const c = await opened(LEGAL, "visa", 73, null, { serviceId: SVC_FIXED });
+  assert.equal((await runner.manageFile(LEGAL, c.id, today, stubs({ answer: chase }).deps)).action, "wait");
+  row = await onlyWait(c);
+  assert.equal(row.reason, "The 24-hour WhatsApp window is closed.");
+  assert.equal(row.input.lookAgainAfter, new Date(today.getTime() + 6 * 3_600_000).toISOString());
+});
+
+test("a wait always carries a look-again time: the model's within a week, else four hours", db, async () => {
+  const now = new Date();
+  const run = async (n, lookAgainAfter) => {
+    const f = await opened(LEGAL, "setup", n);
+    const answer = { action: "wait", reason: "Waiting for the client.", confidence: "high", ...(lookAgainAfter ? { lookAgainAfter } : {}) };
+    assert.deepEqual(await runner.manageFile(LEGAL, f.id, now, stubs({ answer }).deps), { result: "done", action: "wait" });
+    return { f, at: (await rows(f.id))[0].input.lookAgainAfter };
+  };
+  const inTwoDays = new Date(now.getTime() + 2 * 86_400_000).toISOString();
+  assert.equal((await run(74, inTwoDays)).at, inTwoDays);
+  const fourHours = new Date(now.getTime() + 4 * 3_600_000).toISOString();
+  assert.equal((await run(75)).at, fourHours, "none given");
+  assert.equal((await run(76, new Date(now.getTime() - 86_400_000).toISOString())).at, fourHours, "in the past");
+  assert.equal((await run(77, new Date(now.getTime() + 9 * 86_400_000).toISOString())).at, fourHours, "more than a week out");
+  const { f } = await run(78, inTwoDays);
+  assert.ok(!(await lib.filesToManage(LEGAL, now)).includes(f.id), "the cron leaves it until then");
+  // An event still runs it at once.
+  assert.equal((await runner.manageFile(LEGAL, f.id, now, stubs({ answer: move }).deps)).result, "done");
+});
+
+test("a closing notice that fails is flagged to a person", db, async () => {
+  const conflicted = async (n) => {
+    const f = await opened(LEGAL, "legal", n, null, { step: "L3", otherParty: "AIR Someone Else" });
+    await chat(LEGAL, f.contactId);
+    await lib.setConflictDecision(LEGAL, { ai: true }, f.id, { decision: "conflict", reason: "Same person." });
+    return f;
+  };
+  // The send throws.
+  const f = await conflicted(79);
+  const boom = stubs();
+  boom.deps.send = async () => {
+    throw new Error("WhatsApp down");
+  };
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), boom.deps), { result: "done", action: "close" });
+  assert.equal((await file(f.id)).closed_reason, "conflict");
+  let logged = await rows(f.id);
+  assert.deepEqual(logged.map((r) => [r.action, r.result]), [["close", "done"], ["hand_to_person", "handed"]]);
+  assert.equal(logged[1].reason, "File closed but the client was not told: WhatsApp down");
+
+  // The judge holds it.
+  const g = await conflicted(80);
+  assert.equal((await runner.manageFile(LEGAL, g.id, DAY(), stubs({ flag: true }).deps)).result, "done");
+  logged = await rows(g.id);
+  assert.deepEqual(logged.map((r) => [r.action, r.result]), [["close", "done"], ["hand_to_person", "handed"]]);
+  assert.equal(logged[1].reason, "File closed but the client was not told: The reply judge held this message.");
+
+  // Passed to ABR at 22:00 Dubai: closed, flagged as not told, and the introduction too.
+  const h = await opened(LEGAL, "legal", 81, null, { step: "L2" });
+  await chat(LEGAL, h.contactId);
+  const night = new Date(DAY().getTime() + 10 * 3_600_000);
+  const abr = stubs({ answer: { action: "close", closeReason: "passed_to_abr", reason: "Litigation.", confidence: "high" } });
+  assert.equal((await runner.manageFile(LEGAL, h.id, night, abr.deps)).result, "done");
+  assert.equal(abr.calls.sent.length, 0);
+  logged = await rows(h.id);
+  assert.deepEqual(logged.map((r) => r.action), ["close", "hand_to_person", "hand_to_person"]);
+  assert.equal(logged[1].reason, "File closed but the client was not told: No messages between 21:00 and 09:00 Dubai time.");
 });
 
 test("no legal fee in a message on a lawyer's file", db, async () => {

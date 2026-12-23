@@ -146,13 +146,26 @@ function standDown(f: AiFileFacts, now: Date): string | null {
   return null;
 }
 
+/**
+ * The send refusals that time passes (23 Dec 2026): the runner records them as
+ * a wait with a time to look again, not a hand-off.
+ */
+export const SEND_LATER = {
+  quiet: "No messages between 21:00 and 09:00 Dubai time.",
+  window: "The 24-hour WhatsApp window is closed.",
+  day: "The client has already had an AI message today.",
+  step: "The client has had four AI messages on this step.",
+  hour: "The business has sent 30 AI messages in the last hour.",
+} as const;
+const LATER_REASONS: readonly string[] = Object.values(SEND_LATER);
+
 /** Why the AI may not send this client anything now, or null. */
 function sendProblem(f: AiFileFacts, now: Date, notice = false): string | null {
   if (f.optedOut) return "The client has opted out of messages.";
-  if (!f.windowOpen) return "The 24-hour WhatsApp window is closed.";
-  if (isQuietHour(now)) return "No messages between 21:00 and 09:00 Dubai time.";
-  if (!notice && f.aiMessagesThisStep >= PER_STEP) return "The client has had four AI messages on this step.";
-  if (f.aiMessagesBusinessLastHour >= PER_HOUR) return "The business has sent 30 AI messages in the last hour.";
+  if (!f.windowOpen) return SEND_LATER.window;
+  if (isQuietHour(now)) return SEND_LATER.quiet;
+  if (!notice && f.aiMessagesThisStep >= PER_STEP) return SEND_LATER.step;
+  if (f.aiMessagesBusinessLastHour >= PER_HOUR) return SEND_LATER.hour;
   return null;
 }
 
@@ -222,7 +235,7 @@ function actionProblem(f: AiFileFacts, d: AiDecision, now: Date): string | null 
       }
       // A conflict or ABR notice is told once and is no chase: the chase caps do not hold it.
       const notice = d.messageKind === "conflict" || d.messageKind === "abr";
-      if (!notice && f.aiMessagesToday >= PER_DAY) return "The client has already had an AI message today.";
+      if (!notice && f.aiMessagesToday >= PER_DAY) return SEND_LATER.day;
       return sendProblem(f, now, notice);
     }
     case "hand_to_person":
@@ -233,11 +246,21 @@ function actionProblem(f: AiFileFacts, d: AiDecision, now: Date): string | null 
   }
 }
 
-/** The gate: whether the AI may do what it decided, and why not when it may not. */
-export function checkDecision(facts: AiFileFacts, d: AiDecision, now: Date): { ok: true } | { refused: string } {
+/**
+ * The gate: whether the AI may do what it decided, and why not when it may not.
+ * `later` marks a message or quote held only by something time passes: quiet
+ * hours, the closed window, or a cap.
+ */
+export function checkDecision(
+  facts: AiFileFacts,
+  d: AiDecision,
+  now: Date
+): { ok: true } | { refused: string; later?: true } {
   const blocked = standDown(facts, now);
   if (blocked) return d.action === "wait" ? { ok: true } : { refused: blocked };
   if (d.confidence !== "high" && d.confidence !== "medium") return { refused: "The AI is unsure." };
   const problem = actionProblem(facts, d, now);
-  return problem ? { refused: problem } : { ok: true };
+  if (!problem) return { ok: true };
+  const sends = d.action === "message_client" || d.action === "send_quote";
+  return sends && LATER_REASONS.includes(problem) ? { refused: problem, later: true } : { refused: problem };
 }

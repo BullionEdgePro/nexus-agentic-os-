@@ -283,3 +283,32 @@ test("a conflicted file gets the conflict notice and nothing else", () => {
   }
   refused(facts({ conflictDecision: "conflict" }), d("send_quote"), /conflict/i);
 });
+
+test("a send refused only for a reason time will pass is marked later", () => {
+  const late = new Date("2026-12-23T17:30:00Z"); // 21:30 in Dubai
+  const later = (f, decision, refused, now = NOON) => assert.deepEqual(check(f, decision, now), { refused, later: true });
+  for (const decision of [msg(), d("send_quote")]) {
+    later(facts(), decision, "No messages between 21:00 and 09:00 Dubai time.", late);
+    later(facts({ windowOpen: false }), decision, "The 24-hour WhatsApp window is closed.");
+    later(facts({ aiMessagesThisStep: 4 }), decision, "The client has had four AI messages on this step.");
+    later(facts({ aiMessagesBusinessLastHour: 30 }), decision, "The business has sent 30 AI messages in the last hour.");
+  }
+  later(facts({ aiMessagesToday: 1 }), msg(), "The client has already had an AI message today.");
+});
+
+test("every other refusal has no later", () => {
+  const plain = (f, decision, now = NOON) => {
+    const r = check(f, decision, now);
+    assert.equal(typeof r.refused, "string", JSON.stringify(r));
+    assert.equal("later" in r, false, `${r.refused} is not a wait`);
+  };
+  plain(facts({ optedOut: true }), msg());
+  plain(facts({ optedOut: true, windowOpen: false }), msg());
+  plain(facts(), msg({ message: " " }));
+  plain(facts({ conflictDecision: "conflict" }), msg());
+  plain(facts({ service: { id: "s", name: "x", feeKind: "range", feeAed: null } }), d("send_quote"));
+  plain(facts({ lane: "legal", step: "L2" }), d("send_quote"));
+  plain(facts({ handover: true }), msg());
+  plain(facts(), msg({ confidence: "low" }));
+  plain(facts(), d("move", { to: "B6" }));
+});

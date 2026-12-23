@@ -353,6 +353,24 @@ test("files to manage: open, not paused or held, the longest unseen first", db, 
   assert.deepEqual(await lib.filesToManage(ABR, new Date()), []);
 });
 
+test("files to manage skip a file the AI is waiting on until its look-again time", db, async () => {
+  const waiting = await opened(PRIME, "attestation", 16);
+  const due = await opened(PRIME, "attestation", 17);
+  const moved = await opened(PRIME, "attestation", 18);
+  const ahead = new Date(Date.now() + 3_600_000).toISOString();
+  await log(PRIME, waiting.id, "wait", { input: { lookAgainAfter: ahead } });
+  await log(PRIME, due.id, "wait", { input: { lookAgainAfter: new Date(Date.now() - 60_000).toISOString() } });
+  // Only the latest row counts: a wait followed by another action is not waiting.
+  await log(PRIME, moved.id, "wait", { input: { lookAgainAfter: ahead } });
+  await log(PRIME, moved.id, "move");
+  const list = await lib.filesToManage(PRIME, new Date());
+  assert.ok(!list.includes(waiting.id), "waiting until later");
+  assert.ok(list.includes(due.id), "its time has come");
+  assert.ok(list.includes(moved.id), "the latest row is not a wait");
+  // At the look-again time it is back.
+  assert.ok((await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000))).includes(waiting.id));
+});
+
 test("setAiDeskMode refuses SFS", db, async () => {
   assert.equal(await lib.setAiDeskMode(SFS, "act", admin), false);
   assert.equal(await lib.getAiDeskMode(SFS), "off");
