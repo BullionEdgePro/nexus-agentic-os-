@@ -56,7 +56,11 @@ let PRIME; // juris-prime
 const createdOrgs = [];
 const contacts = [];
 
-/** 12:00 in Dubai today: inside the hours the AI may message. */
+/**
+ * 12:00 in Dubai today: inside the hours the AI may message. Every run below
+ * passes this clock (or a time made from it), and every hold or pause is set
+ * from it too, so no test turns on the real time of day.
+ */
 const DAY = () => {
   const d = new Date();
   d.setUTCHours(8, 0, 0, 0);
@@ -204,7 +208,7 @@ test("off at run time does nothing", db, async () => {
   const f = await opened(LEGAL, "setup", 1);
   await mode(LEGAL, "off");
   const { calls, deps } = stubs({ answer: move });
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "skipped" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "skipped" });
   assert.equal(calls.decide, 0);
   assert.deepEqual(await rows(f.id), []);
   assert.equal((await file(f.id)).step, "B1");
@@ -214,13 +218,23 @@ test("watch records would-do and changes nothing", db, async () => {
   const f = await opened(LEGAL, "setup", 2);
   await mode(LEGAL, "watch");
   const { calls, deps } = stubs({ answer: move });
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "watched", action: "move" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "watched", action: "move" });
   assert.equal((await file(f.id)).step, "B1", "nothing moved");
   const [row] = await rows(f.id);
   assert.equal(row.result, "watched");
   assert.equal(row.action, "move");
   assert.deepEqual(row.input.decision, move);
   assert.equal(row.model, "claude-test-model");
+  // Every would-do looks again later, so the cron does not ask the model again every 15 minutes.
+  assert.equal(row.input.lookAgainAfter, new Date(DAY().getTime() + 4 * 3_600_000).toISOString());
+  assert.ok(!(await lib.filesToManage(LEGAL, DAY())).includes(f.id));
+
+  // A watched wait keeps the model's look-again time.
+  const w = await opened(LEGAL, "setup", 82);
+  const until = new Date(DAY().getTime() + 2 * 86_400_000).toISOString();
+  const waiting = stubs({ answer: { action: "wait", reason: "Client away.", confidence: "high", lookAgainAfter: until } });
+  assert.deepEqual(await runner.manageFile(LEGAL, w.id, DAY(), waiting.deps), { result: "watched", action: "wait" });
+  assert.equal((await rows(w.id))[0].input.lookAgainAfter, until);
 
   // A message in watch mode is judged by no one and sent to no one.
   const g = await opened(LEGAL, "visa", 3, null, { serviceId: SVC_FIXED });
@@ -234,7 +248,7 @@ test("watch records would-do and changes nothing", db, async () => {
 test("act moves the file and logs done", db, async () => {
   const f = await opened(LEGAL, "setup", 4);
   const { deps } = stubs({ answer: move });
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "done", action: "move" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "move" });
   const now = await file(f.id);
   assert.equal(now.step, "B2");
   assert.equal(now.updated_by_ai, true);
@@ -255,7 +269,7 @@ test("stale decision is refused and sends nothing", db, async () => {
       return { decision: move, model: "claude-test-model" };
     },
   });
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "refused", action: "move" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "refused", action: "move" });
   assert.equal(calls.sent.length, 0);
   const [row] = await rows(f.id);
   assert.equal(row.result, "refused");
@@ -268,10 +282,12 @@ test("stale decision is refused and sends nothing", db, async () => {
   const staffMoves = stubs({
     decide: async () => {
       await lib.moveFile(LEGAL, { employeeId: STAFF_A }, g.id, { from: "V1", to: "V2" });
+      // The person's 30 minutes, on the run's clock.
+      await owner.query(`update client_files set ai_hold_until = $2 where id = $1`, [g.id, new Date(DAY().getTime() + 30 * 60_000)]);
       return { decision: { action: "message_client", message: "We have your enquiry.", messageKind: "step_update", reason: "Update.", confidence: "high" }, model: "m" };
     },
   });
-  assert.deepEqual(await runner.manageFile(LEGAL, g.id, new Date(Date.now() + 60_000), staffMoves.deps), { result: "refused", action: "message_client" });
+  assert.deepEqual(await runner.manageFile(LEGAL, g.id, DAY(), staffMoves.deps), { result: "refused", action: "message_client" });
   assert.equal(staffMoves.calls.sent.length, 0);
   assert.equal((await rows(g.id))[0].refused_why, "stood down");
 
@@ -279,12 +295,26 @@ test("stale decision is refused and sends nothing", db, async () => {
   const h = await opened(LEGAL, "setup", 7);
   const undone = stubs({
     decide: async () => {
-      await owner.query(`update client_files set ai_paused_until = now() + interval '48 hours' where id = $1`, [h.id]);
+      await owner.query(`update client_files set ai_paused_until = $2 where id = $1`, [h.id, new Date(DAY().getTime() + 48 * 3_600_000)]);
       return { decision: move, model: "m" };
     },
   });
-  assert.equal((await runner.manageFile(LEGAL, h.id, new Date(), undone.deps)).result, "refused");
+  assert.equal((await runner.manageFile(LEGAL, h.id, DAY(), undone.deps)).result, "refused");
   assert.equal((await file(h.id)).step, "B1");
+
+  // A person takes the chat while the model decides: stood down, nothing sent.
+  const k = await opened(LEGAL, "visa", 86, null, { serviceId: SVC_FIXED });
+  const conversation = await chat(LEGAL, k.contactId);
+  const takenOver = stubs({
+    decide: async () => {
+      await owner.query(`update conversations set is_human_handoff = true where id = $1`, [conversation]);
+      return { decision: { action: "message_client", message: "Please send your photo.", messageKind: "documents", reason: "Docs.", confidence: "high" }, model: "m" };
+    },
+  });
+  assert.deepEqual(await runner.manageFile(LEGAL, k.id, DAY(), takenOver.deps), { result: "refused", action: "message_client" });
+  assert.equal(takenOver.calls.sent.length, 0);
+  assert.equal(takenOver.calls.judged.length, 0);
+  assert.equal((await rows(k.id))[0].refused_why, "stood down");
 });
 
 test("two runs on one file act once", db, async () => {
@@ -295,7 +325,7 @@ test("two runs on one file act once", db, async () => {
       return { decision: move, model: "m" };
     },
   });
-  const results = await Promise.all([runner.manageFile(LEGAL, f.id, new Date(), deps), runner.manageFile(LEGAL, f.id, new Date(), deps)]);
+  const results = await Promise.all([runner.manageFile(LEGAL, f.id, DAY(), deps), runner.manageFile(LEGAL, f.id, DAY(), deps)]);
   assert.deepEqual(results.map((r) => r.result).sort(), ["done", "skipped"]);
   assert.equal(calls.decide, 1);
   assert.equal((await rows(f.id)).length, 1);
@@ -305,8 +335,8 @@ test("two runs on one file act once", db, async () => {
 test("a stood-down file is skipped before the model: no row, no call, no hand-off", db, async () => {
   const cases = [
     ["closed", (fid) => owner.query(`update client_files set closed_at = now(), closed_reason = 'lost' where id = $1`, [fid])],
-    ["paused", (fid) => owner.query(`update client_files set ai_paused_until = now() + interval '1 day' where id = $1`, [fid])],
-    ["held", (fid) => owner.query(`update client_files set ai_hold_until = now() + interval '30 minutes' where id = $1`, [fid])],
+    ["paused", (fid) => owner.query(`update client_files set ai_paused_until = $2 where id = $1`, [fid, new Date(DAY().getTime() + 86_400_000)])],
+    ["held", (fid) => owner.query(`update client_files set ai_hold_until = $2 where id = $1`, [fid, new Date(DAY().getTime() + 30 * 60_000)])],
     [
       "handover",
       async (fid, contactId) => {
@@ -322,7 +352,7 @@ test("a stood-down file is skipped before the model: no row, no call, no hand-of
     await standDown(f.id, f.contactId);
     const before = (await rows(f.id)).length;
     const { calls, deps } = stubs({ answer: move });
-    assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "skipped" }, what);
+    assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "skipped" }, what);
     assert.equal(calls.decide, 0, what);
     assert.equal((await rows(f.id)).length, before, what);
   }
@@ -331,7 +361,7 @@ test("a stood-down file is skipped before the model: no row, no call, no hand-of
 test("unsure becomes a hand-off task", db, async () => {
   const f = await opened(LEGAL, "setup", 30, "AIR Unsure Client", { assignee: STAFF_A });
   const { deps } = stubs({ answer: { ...move, confidence: "low", reason: "Not sure the requirements are complete." } });
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "handed", action: "hand_to_person" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "handed", action: "hand_to_person" });
   assert.equal((await file(f.id)).step, "B1");
   const [row] = await rows(f.id);
   assert.deepEqual([row.action, row.result, row.refused_why], ["hand_to_person", "handed", "The AI is unsure."]);
@@ -343,13 +373,13 @@ test("unsure becomes a hand-off task", db, async () => {
   assert.match(task.notes, /unsure/);
   // It now waits for a person: the next run does not look.
   const again = stubs({ answer: move });
-  assert.equal((await runner.manageFile(LEGAL, f.id, new Date(), again.deps)).result, "skipped");
+  assert.equal((await runner.manageFile(LEGAL, f.id, DAY(), again.deps)).result, "skipped");
   assert.equal(again.calls.decide, 0);
 
   // No usable answer, and nobody assigned: the "AI needs a person" row alone.
   const g = await opened(LEGAL, "setup", 31);
   const none = stubs({ answer: null });
-  assert.equal((await runner.manageFile(LEGAL, g.id, new Date(), none.deps)).result, "handed");
+  assert.equal((await runner.manageFile(LEGAL, g.id, DAY(), none.deps)).result, "handed");
   const [h] = await rows(g.id);
   assert.deepEqual([h.action, h.result, h.reason, h.model], ["hand_to_person", "handed", "The model gave no usable answer.", null]);
   assert.deepEqual(await tasks(g.contactId), []);
@@ -357,7 +387,7 @@ test("unsure becomes a hand-off task", db, async () => {
   // The model's own hand-off keeps its reason.
   const k = await opened(LEGAL, "setup", 32);
   const own = stubs({ answer: { action: "hand_to_person", reason: "The client asked for a call.", confidence: "high" } });
-  assert.equal((await runner.manageFile(LEGAL, k.id, new Date(), own.deps)).result, "handed");
+  assert.equal((await runner.manageFile(LEGAL, k.id, DAY(), own.deps)).result, "handed");
   const [m] = await rows(k.id);
   assert.deepEqual([m.reason, m.refused_why, m.model], ["The client asked for a call.", null, "claude-test-model"]);
 });
@@ -410,6 +440,7 @@ test("a strict conflict closes the file and sends the conflict wording without n
     reason: "The other party has the same full name as one of our clients.",
   });
   assert.equal(logged[1].input.messageKind, "conflict");
+  assert.equal(logged[1].input.closeReason, "conflict");
 
   assert.equal(calls.sent.length, 1);
   const text = calls.sent[0].text;
@@ -462,7 +493,7 @@ test("conflict step: no matches is clear; the model settles only what it is sure
   // Nobody in the family has this name: clear, one row, and the next run moves on normally.
   const f = await opened(LEGAL, "legal", 42, "AIR Hana Client", { step: "L3", otherParty: "Xqv Nobody Holdings" });
   const { calls, deps } = stubs();
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "done", action: "conflict_decision" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "conflict_decision" });
   assert.equal(calls.conflictJudge, 0);
   assert.equal((await file(f.id)).conflict_decision, "clear");
   assert.equal((await file(f.id)).closed_at, null);
@@ -507,7 +538,7 @@ test("passed to ABR: closed, the client told once that a partner firm will call,
   assert.match(calls.sent[0].text, /partner litigation firm will contact you/);
   const logged = await rows(f.id);
   assert.deepEqual(logged.map((r) => [r.action, r.result]), [["close", "done"], ["hand_to_person", "handed"]]);
-  assert.deepEqual(logged[0].input, { messageKind: "abr", message: calls.sent[0].text });
+  assert.deepEqual(logged[0].input, { closeReason: "passed_to_abr", messageKind: "abr", message: calls.sent[0].text });
   assert.match(logged[1].reason, /introduce the client/);
 
   // The model may not close a file as a conflict: only the check does.
@@ -520,7 +551,7 @@ test("passed to ABR: closed, the client told once that a partner firm will call,
   // A conflict check asked for on a lane that has none: a person, with no model asked.
   const h = await opened(LEGAL, "setup", 66);
   const lane = stubs({ answer: { action: "conflict_decision", reason: "Check it.", confidence: "high" } });
-  assert.equal((await runner.manageFile(LEGAL, h.id, new Date(), lane.deps)).result, "handed");
+  assert.equal((await runner.manageFile(LEGAL, h.id, DAY(), lane.deps)).result, "handed");
   assert.equal(lane.calls.conflictJudge, 0);
   assert.equal((await rows(h.id))[0].refused_why, "This lane has no conflict check.");
 });
@@ -535,7 +566,8 @@ test("notices once per file: a chase marked as a notice still meets the caps", d
   // Held by the day's cap: a wait until tomorrow, not a notice sent past the cap.
   assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "wait" });
   assert.equal(calls.sent.length, 0);
-  const last = (await rows(f.id)).at(-1);
+  // Found by action: the seeded chase is stamped on the run's clock, which may be ahead of the database's.
+  const last = (await rows(f.id)).find((r) => r.action === "wait");
   assert.deepEqual([last.action, last.reason], ["wait", "The client has already had an AI message today."]);
   assert.equal(last.input.decision.messageKind, undefined, "the notice kind was taken off");
 });
@@ -567,7 +599,7 @@ test("a send refused only for now becomes a wait with a look-again time, not a h
   await owner.query(`update ai_desk_actions set at = $2 where file_id = $1`, [b.id, new Date(today.getTime() - 3_600_000)]);
   assert.equal((await runner.manageFile(LEGAL, b.id, today, stubs({ answer: chase }).deps)).action, "wait");
   const bRows = await rows(b.id);
-  const bWait = bRows.at(-1);
+  const bWait = bRows.find((r) => r.action === "wait");
   assert.deepEqual([bWait.action, bWait.result, bWait.reason], ["wait", "done", "The client has already had an AI message today."]);
   assert.equal(bWait.input.lookAgainAfter, new Date(today.getTime() + 12 * 3_600_000).toISOString(), "20:00Z = 00:00 Dubai");
   assert.ok(!bRows.some((r) => r.action === "hand_to_person"));
@@ -581,7 +613,7 @@ test("a send refused only for now becomes a wait with a look-again time, not a h
 });
 
 test("a wait always carries a look-again time: the model's within a week, else four hours", db, async () => {
-  const now = new Date();
+  const now = DAY();
   const run = async (n, lookAgainAfter) => {
     const f = await opened(LEGAL, "setup", n);
     const answer = { action: "wait", reason: "Waiting for the client.", confidence: "high", ...(lookAgainAfter ? { lookAgainAfter } : {}) };
@@ -626,16 +658,64 @@ test("a closing notice that fails is flagged to a person", db, async () => {
   assert.deepEqual(logged.map((r) => [r.action, r.result]), [["close", "done"], ["hand_to_person", "handed"]]);
   assert.equal(logged[1].reason, "File closed but the client was not told: The reply judge held this message.");
 
-  // Passed to ABR at 22:00 Dubai: closed, flagged as not told, and the introduction too.
+  // Passed to ABR with the 24-hour window closed (no chat): closed, flagged as not told, and the introduction too.
   const h = await opened(LEGAL, "legal", 81, null, { step: "L2" });
-  await chat(LEGAL, h.contactId);
-  const night = new Date(DAY().getTime() + 10 * 3_600_000);
   const abr = stubs({ answer: { action: "close", closeReason: "passed_to_abr", reason: "Litigation.", confidence: "high" } });
-  assert.equal((await runner.manageFile(LEGAL, h.id, night, abr.deps)).result, "done");
+  assert.equal((await runner.manageFile(LEGAL, h.id, DAY(), abr.deps)).result, "done");
+  assert.equal((await file(h.id)).closed_reason, "passed_to_abr");
   assert.equal(abr.calls.sent.length, 0);
   logged = await rows(h.id);
   assert.deepEqual(logged.map((r) => r.action), ["close", "hand_to_person", "hand_to_person"]);
-  assert.equal(logged[1].reason, "File closed but the client was not told: No messages between 21:00 and 09:00 Dubai time.");
+  assert.equal(logged[1].reason, "File closed but the client was not told: The 24-hour WhatsApp window is closed.");
+});
+
+test("a notice the clock will soon allow defers the close, not the notice", db, async () => {
+  // A strict conflict at 22:00 Dubai: the decision is stored, the file stays open, one wait until 09:00.
+  await contact(PRIME, 83, "AIR Night Opponent");
+  const f = await opened(LEGAL, "legal", 84, null, { step: "L3", otherParty: "air night opponent" });
+  await chat(LEGAL, f.contactId);
+  const night = new Date(DAY().getTime() + 10 * 3_600_000);
+  const first = stubs();
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, night, first.deps), { result: "done", action: "wait" });
+  assert.equal(first.calls.sent.length, 0);
+  let now = await file(f.id);
+  assert.deepEqual([now.conflict_decision, now.closed_at], ["conflict", null]);
+  let logged = await rows(f.id);
+  assert.deepEqual(logged.map((r) => [r.action, r.result]), [["conflict_decision", "done"], ["wait", "done"]]);
+  const nineAm = new Date(DAY().getTime() + 21 * 3_600_000);
+  assert.equal(logged[1].input.lookAgainAfter, nineAm.toISOString());
+  assert.equal(logged[1].reason, "No messages between 21:00 and 09:00 Dubai time.");
+  assert.deepEqual(logged[1].input.decision.closeReason, "conflict");
+  assert.ok(!(await lib.filesToManage(LEGAL, night)).includes(f.id), "the cron waits for 09:00");
+
+  // 09:30 Dubai: closed, and the notice goes out once.
+  const morning = new Date(nineAm.getTime() + 30 * 60_000);
+  assert.ok((await lib.filesToManage(LEGAL, morning)).includes(f.id));
+  const second = stubs();
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, morning, second.deps), { result: "done", action: "close" });
+  assert.equal(second.calls.decide, 0);
+  assert.equal(second.calls.sent.length, 1);
+  assert.match(second.calls.sent[0].text, /unable to act for you on this matter/);
+  now = await file(f.id);
+  assert.equal(now.closed_reason, "conflict");
+  logged = await rows(f.id);
+  assert.deepEqual(logged.map((r) => r.action), ["conflict_decision", "wait", "close"]);
+  assert.equal(logged.filter((r) => r.input.messageKind === "conflict").length, 1);
+});
+
+test("a file at its four-message cap goes to a person, not a wait", db, async () => {
+  const f = await opened(LEGAL, "visa", 85, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, f.contactId);
+  for (let i = 0; i < 4; i++) {
+    await lib.recordAiAction(LEGAL, { fileId: f.id, action: "message_client", input: { messageKind: "documents" }, reason: "x", confidence: "high", result: "done" });
+  }
+  // Before today in Dubai, so the day's cap does not answer first; still on this step.
+  await owner.query(`update client_files set in_step_since = $2 where id = $1`, [f.id, new Date(DAY().getTime() - 3 * 86_400_000)]);
+  await owner.query(`update ai_desk_actions set at = $2 where file_id = $1`, [f.id, new Date(DAY().getTime() - 86_400_000)]);
+  const { calls, deps } = stubs({ answer: { action: "message_client", message: "Please send your photo.", messageKind: "documents", reason: "Docs.", confidence: "high" } });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "handed", action: "hand_to_person" });
+  assert.equal(calls.sent.length, 0);
+  assert.equal((await rows(f.id)).at(-1).refused_why, "The client has had four AI messages on this step.");
 });
 
 test("no legal fee in a message on a lawyer's file", db, async () => {
@@ -679,20 +759,20 @@ test("a fixed fee is quoted from the services list and sent", db, async () => {
 test("assigning: the contact's owner first, then the least busy; no staff is a hand-off", db, async () => {
   const pick = { action: "assign", reason: "Unassigned.", confidence: "high" };
   const owned = await opened(LEGAL, "setup", 56, null, { owner: STAFF_B });
-  assert.equal((await runner.manageFile(LEGAL, owned.id, new Date(), stubs({ answer: { ...pick, employeeId: STAFF_A } }).deps)).result, "done");
+  assert.equal((await runner.manageFile(LEGAL, owned.id, DAY(), stubs({ answer: { ...pick, employeeId: STAFF_A } }).deps)).result, "done");
   assert.equal((await file(owned.id)).assigned_employee_id, STAFF_B);
   const [row] = await rows(owned.id);
   assert.deepEqual(row.input, { before: { assignedEmployeeId: null }, employeeId: STAFF_B });
 
   // Badr now has an open file; Aisha has none.
   const free = await opened(LEGAL, "setup", 57);
-  assert.equal((await runner.manageFile(LEGAL, free.id, new Date(), stubs({ answer: pick }).deps)).result, "done");
+  assert.equal((await runner.manageFile(LEGAL, free.id, DAY(), stubs({ answer: pick }).deps)).result, "done");
   assert.equal((await file(free.id)).assigned_employee_id, STAFF_A);
 
   // A business with no staff.
   await mode(PRIME, "act");
   const lonely = await opened(PRIME, "attestation", 58);
-  assert.equal((await runner.manageFile(PRIME, lonely.id, new Date(), stubs({ answer: pick }).deps)).result, "handed");
+  assert.equal((await runner.manageFile(PRIME, lonely.id, DAY(), stubs({ answer: pick }).deps)).result, "handed");
   assert.equal((await rows(lonely.id))[0].refused_why, "No staff to assign yet");
   await mode(PRIME, "off");
 });
@@ -701,7 +781,7 @@ test("set_facts keeps what was there before, for undo", db, async () => {
   const f = await opened(LEGAL, "visa", 59, null, { serviceId: SVC_FIXED });
   await owner.query(`update client_files set documents_in = '{Passport}' where id = $1`, [f.id]);
   const { deps } = stubs({ answer: { action: "set_facts", facts: { documentsIn: ["Photo"], dueOn: "2027-01-10" }, reason: "Photo received.", confidence: "high" } });
-  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "done", action: "set_facts" });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "set_facts" });
   const now = await file(f.id);
   assert.deepEqual(now.documents_in, ["Passport", "Photo"]);
   const [row] = await rows(f.id);
@@ -719,7 +799,7 @@ test("a thrown error is logged failed and does not throw", db, async () => {
       throw new Error("model exploded");
     },
   });
-  const result = await runner.manageFile(LEGAL, f.id, new Date(), deps);
+  const result = await runner.manageFile(LEGAL, f.id, DAY(), deps);
   assert.equal(result.result, "failed");
   const [row] = await rows(f.id);
   assert.equal(row.result, "failed");

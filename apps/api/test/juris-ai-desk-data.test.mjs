@@ -369,6 +369,12 @@ test("files to manage skip a file the AI is waiting on until its look-again time
   assert.ok(list.includes(moved.id), "the latest row is not a wait");
   // At the look-again time it is back.
   assert.ok((await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000))).includes(waiting.id));
+
+  // Watch mode: a would-do of any action with a look-again time is left alone until then too.
+  const watched = await opened(PRIME, "attestation", 19);
+  await log(PRIME, watched.id, "move", { result: "watched", input: { lookAgainAfter: ahead } });
+  assert.ok(!(await lib.filesToManage(PRIME, new Date())).includes(watched.id));
+  assert.ok((await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000))).includes(watched.id));
 });
 
 test("setAiDeskMode refuses SFS", db, async () => {

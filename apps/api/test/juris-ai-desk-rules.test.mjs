@@ -290,7 +290,6 @@ test("a send refused only for a reason time will pass is marked later", () => {
   for (const decision of [msg(), d("send_quote")]) {
     later(facts(), decision, "No messages between 21:00 and 09:00 Dubai time.", late);
     later(facts({ windowOpen: false }), decision, "The 24-hour WhatsApp window is closed.");
-    later(facts({ aiMessagesThisStep: 4 }), decision, "The client has had four AI messages on this step.");
     later(facts({ aiMessagesBusinessLastHour: 30 }), decision, "The business has sent 30 AI messages in the last hour.");
   }
   later(facts({ aiMessagesToday: 1 }), msg(), "The client has already had an AI message today.");
@@ -311,4 +310,7 @@ test("every other refusal has no later", () => {
   plain(facts({ handover: true }), msg());
   plain(facts(), msg({ confidence: "low" }));
   plain(facts(), d("move", { to: "B6" }));
+  // Time never clears the per-step cap: a file at it goes to a person.
+  plain(facts({ aiMessagesThisStep: 4 }), msg());
+  plain(facts({ aiMessagesThisStep: 4 }), d("send_quote"));
 });

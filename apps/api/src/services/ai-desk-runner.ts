@@ -167,6 +167,13 @@ function grounding(f: AiFileFacts): string {
 }
 
 async function finish(run: Run, row: Row): Promise<RunResult> {
+  // Watch mode looks again later too, so the cron does not ask the model about the file every 15 minutes.
+  if (row.result === "watched" && row.input.lookAgainAfter === undefined) {
+    const decision = row.input.decision as AiDecision | undefined;
+    const again =
+      row.action === "wait" ? waitUntil(decision?.lookAgainAfter, run.now) : new Date(run.now.getTime() + WAIT_DEFAULT_MS).toISOString();
+    row = { ...row, input: { ...row.input, lookAgainAfter: again } };
+  }
   const id = await recordAiAction(run.org, { fileId: run.facts.fileId, ...row, model: row.model ?? null });
   if (!id) {
     logger.warn({ organizationId: run.org, fileId: run.facts.fileId, action: row.action }, "AI desk manager: the action could not be logged");
@@ -216,7 +223,16 @@ async function handOff(run: Run, h: { why?: string; decision?: AiDecision; model
 async function stoodDownNow(run: Run): Promise<boolean> {
   run.fileNow = await aiFileNow(run.org, run.facts.fileId);
   const f = run.fileNow;
-  return !f || f.closed || after(f.aiPausedUntil, run.now) || after(f.aiHoldUntil, run.now) || f.openHandOff;
+  return (
+    !f ||
+    f.closed ||
+    after(f.aiPausedUntil, run.now) ||
+    after(f.aiHoldUntil, run.now) ||
+    f.openHandOff ||
+    // A person took the chat while the model was deciding.
+    f.chatHandoff ||
+    after(f.contactPausedUntil, run.now)
+  );
 }
 
 const refusedAt = (run: Run, d: AiDecision, model: string | null, why: string) =>
@@ -240,10 +256,14 @@ async function wrote(run: Run, d: AiDecision, model: string | null, r: object | 
 }
 
 /** Whether the notice that goes with this close may go out now: sent once per file, under the same send rules. */
-async function noticeState(run: Run, kind: "conflict" | "abr", message: string): Promise<"send" | "told" | { held: string }> {
+async function noticeState(
+  run: Run,
+  kind: "conflict" | "abr",
+  message: string
+): Promise<"send" | "told" | { held: string; later?: true }> {
   if (await aiNoticeSent(run.org, run.facts.fileId, kind)) return "told";
   const check = checkDecision(run.facts, { action: "message_client", messageKind: kind, message, reason: "notice", confidence: "high" }, run.now);
-  return "refused" in check ? { held: check.refused } : "send";
+  return "refused" in check ? { held: check.refused, ...(check.later ? { later: true as const } : {}) } : "send";
 }
 
 /** Closes the file; a conflict or passed-to-ABR close tells the client, once, in the runner's own words. */
@@ -253,6 +273,12 @@ async function closeWith(run: Run, d: AiDecision, model: string | null): Promise
   const kind = closeReason === "conflict" ? "conflict" : closeReason === "passed_to_abr" ? "abr" : null;
   const message = kind ? noticeText(kind, f.businessSlug) : null;
   const notice = kind ? await noticeState(run, kind, message!) : null;
+  // A notice the clock will allow soon (quiet hours, the hourly cap): defer the close, not the notice.
+  // A closed window may not reopen, so that one closes and goes to a person.
+  if (typeof notice === "object" && notice?.later && notice.held !== SEND_LATER.window) {
+    const input = { decision: d, lookAgainAfter: laterUntil(notice.held, run.now) };
+    return finish(run, { action: "wait", input, reason: notice.held, confidence: d.confidence, result: "done", model });
+  }
 
   const o = outcome(await closeFile(run.org, AI, f.fileId, { reason: closeReason }));
   const base = { action: "close" as const, reason: d.reason, confidence: d.confidence, model };
@@ -265,7 +291,7 @@ async function closeWith(run: Run, d: AiDecision, model: string | null): Promise
     // The file is closed already: a send that throws is a client not told, not a failed run.
     try {
       const sent = await sendAsAi(run.org, f.fileId, message!, { kind, notice: true, history: history(f), grounding: grounding(f) }, run.deps);
-      if ("sent" in sent) input = { messageKind: kind, message };
+      if ("sent" in sent) input = { closeReason, messageKind: kind, message };
       else held = sent.held;
     } catch (err) {
       logger.warn({ organizationId: run.org, fileId: f.fileId, err }, "AI desk manager: the closing notice could not be sent");

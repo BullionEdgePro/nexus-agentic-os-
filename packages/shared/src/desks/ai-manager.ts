@@ -148,15 +148,16 @@ function standDown(f: AiFileFacts, now: Date): string | null {
 
 /**
  * The send refusals that time passes (23 Dec 2026): the runner records them as
- * a wait with a time to look again, not a hand-off.
+ * a wait with a time to look again, not a hand-off. The per-step cap is not one:
+ * time never clears it, so a file at its cap goes to a person.
  */
 export const SEND_LATER = {
   quiet: "No messages between 21:00 and 09:00 Dubai time.",
   window: "The 24-hour WhatsApp window is closed.",
   day: "The client has already had an AI message today.",
-  step: "The client has had four AI messages on this step.",
   hour: "The business has sent 30 AI messages in the last hour.",
 } as const;
+const STEP_CAP = "The client has had four AI messages on this step.";
 const LATER_REASONS: readonly string[] = Object.values(SEND_LATER);
 
 /** Why the AI may not send this client anything now, or null. */
@@ -164,7 +165,7 @@ function sendProblem(f: AiFileFacts, now: Date, notice = false): string | null {
   if (f.optedOut) return "The client has opted out of messages.";
   if (!f.windowOpen) return SEND_LATER.window;
   if (isQuietHour(now)) return SEND_LATER.quiet;
-  if (!notice && f.aiMessagesThisStep >= PER_STEP) return SEND_LATER.step;
+  if (!notice && f.aiMessagesThisStep >= PER_STEP) return STEP_CAP;
   if (f.aiMessagesBusinessLastHour >= PER_HOUR) return SEND_LATER.hour;
   return null;
 }
@@ -249,7 +250,7 @@ function actionProblem(f: AiFileFacts, d: AiDecision, now: Date): string | null 
 /**
  * The gate: whether the AI may do what it decided, and why not when it may not.
  * `later` marks a message or quote held only by something time passes: quiet
- * hours, the closed window, or a cap.
+ * hours, the closed window, the day's chase or the business's hourly cap.
  */
 export function checkDecision(
   facts: AiFileFacts,

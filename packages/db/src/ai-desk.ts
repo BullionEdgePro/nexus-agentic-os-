@@ -129,11 +129,12 @@ export async function filesToManage(organizationId: string, now: Date): Promise<
           and not exists (select 1 from ai_desk_actions h
                            where h.organization_id = $1 and h.file_id = f.id
                              and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null)
-          -- The AI's latest word on the file was to wait until a time not yet come.
-          and not exists (select 1 from (select l.action, l.input->>'lookAgainAfter' as again from ai_desk_actions l
+          -- The AI's latest word on the file was to wait, or (watch mode) a would-do,
+          -- with a time to look again not yet come.
+          and not exists (select 1 from (select l.action, l.result, l.input->>'lookAgainAfter' as again from ai_desk_actions l
                                           where l.organization_id = $1 and l.file_id = f.id
                                           order by l.at desc, l.id desc limit 1) latest
-                           where latest.action = 'wait'
+                           where (latest.action = 'wait' or latest.result = 'watched')
                              and (case when latest.again ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then latest.again::timestamptz end) > $2)
         order by (select max(a.at) from ai_desk_actions a where a.organization_id = $1 and a.file_id = f.id) nulls first,
                  f.created_at, f.id`,
@@ -403,24 +404,38 @@ export async function aiFileNow(
   conflictByAi: boolean;
   /** The AI has closed this file before (a person may have reopened it since). */
   aiClosedBefore: boolean;
+  /** A person has the client's latest chat (is_human_handoff), as buildFileFacts reads it. */
+  chatHandoff: boolean;
+  /** The contact's own AI pause, as buildFileFacts reads it. */
+  contactPausedUntil: string | null;
 } | null> {
   return withServingTenant(organizationId, async () => {
     if (!(await familySlug(organizationId))) return null;
     const { rows } = await getPool().query(
       `select f.contact_id, f.closed_at is not null as closed, f.ai_paused_until, f.ai_hold_until, f.due_on::text as due_on,
               f.conflict_decided_by_ai as conflict_by_ai,
+              ct.ai_paused_until as contact_paused_until,
+              -- The contact's latest WhatsApp chat with this business, the one buildFileFacts reads.
+              coalesce((select c.is_human_handoff from conversations c
+                         where c.contact_id = f.contact_id and coalesce(c.routed_organization_id, c.organization_id) = $1
+                           and coalesce(c.channel, 'whatsapp') = 'whatsapp'
+                         order by (select max(m.created_at) from messages m where m.conversation_id = c.id) desc nulls last, c.opened_at desc
+                         limit 1), false) as chat_handoff,
               exists (select 1 from ai_desk_actions c
                        where c.organization_id = $1 and c.file_id = f.id and c.action = 'close' and c.result = 'done') as ai_closed_before,
               exists (select 1 from ai_desk_actions h
                        where h.organization_id = $1 and h.file_id = f.id
                          and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null) as open_hand_off
-         from client_files f where f.organization_id = $1 and f.id = $2`,
+         from client_files f left join contacts ct on ct.id = f.contact_id
+        where f.organization_id = $1 and f.id = $2`,
       [organizationId, fileId]
     );
     const r = rows[0] as Row | undefined;
     if (!r) return null;
     return {
       contactId: String(r.contact_id),
+      chatHandoff: Boolean(r.chat_handoff),
+      contactPausedUntil: isoOrNull(r.contact_paused_until),
       closed: Boolean(r.closed),
       aiPausedUntil: isoOrNull(r.ai_paused_until),
       aiHoldUntil: isoOrNull(r.ai_hold_until),
