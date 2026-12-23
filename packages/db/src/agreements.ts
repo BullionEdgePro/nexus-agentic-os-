@@ -6,6 +6,7 @@ import {
   DOCUMENTS_PER_OWNER,
   cleanFileName,
   fillFields,
+  inJurisPrimeFamily,
   isKindFor,
   missingRequired,
   parseFieldValues,
@@ -22,7 +23,7 @@ import {
   type DocumentMime,
   type TemplateField,
 } from "@nexus/shared";
-import { getPool, withAllTenants, withTenant } from "./client.js";
+import { getPool, withAllTenants, withServingTenant, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import type { Actor, Viewer } from "./workflow-board.js";
 
@@ -131,6 +132,54 @@ export async function addDocument(
       ]
     );
     return { document: toDocument(rows[0], viewer) };
+  });
+}
+
+/**
+ * A document the AI desk manager took from a client's WhatsApp (23 Dec 2026):
+ * no person uploaded it, and its business is the client file's own. Null, with
+ * nothing kept, when the file is not this business's and this client's, the
+ * business is outside the JurisPrime family, or the client is at the limit.
+ */
+export async function addAiDocument(
+  organizationId: string,
+  doc: {
+    contactId: string;
+    clientFileId: string;
+    kind: DocumentKind;
+    fileName: string;
+    mime: DocumentMime;
+    bytes: Uint8Array;
+    label: string | null;
+  }
+): Promise<string | null> {
+  if (doc.bytes.byteLength === 0 || doc.bytes.byteLength > DOCUMENT_MAX_BYTES) return null;
+  return withServingTenant(organizationId, async () => {
+    const pool = getPool();
+    const { rows: orgs } = await pool.query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+    if (!orgs[0] || !inJurisPrimeFamily(orgs[0].slug)) return null;
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into customer_documents (organization_id, contact_id, client_file_id, kind, file_name, mime, size_bytes, bytes, label)
+       select f.organization_id, f.contact_id, f.id, $4, $5, $6, $7, $8, $9
+         from client_files f
+        where f.organization_id = $1 and f.id = $2 and f.contact_id = $3
+          and (select count(*) from customer_documents d
+                where d.organization_id = $1 and d.contact_id = $3 and d.removed_at is null) < $10
+       returning id`,
+      [
+        organizationId,
+        doc.clientFileId,
+        doc.contactId,
+        doc.kind,
+        cleanFileName(doc.fileName, doc.mime),
+        doc.mime,
+        doc.bytes.byteLength,
+        Buffer.from(doc.bytes),
+        doc.label?.slice(0, 80) ?? null,
+        DOCUMENTS_PER_OWNER,
+      ]
+    );
+    return rows[0]?.id ?? null;
   });
 }
 

@@ -43,6 +43,7 @@ alter table customer_documents add column if not exists client_file_id uuid refe
 alter table customer_documents add column if not exists label          text;
 alter table customer_documents drop constraint if exists customer_documents_label;
 alter table customer_documents add constraint customer_documents_label check (length(label) <= 80);
+create index if not exists customer_documents_client_file_idx on customer_documents (client_file_id) where client_file_id is not null;
 
 create table if not exists ai_desk_actions (
   id                    uuid primary key default gen_random_uuid(),

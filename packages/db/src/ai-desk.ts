@@ -518,6 +518,147 @@ export async function resolveHandOff(organizationId: string, actionId: string, b
 }
 
 // ---------------------------------------------------------------------------
+// Documents from WhatsApp
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a client's WhatsApp file belongs: their open file anywhere in the
+ * family with the manager not off, the chat's own business first (one number is
+ * shared), then the latest touched. Null when the chat is not this client's,
+ * the message is not in it, or there is no such file.
+ */
+export async function inboundDocumentFile(input: {
+  organizationId: string;
+  conversationId: string;
+  messageId: string;
+  contactId: string;
+}): Promise<{
+  fileId: string;
+  organizationId: string;
+  conversationOrganizationId: string;
+  messageType: string;
+  /** The service's document names. */
+  documents: string[];
+} | null> {
+  const family = await familyIds();
+  if (!family.includes(input.organizationId)) return null;
+  return acrossEveryBusiness("AI desk manager: the open file a client's WhatsApp document belongs to", async () => {
+    const { rows } = await getPool().query(
+      `select f.id, f.organization_id, c.organization_id as chat_owner, m.message_type, s.documents
+         from conversations c
+         join messages m on m.conversation_id = c.id and m.id = $2 and m.direction = 'inbound'
+         join client_files f on f.contact_id = c.contact_id and f.closed_at is null and f.organization_id = any($4::uuid[])
+         join organizations o on o.id = f.organization_id and o.ai_desk_manager <> 'off'
+         left join desk_services s on s.id = f.service_id and s.organization_id = f.organization_id
+        where c.id = $1 and c.contact_id = $3
+          and (c.organization_id = any($4::uuid[]) or c.routed_organization_id = any($4::uuid[]))
+        order by (f.organization_id = coalesce(c.routed_organization_id, c.organization_id)) desc, f.updated_at desc, f.id
+        limit 1`,
+      [input.conversationId, input.messageId, input.contactId, family]
+    );
+    const r = rows[0] as Row | undefined;
+    if (!r) return null;
+    return {
+      fileId: String(r.id),
+      organizationId: String(r.organization_id),
+      conversationOrganizationId: String(r.chat_owner),
+      messageType: String(r.message_type),
+      documents: (r.documents as string[] | null) ?? [],
+    };
+  });
+}
+
+/**
+ * A receipt is never a payment: a person is asked to check it. Nothing when the
+ * payment is already recorded. Watch mode only notes what it would ask.
+ */
+export async function recordPaymentCheck(
+  organizationId: string,
+  fileId: string,
+  check: { documentId: string; confidence: AiActionRow["confidence"]; watch: boolean }
+): Promise<{ assignedEmployeeId: string | null; reason: string } | null> {
+  return withServingTenant(organizationId, async () => {
+    if (!(await familySlug(organizationId))) return null;
+    const { rows } = await getPool().query<{ paid_on: string | null; assignee: string | null }>(
+      `select paid_on, assigned_employee_id as assignee from client_files where organization_id = $1 and id = $2`,
+      [organizationId, fileId]
+    );
+    if (!rows[0] || rows[0].paid_on) return null;
+    const reason = "Check payment: the client sent what looks like a payment receipt. Record the payment if it arrived.";
+    const id = await recordAiAction(organizationId, {
+      fileId,
+      action: "hand_to_person",
+      input: { documentId: check.documentId },
+      reason,
+      confidence: check.confidence,
+      result: check.watch ? "watched" : "handed",
+    });
+    return id && !check.watch ? { assignedEmployeeId: rows[0].assignee, reason } : null;
+  });
+}
+
+/**
+ * Ticks a surely labelled document, and dates the engagement from a signed
+ * letter. The file's row is locked first, so documents arriving together do not
+ * overwrite each other's ticks. A paused file, or one waiting on a person, is
+ * left alone. Watch mode only logs what it would write.
+ */
+export async function recordDocumentFacts(
+  organizationId: string,
+  fileId: string,
+  doc: { label: string; signedOn?: string; watch: boolean }
+): Promise<void> {
+  await withServingTenant(organizationId, async () => {
+    if (!(await familySlug(organizationId))) return;
+    const { rows } = await getPool().query(
+      `select f.documents_in, f.engagement_signed_on::text as signed, s.documents,
+              coalesce(f.ai_paused_until > now(), false)
+              or exists (select 1 from ai_desk_actions h
+                          where h.organization_id = $1 and h.file_id = f.id
+                            and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null) as stood_down
+         from client_files f
+         left join desk_services s on s.id = f.service_id and s.organization_id = $1
+        where f.organization_id = $1 and f.id = $2 and f.closed_at is null
+          for update of f`,
+      [organizationId, fileId]
+    );
+    const f = rows[0] as Row | undefined;
+    if (!f || f.stood_down) return;
+
+    const before: Row = {};
+    const facts: FileFields = {};
+    const received = (f.documents_in as string[] | null) ?? [];
+    const wanted = missingDocuments((f.documents as string[] | null) ?? [], received);
+    const name = wanted.find((d) => d.trim().toLowerCase() === doc.label.trim().toLowerCase());
+    if (name) {
+      before.documentsIn = received;
+      facts.documentsIn = [...received, name];
+    }
+    // A real day, not after today in Dubai.
+    const day = doc.signedOn ? new Date(`${doc.signedOn}T00:00:00Z`) : null;
+    const real = day !== null && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(doc.signedOn!);
+    if (doc.label === "signed engagement letter" && !f.signed && real && doc.signedOn! <= dubaiDay(new Date())) {
+      before.engagementSignedOn = null;
+      facts.engagementSignedOn = doc.signedOn;
+    }
+    if (Object.keys(facts).length === 0) return;
+
+    if (!doc.watch) {
+      const written = await updateFile(organizationId, { ai: true }, fileId, facts);
+      if (!written || "refused" in written || "closed" in written) return;
+    }
+    await recordAiAction(organizationId, {
+      fileId,
+      action: "set_facts",
+      input: { before, facts },
+      reason: `The client sent a document on WhatsApp: ${doc.label}.`,
+      confidence: "high",
+      result: doc.watch ? "watched" : "done",
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Undo
 // ---------------------------------------------------------------------------
 
