@@ -4,6 +4,7 @@ export * from "./dashboard.js";
 export * from "./followups.js";
 export * from "./conflicts.js";
 export * from "./growth.js";
+export * from "./ai-manager.js";
 export {
   STUCK_DAYS,
   QUOTE_EXPIRES_DAYS,
