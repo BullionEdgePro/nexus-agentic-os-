@@ -33,6 +33,10 @@ const SHARED_NUMBER = "000000000000001";
 let calls;
 let routingState;
 let hallucinationRisk;
+// A person holding the chat, or a STOP, for the AI desk hook's held-chat test.
+let heldByPerson;
+let saysStop;
+let stopNotSaved;
 
 function reset({ state = null, risk = "low" } = {}) {
   calls = {
@@ -48,6 +52,9 @@ function reset({ state = null, risk = "low" } = {}) {
   };
   routingState = state;
   hallucinationRisk = risk;
+  heldByPerson = false;
+  saysStop = false;
+  stopNotSaved = false;
 }
 reset();
 
@@ -107,7 +114,10 @@ mock.module("@nexus/db", {
     withRecovery: (fn) => fn(),
     // Opt-out writer. Never reached while looksLikeAnOptOut returns false, but
     // the import must resolve.
-    optOutOfReengagement: async () => true,
+    optOutOfReengagement: async () => {
+      if (stopNotSaved) throw new Error("database down");
+      return true;
+    },
 
     // Referral attribution (migration 074). Enumerated like everything else
     // here: the processor imports these, so omitting them is a module-load
@@ -217,7 +227,7 @@ mock.module("@nexus/db", {
       conversationId: "conv-1",
       contactId: "contact-1",
       messageId: "msg-1",
-      isHumanHandoff: false,
+      isHumanHandoff: heldByPerson,
       aiPausedUntil: null,
     }),
     insertOutboundMessage: async (input) => {
@@ -241,7 +251,7 @@ mock.module("@nexus/agents", {
     // omission is a module-load failure rather than a wrong answer. No fixture
     // in these files sends "stop", so returning false is both accurate and the
     // path they were written for.
-    looksLikeAnOptOut: () => false,
+    looksLikeAnOptOut: () => saysStop,
     optOutConfirmation: () => "",
     optOutLanguage: () => "en",
 
@@ -461,4 +471,47 @@ test("the AI desk hook runs for a message the law firm serves, and for no other 
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(calls.aiDesk, [], `${body}: SFS, Zipicka or a triage question never reaches the hook`);
   }
+});
+
+// The re-review of the final fixes (23 Dec 2026): a JurisPrime business served
+// on another business's number (the law firm on Zipicka's) is only known after
+// the switchboard, and a held chat or a STOP returns before it. The hook must
+// still run there (a document sent into a held chat is still filed), and still
+// never for any other business.
+test("the AI desk hook runs for a held or opted-out chat the law firm serves, and for no other business", async () => {
+  const routedTo = (id) => ({ routedOrganizationId: id, triagePromptedAt: null, triageAttempts: 0 });
+
+  reset({ state: routedTo("org-legal") });
+  heldByPerson = true;
+  await processInboundWebhookJob(inbound("here is my passport copy"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.aiDesk.length, 1, "held chat routed to the law firm: the hook runs");
+  assert.equal(calls.sent.length, 0, "and the agent still stays silent");
+
+  reset({ state: routedTo("org-legal") });
+  saysStop = true;
+  await processInboundWebhookJob(inbound("stop"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.aiDesk.length, 1, "a STOP in a chat routed to the law firm: the hook runs");
+
+  for (const state of [routedTo("org-sfs"), routedTo(null), null]) {
+    reset({ state });
+    heldByPerson = true;
+    await processInboundWebhookJob(inbound("here is my passport copy"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.aiDesk, [], `held chat routed to ${state?.routedOrganizationId ?? "nobody"}: never the hook`);
+  }
+});
+
+// Re-review of the held-chat fix: a STOP that could not be saved leaves the
+// contact's flag unset, and the desk reads that flag, so the hook must not run
+// (it could message somebody who just said stop).
+test("a STOP that could not be saved never reaches the AI desk hook", async () => {
+  reset({ state: { routedOrganizationId: "org-legal", triagePromptedAt: null, triageAttempts: 0 } });
+  saysStop = true;
+  stopNotSaved = true;
+  await processInboundWebhookJob(inbound("stop"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.aiDesk, [], "the STOP is not on record, so the desk must not wake");
+  assert.equal(calls.sent.length, 0, "and nothing is confirmed");
 });

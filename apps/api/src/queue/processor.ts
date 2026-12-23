@@ -914,6 +914,22 @@ async function answerOneMessage(
   // other business never reaches the hook, so its messages cost no AI-desk query.
   const aiDeskInput = { conversationId, contactId, messageId: effectiveMessageId, messageType: message.type };
   if (inJurisPrimeFamily(organization.slug)) deferred.aiDesk = aiDeskInput;
+  // A STOP and a chat a person holds return before the switchboard, so a family
+  // business served on another's number would never be named for them (re-review,
+  // 23 Dec 2026): a document sent into a held chat must still be filed. Asked
+  // only on those two returns, from the routing already recorded, so every other
+  // message still costs no AI-desk query.
+  const aiDeskForRoutedFamily = async (): Promise<void> => {
+    if (deferred.aiDesk) return;
+    try {
+      const answering = await businessAnsweringFor(conversationId, organization.id);
+      if (answering === organization.id) return;
+      const served = await isolated(() => findOrganizationById(answering));
+      if (served && inJurisPrimeFamily(served.slug)) deferred.aiDesk = aiDeskInput;
+    } catch (err) {
+      logger.warn({ err, conversationId }, "AI desk manager: could not tell which business a held chat is for");
+    }
+  };
 
   const inboundDto: MessageDto = {
     id: effectiveMessageId,
@@ -962,6 +978,7 @@ async function answerOneMessage(
   // who has just asked to stop hearing from us does not want a follow-up
   // question, and an agent reply would be one.
   if (looksLikeAnOptOut(text.body)) {
+    await aiDeskForRoutedFamily();
     try {
       const changed = await isolated(() => optOutOfReengagement(contactId));
       logger.info(
@@ -973,6 +990,9 @@ async function answerOneMessage(
       // particularly bad one. Say nothing, record it loudly, and let the
       // customer's next attempt try again.
       logger.error({ conversationId, contactId, err }, "Could not record an opt-out — NOT confirmed");
+      // Nor wake the AI desk: it reads the saved flag, which is still unset, and
+      // could message somebody who has just asked us to stop.
+      deferred.aiDesk = null;
       // Counted, because this is a customer message that got no answer. Without
       // a row it is a person who asked to be left alone, was not, and left no
       // trace of having asked — which is the exact shape of the defect the
@@ -1062,6 +1082,7 @@ async function answerOneMessage(
   }
 
   if (isHumanHandoff || aiPaused) {
+    await aiDeskForRoutedFamily();
     // INFO, NOT DEBUG, AND A RECORDED OUTCOME.
     //
     // This branch is correct: a person has the conversation and an agent
