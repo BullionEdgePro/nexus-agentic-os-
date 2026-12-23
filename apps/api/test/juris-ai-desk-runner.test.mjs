@@ -649,7 +649,7 @@ test("a closing notice that fails is flagged to a person", db, async () => {
   assert.equal((await file(f.id)).closed_reason, "conflict");
   let logged = await rows(f.id);
   assert.deepEqual(logged.map((r) => [r.action, r.result]), [["close", "done"], ["hand_to_person", "handed"]]);
-  assert.equal(logged[1].reason, "File closed but the client was not told: WhatsApp down");
+  assert.equal(logged[1].reason, "File closed but the client was not told: The message could not be sent.");
 
   // The judge holds it.
   const g = await conflicted(80);
@@ -845,6 +845,11 @@ test("sendAsAi: the judge first, then out through Tell the client as the AI; a s
   assert.deepEqual(await lib.closeFile(LEGAL, admin, g.id, { reason: "no_response" }), { ok: true });
   assert.deepEqual(await aiSend.sendAsAi(LEGAL, g.id, "We are unable to act for you on this matter.", { kind: "conflict", notice: true }, { judge, send: tellClient }), { sent: true });
   assert.deepEqual(await aiSend.sendAsAi(LEGAL, g.id, "Please send your photo.", { kind: "documents" }, { judge, send: tellClient }), { held: "This file is closed." });
+
+  // WhatsApp's own error words never reach the file: they are logged.
+  const h = await opened(LEGAL, "visa", 89, null, { serviceId: SVC_FIXED, step: "V2" });
+  const refused = async () => ({ error: "(#131000) secret-api-detail", status: 502 });
+  assert.deepEqual(await aiSend.sendAsAi(LEGAL, h.id, "Please send your photo.", {}, { judge, send: refused }), { held: "The message could not be sent." });
 
   // Flagged: nothing sent.
   whatsapp.length = 0;

@@ -15,6 +15,9 @@ import { logger } from "./logger.js";
  * Spec: docs/superpowers/specs/2026-12-23-juris-ai-desk-manager-design.md
  */
 
+/** Stands for any send error, which may quote the API it came from. */
+export const NOT_SENT = "The message could not be sent.";
+
 export const AI_SENDER = { id: null, name: "AI", employeeId: null } as const;
 
 export type AiSendDeps = {
@@ -74,7 +77,12 @@ export async function sendAsAi(
     })
   );
   if (!result) return { held: "This file is not this business's." };
-  if ("error" in result) return { held: result.error };
+  if ("error" in result) {
+    // A 502 carries WhatsApp's own error words: logged, never stored for a screen.
+    if (result.status !== 502) return { held: result.error };
+    logger.warn({ organizationId, fileId, error: result.error }, "AI desk manager: WhatsApp did not take a message");
+    return { held: NOT_SENT };
+  }
 
   if (opts.kind === "step_update") {
     const target = await tellClientTarget(organizationId, fileId);

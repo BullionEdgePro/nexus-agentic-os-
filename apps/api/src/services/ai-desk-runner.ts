@@ -16,7 +16,7 @@ import {
 } from "@nexus/db";
 import { conflictJudgement, decideNextAction } from "@nexus/agents";
 import { LANES, SEND_LATER, checkDecision, isLawyerLane, strictConflict, type AiAction, type AiDecision, type AiFileFacts, type LaneId } from "@nexus/shared";
-import { defaultSendDeps, sendAsAi, type AiSendDeps } from "../lib/ai-send.js";
+import { defaultSendDeps, NOT_SENT, sendAsAi, type AiSendDeps } from "../lib/ai-send.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -295,7 +295,7 @@ async function closeWith(run: Run, d: AiDecision, model: string | null): Promise
       else held = sent.held;
     } catch (err) {
       logger.warn({ organizationId: run.org, fileId: f.fileId, err }, "AI desk manager: the closing notice could not be sent");
-      held = err instanceof Error ? err.message : String(err);
+      held = NOT_SENT;
     }
   } else if (typeof notice === "object" && notice !== null) {
     held = notice.held;

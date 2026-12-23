@@ -550,7 +550,7 @@ export async function resolveHandOff(organizationId: string, actionId: string, b
     if (!("adminId" in by || "employeeId" in by) || !(await familySlug(organizationId))) return false;
     const { rowCount } = await getPool().query(
       `update ai_desk_actions set resolved_at = now()
-        where organization_id = $1 and id = $2 and result = 'handed' and resolved_at is null`,
+        where organization_id = $1 and id = $2 and action = 'hand_to_person' and result = 'handed' and resolved_at is null`,
       [organizationId, actionId]
     );
     return (rowCount ?? 0) > 0;
@@ -716,6 +716,7 @@ export async function recordDocumentFacts(
 
 const NOT_LATEST = "Only the AI's latest action on a file can be undone.";
 const ALREADY_UNDONE = "That action is already undone.";
+const NOTHING_DONE = "Nothing to undo.";
 const CHANGED_SINCE = "The file has changed since; undo it by hand.";
 const NOTHING_KEPT = "What was there before was not kept; change it by hand.";
 const FILE_CLOSED = "This file is closed.";
@@ -847,6 +848,8 @@ export async function undoAiAction(organizationId: string, actionId: string, by:
         );
         const action = rows[0];
         if (action.undone_at) return { refused: ALREADY_UNDONE };
+        // A watched, refused, failed or handed row changed nothing.
+        if (action.result !== "done") return { refused: NOTHING_DONE };
         // "wait" did nothing, so it stands in front of nothing.
         const { rows: latest } = await db.query<{ id: string }>(
           `select id from ai_desk_actions
