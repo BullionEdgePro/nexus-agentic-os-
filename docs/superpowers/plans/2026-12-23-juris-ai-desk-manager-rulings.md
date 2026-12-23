@@ -1,0 +1,92 @@
+# Juris AI desk manager — rulings and deferred minors
+
+Collected from the build ledger on 23 Dec 2026 (branch juris-ai-desk), before the scratch workspace was deleted. Each ruling is a decision made on the owner's behalf: what was decided — why — what it costs if wrong.
+
+## Rulings
+
+- Ruling: T1 does NOT edit packages/db/schema.sql — the drift check builds schema.sql + every migration, so 139 alone is the change — cost if wrong: drift check fails at deploy, caught before build.
+- Ruling: every later dispatch states the exact Co-Authored-By line (Opus 5.5) — implementers default to their own model name — cost if wrong: a reword before merge.
+- Ruling: conflictReason is returned in DeskFile unfiltered — DeskFile only reaches staff/admin screens — cost if wrong: one extra field filter later.
+- Ruling: reopenFile HTTP route stays admin-only; only the data function gains the employee-for-AI-close path (used by undo) — cost if wrong: staff need undo to reopen (they get it via Task 10).
+- Ruling: the plan's `FileFacts` (Task 3 onward) is named `AiFileFacts` — `FileFacts` already exists in packages/shared/src/desks/types.ts (the moveProblem input) — cost if wrong: a rename. Every later dispatch uses AiFileFacts.
+- Task 3: Ruling: close refused from any work step — spec "never moves out of a work step" — cost if wrong: a person closes those files by hand.
+- Task 3: Ruling: message kinds conflict/abr are notices, exempt from daily and per-step caps (still quiet hours/window/opt-out/hourly) — a conflict close must reach the client — cost if wrong: a second message that day.
+- Task 3: Ruling: conflictDecision=conflict → only a conflict message allowed; no send_quote — cost if wrong: none.
+- Ruling: AI message counts come from ai_desk_actions (message_client/send_quote, done); daily and per-step counts exclude conflict/abr notices — only desk-manager messages count, chat-agent replies don't — cost if wrong: caps looser than intended.
+- Ruling: undo of a move uses a new stepBackFile (direct step-back + logMove) if moveFile refuses backward moves — keeps people's forward gates untouched — cost if wrong: one more data function.
+- Task 4: Ruling: undo of send_quote restores quote_aed from input.before with a changed-since check — a person undoing a quote expects the figure gone — cost if wrong: none.
+- Task 4: Ruling: Task 6 action input contract: set_facts {before, facts}; conflict_decision {before, decision, reason}; assign {before:{assignedEmployeeId}, employeeId}; send_quote {before:{quoteAed}, quoteAed, messageKind}; message_client {messageKind, message}.
+- Task 4: Ruling: windowOpen read via withServingTenant (number owner's tenant) stands — read-only, same as Tell the client — cost if wrong: none (no write).
+- Ruling: decideNextAction's prompt carries only counts of conflict/reverse matches, never the matched names (names go only to conflictJudgement) — so a client message can't leak another client's name — cost if wrong: the decider knows less.
+- Ruling (Task 6): conflictJudgement records "clear" only on conflict:false with HIGH confidence; conflict:true with high/medium → conflict; anything else → hand_to_person — clearing a conflict is the riskier mistake — cost if wrong: more hand-offs.
+- Ruling (Task 6): a conflict is logged as two actions in two writes: conflict_decision, then close("conflict") carrying the notice (input.messageKind "conflict") — keeps undo per action — cost if wrong: two undo clicks.
+- Ruling (Task 6): the runner strips messageKind conflict/abr from any model-chosen message_client before checkDecision; only notices the runner sends with its own conflict / passed_to_abr close are exempt, once per file (checked against ai_desk_actions) — cost if wrong: none.
+- Ruling (Task 6): stand-down (closed, paused, hold, handover, open hand-off) is checked before the model call → result "skipped", no row, no model cost, no new hand-off.
+- Ruling (Task 6): legal-lane messages containing an amount with AED/Dhs/dirham are held → hand_to_person (backs up the judge).
+- Ruling (Task 6): hand-off task created only when the file has an assignee (tasks need an employee); otherwise the "AI needs a person" row alone.
+- Task 6: Ruling: timing/cap refusals (quiet hours, window, daily/step/hourly caps) → checkDecision returns {refused, later:true}; runner records a wait with lookAgainAfter, no hand-off — spec says the AI waits outside the window; hand-offs pause the file — cost if wrong: fewer hand-offs.
+- Task 6: Ruling: every wait stores lookAgainAfter (model value ≤7 days, else 4h); filesToManage skips files waiting — avoids a model call per file every 15 min — cost if wrong: slower follow-ups (events still run at once).
+- Task 6: Ruling: closing notice send failure after a successful close → close done + hand_to_person "File closed but the client was not told".
+- Task 6: Ruling: ruling A takes priority over C for closing notices — defer the close (not the notice) when the notice is held `later` (except closed window → C) — time cures it — cost if wrong: a conflicted file stays open overnight, blocked from moving.
+- Task 6: Ruling: per-step cap is NOT a later reason (time never clears it) → hand-off — cost if wrong: more hand-offs.
+- Task 6: Ruling: every watched row stores lookAgainAfter (wait value, else 4h) — throttles watch-mode model calls — cost if wrong: watch mode looks less often.
+- Ruling (Task 7): AI-stored documents use a new `addAiDocument(org, {contactId, clientFileId, kind, fileName, mime, bytes, label})` in packages/db/src/agreements.ts rather than overloading addDocument's actor/viewer — keeps people's upload rules untouched — cost if wrong: one more function.
+- Ruling (Task 7): add `create index if not exists customer_documents_client_file_idx on customer_documents (client_file_id) where client_file_id is not null` to migration 139 (not yet deployed) — carried Task 1 minor — cost if wrong: none.
+- Ruling (Task 7): PDFs are sent as a document block if the installed SDK (0.32.1) supports it without a beta header; otherwise a PDF is stored with label null (never ticked) — cost if wrong: PDFs need a person to tick.
+- Task 7: Ruling: case-sensitive label compare re-graded to Important (a receipt could be ticked with no payment hand-off) — fixed in round 1.
+- Task 7: Ruling: documents stored with kind `other` (migration 124 constraint has no "client document") — cost if wrong: a filter by kind later.
+- Ruling (Task 8): inbound media is filed in the worker, not inline: the message pipeline enqueues job "document" with jobId `doc:${messageId}` (BullMQ dedupes by id; keep completed jobs ≥24h via removeOnComplete {age}) — makes filing idempotent per message and keeps the pipeline fast — cost if wrong: documents appear seconds later.
+- Ruling (Task 8): the pipeline hook is fire-and-forget with its own catch; it can never fail or delay a customer reply.
+- Ruling (Task 8): staff fact edits (PATCH) queue the file at once; staff move/close/reassign queue it with a 31-minute delay (the 30-min hold would skip an immediate run).
+- Ruling (Task 8): filesToManage honours a watched row's lookAgainAfter only while the business is in watch mode (carried from Task 6).
+- Task 8: Ruling: job ids use hyphens (file-<id>, file-held-<id>, file-again-<id>, doc-<messageId>) — BullMQ 5.80.9 rejects ":" in custom ids — cost if wrong: none.
+- Task 8: Ruling: "at once" runs wait 5 s — the route's edit commits after the response — cost if wrong: 5 s latency.
+- Task 8: Ruling: routes await one savepointed mode read, only the Redis add is fire-and-forget — avoids a query on a returned connection — cost if wrong: one extra query per staff edit.
+- Task 8: Ruling: accept the extra `file-again-<id>` run 1 min later when a message lands mid-run — otherwise BullMQ drops it — cost if wrong: one extra run.
+- Task 8: Ruling: check-then-act race and per-business sweep isolation included in round 1 (same code, small).
+- Task 8: Ruling: unhooked paths (staff own-line documents, POST /desk/files, Tell the client) rely on the 15-min sweep — acceptable for launch; staff own-line documents are not filed by the AI — cost if wrong: those documents need a person.
+- Ruling (Task 9): the brief is sent only for businesses whose mode is watch or act (off → no email) — the owner turns it on with the switch — cost if wrong: an off business gets no brief.
+- Task 9: Ruling: brief recipients = the lead-report recipient list even when the lead report itself is off — the AI switch is the brief's control — cost if wrong: an unwanted email (owner can clear recipients).
+- Task 9: Ruling: hand-off reasons may name parties in the brief body — staff-only email — cost if wrong: names in an internal email.
+- Task 9: Ruling: brief gains a `would` block from watched rows (distinct files) — the owner judges the trial week from it — cost if wrong: one extra line.
+- Ruling (Task 10): "admins" for PUT /mode = owner or the business-admin flag (migration 119), same check the Desk uses for admin-only routes; "view as staff" is refused for every write (mode, undo, resolve) — cost if wrong: a business admin can switch the AI.
+- Ruling (Task 10): undo is refused in watch mode? No — undo of a 'done' row only; watched rows return 409 "nothing to undo" — cost if wrong: none.
+- Task 10: Ruling: re-grade Minors 1-2 to Important by effect (refused rows hide why; an unsent quote looks sent) — fixed before Task 11 renders them; in-route business check + wait-undo wording folded in.
+- Ruling (Task 11): Undo is shown on every 'done' row; a 409 shows the server's words inline (only the latest action per file can be undone) — cost if wrong: a button that sometimes explains instead of undoing.
+- Ruling (Task 11): "view as staff" sees the card read-only (no switch buttons, no Undo/Resolve) — matches the API's 403s.
+- Task 11: Ruling: Undo hidden on 'wait' rows (they change nothing) — goes in the fix round with any review findings — cost if wrong: none.
+- Task 11: Ruling: staff who neither own the client nor agent the deal keep not seeing that client's documents (existing permission) — cost if wrong: they ask an admin.
+- Task 11: Ruling: re-grade late-Undo wrong-file reload and replace-drops-file-link to Important by effect — included in round 1.
+- Final: Ruling: re-grade to Important by effect and fold into the one fix wave: opt-out/switch at last look (a STOP mid-run still sends); finishConflict closing from a work step; no back-off on refused/failed rows (cost); chat agent + desk back-to-back messages; no Resolve in file window; hook queries for every business; particle word overlap; migration 139 lock order.
+- Final: Ruling: watch mode storing client documents is intended (no client-visible change) — cost if wrong: documents appear before act.
+- Final: Ruling: cap races across two open files of one contact stay — rare; per-contact daily cap still read per run — cost if wrong: one extra message a day.
+- Final: Ruling: deploy order — apply 139 BEFORE code (FILE_SELECT reads new columns; ABR desk breaks otherwise); then switch to watch for 2-3 days incl. one real PDF + real-model output-size check before act.
+- Final: Ruling: finding 5 widened (no jumping past L4/L5) and finding 9 narrowed (stand down only on an opt-out new since facts) — accepted.
+- Final: Ruling (parked, no second fix wave): hook-gate gap for routed family chats — live has exactly 1 such conversation (zipicka→juris-prime); effect = a document in a held/paused routed chat is not ticked by the AI and a receipt there raises no payment check (staff still see it in the chat); fix before act = set the hook before those early returns when the conversation routes to a family business — cost if wrong: one missed tick/payment check.
+
+## Deferred minors
+
+- Task 1: minor (deferred): no same-business enforcement on customer_documents.client_file_id / ai_desk_actions.file_id FKs — carried to Tasks 4 and 7 (take organization_id from the file); no index on customer_documents.client_file_id — carried to Task 7.
+- Task 2: minor (deferred): AI updateFile can set conflictChecked (bypassing setConflictDecision) — closed by Task 3 set_facts allowing only otherParty/documentsIn/engagementSignedOn/dueOn; setConflictDecision repeats the family check (shared helper); two untested cases (AI quoteAed:null on legal lane, successful setConflictDecision on juris-prime).
+- Task 3: minor (deferred): unparseable aiPausedUntil/aiHoldUntil reads as not paused (fail-open); no test for unknown-action refusal.
+- Task 3: minor (deferred): punctuation-only otherParty ("-") counts as filled.
+- Task 4: minor (deferred): at-tie ordering within one transaction (now() default) — use clock_timestamp; lock pool no connect timeout; recentMessages includes failed outbound sends labelled business; withTenant vs withServingTenant inconsistency in list/undo fns (fails closed); test gaps (window closed, word-overlap reverse match, day count across family).
+- Task 4: minor (deferred): restoring a non-null earlier quote via undo re-stamps quote_sent_at = now(); no test for assign-undo refusal after a person reassigns.
+- Task 5: minor (deferred): isDate accepts "2026-02-31" and "2026-12-25 (Friday)"; no test pins the low-confidence return.
+- Task 5: minor (deferred): prompt tells the model to defer send_quote after an earlier AI message today though code doesn't cap quotes daily (safe side).
+- Task 6: minor (deferred): model column null on conflict-check rows.
+- Task 6: minor (deferred): before.conflictReason hard-coded null; send_quote throw after setting quoteAed leaves an un-undoable amount; handOff log throw after close → extra failed row; person-decided conflict on an open file stays in filesToManage forever (skipped each tick); untested: watch in conflictCheck/finishConflict, hourly-cap wait, held quote message, ABR notice once; markClientTold re-reads step after send.
+- Task 6: minor (deferred): ABR close deferral at night untested; model re-decides ABR next run (no replay).
+- Task 7: minor (deferred): updateFile refusal in tick path returns silently (log it); "does nothing for SFS" test passes without the guard (open:false); addAiDocument family refusal untested; images near 10 MB may exceed the API image limit (stored unlabelled); labelDocument swallows API errors silently — verify one real PDF call before rollout.
+- Task 8: minor (deferred): not hooked — staff own-line messages, a person opening a file, agency-website leads (sweep covers them).
+- Task 8: minor (deferred): Redis outage → pending triggers sit in the ioredis offline queue (never block routes; optional timeout); lead-form wiring tested by source regex only; queue module tests had no clean RED (mutation-checked).
+- Task 8: fix round 1 implementer DONE, commit 5d6f1cb; queue 16/16, data 16/16, typecheck 0. minor (deferred): held path doesn't check a running held job (second move during a held run → sweep picks it up).
+- Task 8: minor (deferred): follow-up add lacks the after-add active check (ms window; sweep is the floor).
+- Task 9: minor (deferred): bestAd covers yesterday's payments only (often empty); ad spend not in the brief.
+- Task 9: minor (deferred): watch-mode conflict logs only conflict_decision, so "would have" omits the follow-on close + notice.
+- Task 10: minor (deferred): /actions ignores `since` (today only); bizAdmin flag not tested end-to-end through requireAuth.
+- Task 11: minor (deferred): file-window Undo wiring has no behaviour test (no DOM test tool). Browser check = plan step 9.
+- Task 11: minor (deferred): some web tests match source text only (Try again state, ai= wiring).
+- Final: minor (deferred): hourly cap may reach 31 with concurrency 2; closing notices not in hourly cap.
+- Final: minor (deferred): ai_desk_actions FK briefly locks organizations on first 139 run (run at a quiet hour); garbled model answer counts as no answer; a family business routed from a non-family number that returns early gets no hook (sweep covers the file; documents in that chat not AI-filed).
+- Final: minor (deferred): L5 gate reads one booking (held consult + later follow-up or cancelled booking → refused, hands off safely); undo of an AI set_facts can remove a concurrent document tick; opt-out arriving during the reply-judge call (seconds) not re-read.
