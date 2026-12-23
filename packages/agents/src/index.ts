@@ -25,3 +25,4 @@ export * from "./opt-out.js";
 export * from "./console-help.js";
 export * from "./rich-completion.js";
 export * from "./pdf-text.js";
+export * from "./desk-manager.js";
