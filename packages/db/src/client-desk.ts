@@ -3,6 +3,7 @@ import {
   deskCloseProblem,
   deskFor,
   deskMoveProblem,
+  inJurisPrimeFamily,
   isLawyerLane,
   isStuck,
   LANES,
@@ -44,7 +45,12 @@ import type { Actor, CloseResult, MoveResult, Refused } from "./workflow-board.j
  * Spec: docs/superpowers/specs/2026-12-01-jurisprime-client-desk-design.md §5
  */
 
-/** Who opens a file: a person, or the AI. Only people do anything else. */
+/**
+ * Who writes on the desk: a person, or the AI. The AI desk manager (23 Dec 2026)
+ * writes for the JurisPrime family only, records no payment and no legal fee,
+ * and passes the same gates as a person. A person's move, close or reassignment
+ * holds it off the file for 30 minutes (ai_hold_until).
+ */
 export type DeskBy = Actor | { ai: true };
 export type ServiceFields = Partial<Omit<DeskService, "id">>;
 export type FileFields = Partial<{
@@ -92,6 +98,14 @@ const FILE_COLUMNS: Record<Exclude<keyof FileFields, "conflictChecked">, string>
   notes: "notes",
 };
 
+const AI_NO_PAYMENTS = "The AI does not record payments.";
+const AI_NO_PAYMENT_LINK = "The AI does not set payment links.";
+const AI_NO_LEGAL_FEE = "A lawyer sets legal fees, not the AI.";
+const ADMIN_REOPENS = "Only an admin can reopen a file a person closed.";
+const FILE_CLOSED = "This file is closed.";
+const BAD_DECISION = "A conflict decision is clear or conflict.";
+/** A person's write on a step keeps the AI off it for this long. */
+const AI_HOLD = "ai_hold_until = now() + interval '30 minutes'";
 const NOT_ON_DESK = "That lane is not on this business's desk.";
 const NOT_SERVED = "That client is not one this business serves.";
 const NOT_THIS_LANE = "That service is not on this file's lane.";
@@ -114,6 +128,7 @@ const OTHER_PARTY_MAX = 200;
 const NOTES_MAX = 4000;
 const LINK_MAX = 500;
 const SERVICE_NAME_MAX = 160;
+const CONFLICT_REASON_MAX = 2000;
 const BAD_LINK = "A payment link must start with https:// and be at most 500 characters.";
 const LONG_SUMMARY = "A summary is at most 500 characters.";
 const LONG_OTHER_PARTY = "The other party's name is at most 200 characters.";
@@ -172,6 +187,7 @@ const FILE_SELECT = `
          f.summary, f.quote_aed::text as quote_aed, f.quote_sent_at, f.payment_link,
          f.paid_aed::text as paid_aed, f.paid_on::text as paid_on, f.documents_in, f.other_party,
          f.conflict_checked_at, coalesce(ce.full_name, ca.full_name) as conflict_checked_by,
+         f.conflict_decision, f.conflict_reason, f.conflict_decided_by_ai, f.ai_paused_until, f.ai_hold_until,
          f.engagement_signed_on::text as engagement_signed_on, f.poa_issued_on::text as poa_issued_on,
          f.due_on::text as due_on, f.notes, f.opened_by, f.closed_at, f.closed_reason, f.updated_at,
          (select min(b.starts_at) from bookings b
@@ -233,6 +249,11 @@ function toFile(row: Row): DeskFile {
     otherParty: str(row.other_party),
     conflictCheckedAt: isoOrNull(row.conflict_checked_at),
     conflictCheckedBy: str(row.conflict_checked_by),
+    conflictDecision: (row.conflict_decision ?? null) as DeskFile["conflictDecision"],
+    conflictReason: str(row.conflict_reason),
+    conflictDecidedByAi: Boolean(row.conflict_decided_by_ai),
+    aiPausedUntil: isoOrNull(row.ai_paused_until),
+    aiHoldUntil: isoOrNull(row.ai_hold_until),
     engagementSignedOn: str(row.engagement_signed_on),
     poaIssuedOn: str(row.poa_issued_on),
     dueOn: str(row.due_on),
@@ -245,8 +266,9 @@ function toFile(row: Row): DeskFile {
   };
 }
 
-const byIds = (by: DeskBy): [string | null, string | null] =>
-  "ai" in by ? [null, null] : "employeeId" in by ? [by.employeeId, null] : [null, by.adminId];
+/** Who wrote, as the columns keep it: [employee id, admin id, by the AI]. */
+const byIds = (by: DeskBy): [string | null, string | null, boolean] =>
+  "ai" in by ? [null, null, true] : "employeeId" in by ? [by.employeeId, null, false] : [null, by.adminId, false];
 
 /** One file of this business, closed or not; `lock` takes the row for a write. */
 async function readFile(organizationId: string, id: string, lock = false): Promise<DeskFile | null> {
@@ -263,6 +285,21 @@ async function readService(organizationId: string, id: string, lock = false): Pr
 async function deskOf(organizationId: string): Promise<Desk | null> {
   const { rows } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
   return rows[0] ? deskFor(rows[0].slug) : null;
+}
+
+/** The AI writes on a file only for the JurisPrime family; for any other business its write is no write. */
+async function aiShutOut(organizationId: string, by: DeskBy): Promise<boolean> {
+  if (!("ai" in by)) return false;
+  const { rows } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+  return !rows[0] || !inJurisPrimeFamily(rows[0].slug);
+}
+
+/** Why the AI may not save these fields, or null. Clearing one counts as saving it. */
+function aiFieldsProblem(f: DeskFile, fields: FileFields): string | null {
+  if (fields.paidAed !== undefined || fields.paidOn !== undefined) return AI_NO_PAYMENTS;
+  if (fields.paymentLink !== undefined) return AI_NO_PAYMENT_LINK;
+  if (fields.quoteAed !== undefined && isLawyerLane(f.lane)) return AI_NO_LEGAL_FEE;
+  return null;
 }
 
 /** Guards a lane that came from a caller before any rule reads LANES[lane]. */
@@ -298,11 +335,11 @@ async function logMove(
   to: string | null,
   closedReason: string | null = null
 ): Promise<void> {
-  const [employeeId, adminId] = byIds(by);
+  const [employeeId, adminId, byAi] = byIds(by);
   await getPool().query(
     `insert into client_file_moves (organization_id, file_id, kind, from_step, to_step, closed_reason, by_employee_id, by_admin_id, by_ai)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [organizationId, fileId, kind, from, to, closedReason, employeeId, adminId, "ai" in by]
+    [organizationId, fileId, kind, from, to, closedReason, employeeId, adminId, byAi]
   );
 }
 
@@ -532,18 +569,23 @@ function sendsQuote(f: DeskFile, quoteAed: number | null | undefined): boolean {
  * Saves the fields given on an open file. An amount at or after the quote step
  * stamps when the quote was sent (taking the quote off clears it); a field a
  * passed step depends on is not cleared; `conflictChecked` stamps who checked
- * and when, or clears all three.
+ * and when, or clears all three (and, with a person's or the AI's tick, any
+ * conflict decision, which setConflictDecision alone records). The AI saves no
+ * payment, payment link or legal fee.
  */
 export async function updateFile(
   organizationId: string,
-  actor: Actor,
+  by: DeskBy,
   id: string,
   fields: FileFields
 ): Promise<DeskFile | Refused | { closed: true } | null> {
   return withTenant(organizationId, async () => {
+    if (await aiShutOut(organizationId, by)) return null;
     const current = await readFile(organizationId, id, true);
     if (!current) return null;
     if (current.closedAt) return { closed: true };
+    const aiProblem = "ai" in by ? aiFieldsProblem(current, fields) : null;
+    if (aiProblem) return { refused: aiProblem };
     const fieldProblem = fileFieldsProblem(fields);
     if (fieldProblem) return { refused: fieldProblem };
     if (clearsAGate(current, fields)) return { refused: MOVE_BACK_FIRST };
@@ -559,10 +601,16 @@ export async function updateFile(
     } else if (conflictChecked === false) {
       stamps.push("conflict_checked_at = null", "conflict_checked_by_employee_id = null", "conflict_checked_by_admin_id = null");
     }
-    const [employeeId, adminId] = byIds(actor);
+    const [employeeId, adminId, byAi] = byIds(by);
+    // A tick or untick by hand replaces whatever was decided before it.
+    if (conflictChecked !== undefined) {
+      stamps.push("conflict_decision = null", "conflict_reason = null", `conflict_decided_by_ai = ${byAi && conflictChecked}`);
+    }
+    const reassigned = fields.assignedEmployeeId !== undefined && fields.assignedEmployeeId !== (current.assignee?.id ?? null);
+    if (!byAi && reassigned) stamps.push(AI_HOLD);
     await getPool().query(
       `update client_files
-          set ${[...sql, ...stamps, "updated_by_employee_id = $3", "updated_by_admin_id = $4", "updated_at = now()"].join(", ")}
+          set ${[...sql, ...stamps, "updated_by_employee_id = $3", "updated_by_admin_id = $4", `updated_by_ai = ${byAi}`, "updated_at = now()"].join(", ")}
         where organization_id = $1 and id = $2`,
       [organizationId, id, employeeId, adminId, ...args]
     );
@@ -573,11 +621,12 @@ export async function updateFile(
 /** Moves an open file from the step it is on; a file that has moved since is not moved again. */
 export async function moveFile(
   organizationId: string,
-  actor: Actor,
+  by: DeskBy,
   id: string,
   move: { from: string; to: string }
 ): Promise<MoveResult<DeskFile>> {
   return withTenant(organizationId, async () => {
+    if (await aiShutOut(organizationId, by)) return null;
     const current = await readFile(organizationId, id, true);
     if (!current) return null;
     if (current.closedAt) return { closed: true };
@@ -591,12 +640,11 @@ export async function moveFile(
       current.quoteAed !== null &&
       !atOrAfterStep(current.lane, current.step, quoteStep) &&
       atOrAfterStep(current.lane, move.to, quoteStep);
-    const [employeeId, adminId] = byIds(actor);
+    const [employeeId, adminId, byAi] = byIds(by);
     const { rowCount } = await getPool().query(
       `update client_files
-          set step = $4, in_step_since = now(), updated_at = now(), updated_by_employee_id = $5, updated_by_admin_id = $6${
-            entersQuote ? ", quote_sent_at = now()" : ""
-          }
+          set step = $4, in_step_since = now(), updated_at = now(), updated_by_employee_id = $5, updated_by_admin_id = $6,
+              updated_by_ai = ${byAi}${byAi ? "" : `, ${AI_HOLD}`}${entersQuote ? ", quote_sent_at = now()" : ""}
         where organization_id = $1 and id = $2 and step = $3 and closed_at is null`,
       [organizationId, id, move.from, move.to, employeeId, adminId]
     );
@@ -605,50 +653,98 @@ export async function moveFile(
       if (!now) return null;
       return now.closedAt ? { closed: true } : { moved: now.step };
     }
-    await logMove(organizationId, actor, id, "move", move.from, move.to);
+    await logMove(organizationId, by, id, "move", move.from, move.to);
     return { ok: (await readFile(organizationId, id))! };
   });
 }
 
 /** Closes an open file with one of its lane's reasons. */
-export async function closeFile(organizationId: string, actor: Actor, id: string, close: { reason: string }): Promise<CloseResult> {
+export async function closeFile(organizationId: string, by: DeskBy, id: string, close: { reason: string }): Promise<CloseResult> {
   return withTenant(organizationId, async () => {
+    if (await aiShutOut(organizationId, by)) return null;
     const current = await readFile(organizationId, id, true);
     if (!current) return null;
     if (current.closedAt) return { closed: true };
     const problem = deskCloseProblem(current.lane, close.reason);
     if (problem) return { refused: problem };
-    const [employeeId, adminId] = byIds(actor);
+    const [employeeId, adminId, byAi] = byIds(by);
     await getPool().query(
       `update client_files
-          set closed_at = now(), closed_reason = $3, updated_at = now(), updated_by_employee_id = $4, updated_by_admin_id = $5
+          set closed_at = now(), closed_reason = $3, updated_at = now(), updated_by_employee_id = $4, updated_by_admin_id = $5,
+              updated_by_ai = ${byAi}${byAi ? "" : `, ${AI_HOLD}`}
         where organization_id = $1 and id = $2 and closed_at is null`,
       [organizationId, id, close.reason, employeeId, adminId]
     );
-    await logMove(organizationId, actor, id, "close", current.step, null, close.reason);
+    await logMove(organizationId, by, id, "close", current.step, null, close.reason);
     return { ok: true };
   });
 }
 
-/** An admin reopens a closed file on the step it closed on, unless the client has another open file on the lane. */
-export async function reopenFile(organizationId: string, actor: { adminId: string }, id: string): Promise<DeskFile | Refused | null> {
+/**
+ * Reopens a closed file on the step it closed on, unless the client has another
+ * open file on the lane. An admin reopens any; staff only one the AI closed.
+ */
+export async function reopenFile(
+  organizationId: string,
+  actor: { adminId: string } | { employeeId: string },
+  id: string
+): Promise<DeskFile | Refused | null> {
   return withTenant(organizationId, async () => {
     const current = await readFile(organizationId, id, true);
     if (!current) return null;
     if (!current.closedAt) return { refused: "This file is already open." };
+    if ("employeeId" in actor) {
+      const { rows } = await getPool().query<{ by_ai: boolean }>(
+        `select by_ai from client_file_moves where organization_id = $1 and file_id = $2 and kind = 'close' order by at desc limit 1`,
+        [organizationId, id]
+      );
+      if (!rows[0]?.by_ai) return { refused: ADMIN_REOPENS };
+    }
     const { rowCount } = await getPool().query(
       `select 1 from client_files where organization_id = $1 and contact_id = $2 and lane = $3 and closed_at is null`,
       [organizationId, current.contact.id, current.lane]
     );
     if (rowCount) return { refused: ALREADY_OPEN };
+    const [employeeId, adminId] = byIds(actor);
     await getPool().query(
       `update client_files
           set closed_at = null, closed_reason = null, in_step_since = now(), updated_at = now(),
-              updated_by_employee_id = null, updated_by_admin_id = $3
+              updated_by_employee_id = $3, updated_by_admin_id = $4, updated_by_ai = false
         where organization_id = $1 and id = $2`,
-      [organizationId, id, actor.adminId]
+      [organizationId, id, employeeId, adminId]
     );
     await logMove(organizationId, actor, id, "reopen", null, current.step);
+    return (await readFile(organizationId, id))!;
+  });
+}
+
+/**
+ * Records what the conflict check found on an open file, and stamps the check:
+ * who (nobody's name when it is the AI) and when. A long reason is cut to fit.
+ * The JurisPrime family only.
+ */
+export async function setConflictDecision(
+  organizationId: string,
+  by: DeskBy,
+  id: string,
+  input: { decision: "clear" | "conflict"; reason: string }
+): Promise<DeskFile | Refused | null> {
+  return withTenant(organizationId, async () => {
+    const slug = (await deskOf(organizationId))?.slug;
+    if (!slug || !inJurisPrimeFamily(slug)) return null;
+    const current = await readFile(organizationId, id, true);
+    if (!current) return null;
+    if (current.closedAt) return { refused: FILE_CLOSED };
+    if (input.decision !== "clear" && input.decision !== "conflict") return { refused: BAD_DECISION };
+    const [employeeId, adminId, byAi] = byIds(by);
+    await getPool().query(
+      `update client_files
+          set conflict_decision = $3, conflict_reason = $4, conflict_decided_by_ai = $5,
+              conflict_checked_at = now(), conflict_checked_by_employee_id = $6, conflict_checked_by_admin_id = $7,
+              updated_by_employee_id = $6, updated_by_admin_id = $7, updated_by_ai = $5, updated_at = now()
+        where organization_id = $1 and id = $2`,
+      [organizationId, id, input.decision, cut(clean(input.reason), CONFLICT_REASON_MAX), byAi, employeeId, adminId]
+    );
     return (await readFile(organizationId, id))!;
   });
 }

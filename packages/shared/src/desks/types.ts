@@ -54,6 +54,15 @@ export type DeskFile = {
   otherParty: string | null;
   conflictCheckedAt: string | null;
   conflictCheckedBy: string | null;
+  /** What the check found; null until it is decided (migration 139). */
+  conflictDecision: "clear" | "conflict" | null;
+  /** Why. For the staff and admin screens only, never a client. */
+  conflictReason: string | null;
+  conflictDecidedByAi: boolean;
+  /** An undone AI action keeps the AI off this file until then. */
+  aiPausedUntil: string | null;
+  /** A person's move, close or reassignment keeps the AI off the step until then. */
+  aiHoldUntil: string | null;
   engagementSignedOn: string | null;
   poaIssuedOn: string | null;
   dueOn: string | null;
