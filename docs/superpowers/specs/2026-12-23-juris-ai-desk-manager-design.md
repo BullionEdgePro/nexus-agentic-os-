@@ -215,7 +215,8 @@ It is shown on the Juris dashboard and also emailed via the existing email repor
 
 ## 10. Open questions for the owner
 
-1. **Payments.** Nexus has no payment provider; staff type the paid amount and date. Until a payment is recorded, setup, visa and attestation files stop at their paid step and legal files can't be engaged. Choices: staff tick "paid" with one tap and the AI does the rest; the AI reads payment receipt photos and records the payment when the amount matches the quote; or a payment provider confirms payments automatically (a separate build needing the firm's account). *Answer pending.*
+1. **Payments.** Nexus has no payment provider; staff type the paid amount and date. Until a payment is recorded, setup, visa and attestation files stop at their paid step and legal files can't be engaged. Choices: staff tick "paid" with one tap and the AI does the rest; the AI reads payment receipt photos and records the payment when the amount matches the quote; or a payment provider confirms payments automatically (a separate build needing the firm's account).
+   **Owner's answer (23 Dec): "Staff tick paid".** A person records the paid amount and date with one tap (the existing fields); the AI never records a payment. A receipt photo is stored and labelled as a document only, and a file whose client says they paid (or sent a receipt) while nothing is recorded goes on the "AI needs a person" list as "check payment". The moment staff tick paid, the manager runs on that file (staff-edit trigger, §5.1) and does the rest: moves it, thanks the client, asks for documents. A payment provider stays a later, separate build.
 
 ## 11. Left to the builder
 
