@@ -8,7 +8,7 @@ import type {
   WhatsAppWebhookEntry,
 } from "@nexus/shared";
 import type { Employee } from "@nexus/shared";
-import { worstRetrievalOutcome } from "@nexus/shared";
+import { inJurisPrimeFamily, worstRetrievalOutcome } from "@nexus/shared";
 import {
   findOrganizationByPhoneNumberId,
   findOrganizationById,
@@ -908,8 +908,12 @@ async function answerOneMessage(
     return;
   }
 
-  // For the AI desk manager's hook below the transaction (JurisPrime family only).
-  deferred.aiDesk = { conversationId, contactId, messageId: effectiveMessageId, messageType: message.type };
+  // For the AI desk manager's hook below the transaction, JurisPrime family only
+  // (final review, 23 Dec 2026): set here on a family number, or below once the
+  // switchboard has chosen a family business on another's shared number. Any
+  // other business never reaches the hook, so its messages cost no AI-desk query.
+  const aiDeskInput = { conversationId, contactId, messageId: effectiveMessageId, messageType: message.type };
+  if (inJurisPrimeFamily(organization.slug)) deferred.aiDesk = aiDeskInput;
 
   const inboundDto: MessageDto = {
     id: effectiveMessageId,
@@ -1111,6 +1115,7 @@ async function answerOneMessage(
   });
   if (decision.kind === "asked") return; // triage question sent; wait for the answer
   const serving = decision.organization;
+  if (!deferred.aiDesk && inJurisPrimeFamily(serving.slug)) deferred.aiDesk = aiDeskInput;
 
   // WHOSE LINK BROUGHT THEM.
   //

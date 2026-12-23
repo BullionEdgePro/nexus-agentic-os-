@@ -294,11 +294,10 @@ test("happy path: no failures anywhere — real reply sent once, no escalation",
   assert.equal(calls.recordConversationMetric[0].resolvedBy, "ai_agent", "AI resolved it, no escalation");
   assert.equal(calls.recordConversationMetric[0].inputTokens, 12, "token usage should be persisted, not discarded");
   assert.equal(calls.recordConversationMetric[0].outputTokens, 7);
-  // The AI desk manager's hook ran once, after the reply, and its failure cost nothing.
+  // The AI desk manager's hook is the JurisPrime family's alone (final review, 23 Dec
+  // 2026): Zipicka's message never reaches it. The family's own run, after the reply
+  // and with its failure costing nothing, is in processor-switchboard.test.mjs.
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls.aiDesk.length, 1);
-  assert.equal(calls.aiDesk[0].repliesBefore, 1, "called after the reply went out");
-  assert.equal(calls.aiDesk[0].input.messageType, "text");
-  assert.equal(calls.aiDesk[0].input.conversationId, "conv-1");
+  assert.equal(calls.aiDesk.length, 0, "no AI desk hook for Zipicka");
   console.log("PASS: happy path unchanged — one real reply sent, no escalation, analytics recorded");
 });

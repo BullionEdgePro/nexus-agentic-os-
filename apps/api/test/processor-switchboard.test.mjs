@@ -44,6 +44,7 @@ function reset({ state = null, risk = "low" } = {}) {
     respondOrgIds: [],
     governanceSlugs: [],
     handoffs: [],
+    aiDesk: [],
   };
   routingState = state;
   hallucinationRisk = risk;
@@ -75,9 +76,18 @@ mock.module(new URL("../src/queue/conversation-lock.ts", import.meta.url), {
 
 // The AI desk manager's hook (23 Dec 2026): JurisPrime only, fire-and-forget,
 // tested in juris-ai-desk-queue.test.mjs. Stubbed so @nexus/db's enumerated
-// mock above need not know the desk's queries.
+// mock above need not know the desk's queries; it records who it was called
+// for, and throws, as a Redis outage would, to show it never costs the reply.
 mock.module(new URL("../src/services/ai-desk-triggers.ts", import.meta.url), {
-  exports: { aiDeskAfterInbound: async () => {}, aiDeskAfterLead: async () => {}, aiDeskAfterStaffEdit: async () => {}, aiDeskTriggersSettled: async () => {} },
+  exports: {
+    aiDeskAfterInbound: (input) => {
+      calls.aiDesk.push(input);
+      throw new Error("Redis is down");
+    },
+    aiDeskAfterLead: async () => {},
+    aiDeskAfterStaffEdit: async () => {},
+    aiDeskTriggersSettled: async () => {},
+  },
 });
 mock.module(new URL("../src/services/availability.ts", import.meta.url), {
   namedExports: {
@@ -433,4 +443,22 @@ test("triage gives up after a bounded number of attempts and fetches a human", a
   assert.equal(calls.triagePrompts, 0, "must stop re-sending the menu");
   assert.equal(calls.handoffs.length, 1, "a human takes over instead");
   assert.match(calls.sent[0].body, /looping in a specialist/);
+});
+
+// Final review, finding 14: the hook is asked only for the JurisPrime family. A
+// message for any other business never reaches it, so it costs no AI-desk query.
+test("the AI desk hook runs for a message the law firm serves, and for no other business", async () => {
+  reset();
+  await processInboundWebhookJob(inbound("I need a lawyer for a court case"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.aiDesk.length, 1, "routed to the law firm on Zipicka's number: the hook runs");
+  assert.equal(calls.aiDesk[0].conversationId, "conv-1");
+  assert.equal(calls.sent.length, 1, "and its failure cost the customer nothing");
+
+  for (const body of ["I want to rent a villa", "do you have this beauty product in stock", "hello"]) {
+    reset();
+    await processInboundWebhookJob(inbound(body));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.aiDesk, [], `${body}: SFS, Zipicka or a triage question never reaches the hook`);
+  }
 });
