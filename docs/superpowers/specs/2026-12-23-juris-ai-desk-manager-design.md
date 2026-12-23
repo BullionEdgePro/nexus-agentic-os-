@@ -24,7 +24,7 @@ Today a person drives every step. The AI only answers chats, quotes non-legal fe
 
 - **The AI never gives legal advice and never names a legal fee to a client.** This isn't a feature the AI controls; it's a limit on what a law firm may say (UAE: advice comes from a licensed lawyer). The existing rule stays: a legal file's fee is set by a person, and the client is told "a lawyer sets this fee after reviewing the matter".
 - It does no legal, visa or attestation work itself (drafting, filing, government portals).
-- No payment provider is added in this round (see §6.5 and the open question).
+- No payment provider is added in this round (see §10).
 - No change to ABR's litigation desk, SFS, or other businesses' agents.
 - No new screens beyond the AI log, the switch and the brief (§7).
 
@@ -75,7 +75,7 @@ Today a person drives every step. The AI only answers chats, quotes non-legal fe
 | `close` | Close with a reason from the lane's list | `closeFile` with `{ai:true}` |
 | `set_facts` | Records facts the AI read from the chat or documents: `otherParty`, `documentsIn`, `engagementSignedOn`, `dueOn` | `updateFile` with `{ai:true}` |
 | `conflict_decision` | Runs `deskConflicts`, then records **clear** or **conflict** with reasons (§5.7) | new columns |
-| `send_quote` | Non-legal lanes only: sets the quote from the services list fee and sends it | `updateFile.quoteAed` + send |
+| `send_quote` | Non-legal lanes only, and only when the service's fee is one fixed amount: sets the quote from the services list and sends it. A range or "staff confirms" fee is handed to a person (builder-check call). | `updateFile.quoteAed` + send |
 | `message_client` | Step update, document request, payment reminder, or a quote follow-up | send helper (§5.6) |
 | `hand_to_person` | Task with the reason; pauses the AI on this file until the task is done | tasks |
 | `wait` | Nothing to do now; optional "look again after" time | — |
@@ -102,7 +102,15 @@ The model never writes SQL and never calls a database function directly. It pick
 - **Conflict check (L3 to L4):** `conflict_decision` (§5.7). If the result is clear, it records the decision and moves on. If the result is a conflict, it closes with reason `conflict` and tells the client politely that the firm can't act. It never names the other client.
 - **Consultation booked and held (L4, L5):** uses the existing booking tool and calendar. "Held" is set from the appointment time passing with no cancellation.
 - **Engaged (L6):** only when `engagementSignedOn`, `paidAed` and `paidOn` are all true, as today's gate demands. The AI can supply the signed date from a document. **The fee amount and the payment are always entered by a person** (see §3 and the open question in §10).
-- **Close:** `completed` when a person marks the matter done (the AI does not judge legal work finished), `not_engaged` after a quote or consultation with no engagement for 21 days, `no_response` after the chase caps are used up, `passed_to_abr` when the matter is litigation (the AI hands it to ABR with the existing handover).
+- **Close:** `completed` when a person marks the matter done (the AI does not judge legal work finished), `not_engaged` after a quote or consultation with no engagement for 21 days, `no_response` after the chase caps are used up, `passed_to_abr` when the matter is litigation (§5.9).
+
+### 5.5a Work steps and outcome closes (builder-check call)
+
+Some steps record work only a person or a government office does: setup B6 Licence in process / B7 Licence issued, visa V6 Applied / V7 Issued, attestation A5 In attestation / A6 Ready, legal L7 Matter in progress, and the closes `completed`, `delivered`, `refused`. No data says these happened, and a wrong "your visa is issued" can't be taken back. **Call: staff move these steps and make these closes (one tap, as today); the AI then tells the client automatically, chases nothing on them, and flags any such file that has sat 7 days.** The AI never moves into or out of them on chat evidence alone.
+
+### 5.9 Passed to ABR (builder-check call)
+
+There is no cross-business handover today, and ABR stays untouched. **Call: the AI closes the file `passed_to_abr`, tells the client a partner litigation firm will contact them, and puts the file on the "AI needs a person" list for the owner to introduce them.** No write into ABR's tenant.
 
 ### 5.6 Messaging the client
 
@@ -123,8 +131,12 @@ The model never writes SQL and never calls a database function directly. It pick
 
 - Runs `deskConflicts` on the other party's name.
 - If there are **no matches**, the decision is **clear**.
-- If there **are matches**, the model gets the matches (names, which business, client or other party, dates) and the facts. It decides whether any match is the same person or company, acting against our client in a related matter. It writes the reason.
-  - A same-name match that is the opposing side of an open matter is always a **conflict**: a code rule, not the model's call.
+- The check runs both ways (builder-check call): the other party's name against family clients and other parties (today's `deskConflicts`), **and** the new client's own name against the other party on every family file (a reverse conflict: our new client is someone we act against).
+- If there **are matches**, the model gets the matches (names, which business, kind of match, dates, open or closed) and the facts. It decides whether any match is the same person or company in a related matter, and writes the reason.
+- **Code rules, not the model's call:**
+  - the other party's normalised full name (case, spaces, punctuation ignored) equals the full name of a family client: always a **conflict**;
+  - the new client's normalised full name equals the other party on an open family file: always a **conflict**;
+  - a match only of kind `other_party` (the same opponent on another file) is never a conflict by itself: the model may still judge it.
 - New file columns: `conflict_decision` (clear | conflict), `conflict_reason` (text, staff-only), `conflict_decided_by_ai`. The existing `conflict_checked_at` is stamped.
 - The sister business's matches still show only its name (the privacy rule from 22 Dec).
 
@@ -159,9 +171,10 @@ It is shown on the Juris dashboard and also emailed via the existing email repor
    - `watch`: the manager decides and logs "would do", but does nothing. This shows the owner its judgement on real files first.
    - `act`: the manager acts.
    The owner sets it on the Juris dashboard. **Recommended rollout: `watch` for 2–3 days, then `act`** (the owner moves the switch; the AI never does).
-5. **Unsure means a person.** Low confidence, model failure, a timeout, or a refused action leads to `hand_to_person`, never a guess. If the model is down, the manager does nothing and the job heartbeat shows it.
-6. **One file, one decision at a time.** A per-file lock (advisory lock on the file id) stops two runs racing. `moveFile`'s optimistic `from` check stays.
-7. **People win.** If a staff member edits a file, the AI waits 30 minutes before acting on it. Any open task on the file assigned by `hand_to_person` pauses the AI on that file.
+5. **"AI needs a person" list (builder-check call).** Juris Prime has no staff yet and tasks can only go to staff. Every hand-off is a row in a list on the Juris dashboard that admins see, with the AI's reason; it is also a task for the file's assignee when one exists, and it is counted in the morning brief. Once staff are added, hand-offs go to them first.
+6. **Unsure means a person.** Low confidence, model failure, a timeout, or a refused action leads to `hand_to_person`, never a guess. If the model is down, the manager does nothing and the job heartbeat shows it.
+7. **One file, one decision at a time.** A per-file lock (advisory lock on the file id) stops two runs racing. `moveFile`'s optimistic `from` check stays.
+8. **People win.** If a staff member edits a file, the AI waits 30 minutes before acting on it. Any open task on the file assigned by `hand_to_person` pauses the AI on that file.
 
 ## 7. What people see
 
@@ -202,7 +215,7 @@ It is shown on the Juris dashboard and also emailed via the existing email repor
 
 ## 10. Open questions for the owner
 
-Answered in the conversation, these will be filled in here.
+1. **Payments.** Nexus has no payment provider; staff type the paid amount and date. Until a payment is recorded, setup, visa and attestation files stop at their paid step and legal files can't be engaged. Choices: staff tick "paid" with one tap and the AI does the rest; the AI reads payment receipt photos and records the payment when the amount matches the quote; or a payment provider confirms payments automatically (a separate build needing the firm's account). *Answer pending.*
 
 ## 11. Left to the builder
 
