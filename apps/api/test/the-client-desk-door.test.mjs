@@ -53,6 +53,12 @@ mock.module(new URL("../src/lib/tell-client.ts", import.meta.url), {
   exports: { tellClient: stub("tellClient") },
 });
 
+// The AI desk manager's run after a person's edit (23 Dec 2026): tested against the database
+// in juris-ai-desk-queue.test.mjs.
+mock.module(new URL("../src/services/ai-desk-triggers.ts", import.meta.url), {
+  exports: { aiDeskAfterStaffEdit: async () => {} },
+});
+
 const { clientDeskRoute } = await import("../src/routes/client-desk.ts");
 
 const STAFF = { sub: "s", role: "employee", employeeId: "emp-1", organizationId: JPL.id, organizationSlug: JPL.slug };

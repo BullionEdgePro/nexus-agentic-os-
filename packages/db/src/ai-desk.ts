@@ -129,12 +129,15 @@ export async function filesToManage(organizationId: string, now: Date): Promise<
           and not exists (select 1 from ai_desk_actions h
                            where h.organization_id = $1 and h.file_id = f.id
                              and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null)
-          -- The AI's latest word on the file was to wait, or (watch mode) a would-do,
-          -- with a time to look again not yet come.
+          -- The AI's latest word on the file was to wait, or (while the business is
+          -- still in watch mode) a would-do, with a time to look again not yet come.
+          -- Switched to act, a file watched minutes ago is looked at now.
           and not exists (select 1 from (select l.action, l.result, l.input->>'lookAgainAfter' as again from ai_desk_actions l
                                           where l.organization_id = $1 and l.file_id = f.id
                                           order by l.at desc, l.id desc limit 1) latest
-                           where (latest.action = 'wait' or latest.result = 'watched')
+                           where (case when latest.result = 'watched'
+                                       then (select o.ai_desk_manager = 'watch' from organizations o where o.id = $1)
+                                       else latest.action = 'wait' end)
                              and (case when latest.again ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' then latest.again::timestamptz end) > $2)
         order by (select max(a.at) from ai_desk_actions a where a.organization_id = $1 and a.file_id = f.id) nulls first,
                  f.created_at, f.id`,
@@ -142,6 +145,41 @@ export async function filesToManage(organizationId: string, now: Date): Promise<
     );
     return rows.map((r) => r.id);
   });
+}
+
+/** The family's businesses whose manager is on (watch or act): the ones the sweep looks at. */
+export async function aiDeskBusinesses(): Promise<string[]> {
+  const family = await familyIds();
+  if (family.length === 0) return [];
+  const { rows } = await getPool().query<{ id: string }>(
+    `select id from organizations where id = any($1::uuid[]) and ai_desk_manager <> 'off' order by slug`,
+    [family]
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
+ * The open file a client's message is about, for the message pipeline's hook.
+ * Null unless the chat's business (the one it was routed to, else its own) is
+ * in the family and the file's business has its manager on; the chat may be
+ * the sister business's on one shared number. `chatOrganizationId` is the
+ * chat's business, which fileInboundDocument is asked as.
+ */
+export async function aiDeskFileForInbound(input: {
+  conversationId: string;
+  messageId: string;
+  contactId: string;
+}): Promise<{ chatOrganizationId: string; organizationId: string; fileId: string } | null> {
+  const chat = await acrossEveryBusiness("AI desk manager: whose chat a client's message is in", async () => {
+    const { rows } = await getPool().query<{ org: string }>(
+      `select coalesce(routed_organization_id, organization_id) as org from conversations where id = $1 and contact_id = $2`,
+      [input.conversationId, input.contactId]
+    );
+    return rows[0] ?? null;
+  });
+  if (!chat || !(await familyIds()).includes(chat.org)) return null;
+  const found = await inboundDocumentFile({ organizationId: chat.org, ...input });
+  return found ? { chatOrganizationId: chat.org, organizationId: found.organizationId, fileId: found.fileId } : null;
 }
 
 /**

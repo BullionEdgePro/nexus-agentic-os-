@@ -174,6 +174,8 @@ export type Captured = {
   returningCustomer: boolean;
   formName: string;
   source: string;
+  /** The JurisPrime desk file the lead opened or joined (23 Dec 2026), for the AI desk manager's run. */
+  fileId?: string | null;
 };
 
 /**
@@ -356,6 +358,7 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
 
     // JurisPrime: a lead naming one of the desk's services opens a file at the
     // lane's first step, or links the client's file already open on that lane.
+    let fileId: string | null = null;
     if (jurisPrime && input.service) {
       const services = await listServices(organizationId, { activeOnly: true });
       const serviceId = matchDeskService(services, input.service);
@@ -367,11 +370,12 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
           serviceId: service.id,
           summary: input.message ? `From ${f.name}: ${input.message}` : `From ${f.name}`,
         });
+        fileId = "file" in opened ? opened.file.id : null;
         await getPool().query(`update captured_leads set service_id = $3, file_id = $4 where organization_id = $1 and id = $2`, [
           organizationId,
           leadId,
           service.id,
-          "file" in opened ? opened.file.id : null,
+          fileId,
         ]);
       }
     }
@@ -383,6 +387,7 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
       returningCustomer: keptOwner !== null,
       formName: f.name,
       source: f.source,
+      fileId,
     };
 }
 

@@ -22,6 +22,20 @@ mock.module(new URL("../src/queue/conversation-lock.ts", import.meta.url), {
   },
 });
 
+// The AI desk manager's hook (23 Dec 2026). It runs after the reply and can
+// never break it: this stand-in throws, and the customer is answered all the same.
+calls.aiDesk = [];
+mock.module(new URL("../src/services/ai-desk-triggers.ts", import.meta.url), {
+  exports: {
+    aiDeskAfterInbound: (input) => {
+      calls.aiDesk.push({ input, repliesBefore: calls.sendWhatsAppText.length });
+      throw new Error("Redis is down");
+    },
+    aiDeskAfterLead: async () => {},
+    aiDeskAfterStaffEdit: async () => {},
+    aiDeskTriggersSettled: async () => {},
+  },
+});
 mock.module(new URL("../src/services/availability.ts", import.meta.url), {
   namedExports: {
     // Mirrors the hasActiveEmployees stub above: these tests were written
@@ -280,5 +294,11 @@ test("happy path: no failures anywhere — real reply sent once, no escalation",
   assert.equal(calls.recordConversationMetric[0].resolvedBy, "ai_agent", "AI resolved it, no escalation");
   assert.equal(calls.recordConversationMetric[0].inputTokens, 12, "token usage should be persisted, not discarded");
   assert.equal(calls.recordConversationMetric[0].outputTokens, 7);
+  // The AI desk manager's hook ran once, after the reply, and its failure cost nothing.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.aiDesk.length, 1);
+  assert.equal(calls.aiDesk[0].repliesBefore, 1, "called after the reply went out");
+  assert.equal(calls.aiDesk[0].input.messageType, "text");
+  assert.equal(calls.aiDesk[0].input.conversationId, "conv-1");
   console.log("PASS: happy path unchanged — one real reply sent, no escalation, analytics recorded");
 });

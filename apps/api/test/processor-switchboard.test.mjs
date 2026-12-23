@@ -73,6 +73,12 @@ mock.module(new URL("../src/queue/conversation-lock.ts", import.meta.url), {
   },
 });
 
+// The AI desk manager's hook (23 Dec 2026): JurisPrime only, fire-and-forget,
+// tested in juris-ai-desk-queue.test.mjs. Stubbed so @nexus/db's enumerated
+// mock above need not know the desk's queries.
+mock.module(new URL("../src/services/ai-desk-triggers.ts", import.meta.url), {
+  exports: { aiDeskAfterInbound: async () => {}, aiDeskAfterLead: async () => {}, aiDeskAfterStaffEdit: async () => {}, aiDeskTriggersSettled: async () => {} },
+});
 mock.module(new URL("../src/services/availability.ts", import.meta.url), {
   namedExports: {
     // Mirrors the hasActiveEmployees stub above: these tests were written

@@ -117,11 +117,17 @@ async function fire(organizationId: string, row: Row, kind: FollowUpKind, facts:
  * follow-ups become tasks for its staff member (or for anyone, unassigned). It
  * never messages a client. One file that fails does not stop the rest; the run
  * throws at the end so its heartbeat records the failure.
+ *
+ * A business whose AI desk manager is in act mode (23 Dec 2026) is skipped:
+ * the AI chases its clients there. Watch and off keep these tasks.
  */
 export async function runDeskFollowUps(now: Date = new Date()): Promise<{ fired: number }> {
   let fired = 0;
   const failures: string[] = [];
+  const { rows: acting } = await getPool().query<{ id: string }>(`select id from organizations where ai_desk_manager = 'act'`);
+  const aiChases = new Set(acting.map((r) => r.id));
   for (const business of await jurisPrimeBusinesses()) {
+    if (aiChases.has(business.id)) continue;
     const candidates = await withTenant(business.id, async () => (await getPool().query(CANDIDATES, [business.id])).rows);
     for (const row of candidates) {
       const facts = toFacts(row);

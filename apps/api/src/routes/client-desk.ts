@@ -22,6 +22,7 @@ import { conflictWords, dashPeriod, deskFor, inJurisPrimeFamily, LANES, type Lan
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { actorOf as personOf } from "../lib/actor.js";
 import { tellClient } from "../lib/tell-client.js";
+import { aiDeskAfterStaffEdit } from "../services/ai-desk-triggers.js";
 
 /**
  * The client desk (1 Dec 2026): JurisPrime staff move clients' files through a
@@ -260,7 +261,13 @@ clientDeskRoute.patch("/:slug/desk/files/:id", async (c) => {
   if (!w.organization) return w.answer;
   const parsed = parseWith<FileFields>(await body(c), FILE_CHECKS);
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  return answer(c, await updateFile(w.organization.id, w.actor, c.req.param("id"), parsed.fields));
+  const result = await updateFile(w.organization.id, w.actor, c.req.param("id"), parsed.fields);
+  // The AI desk manager looks at the file again (JurisPrime family only; never throws). A reassignment
+  // just set the 30-minute hold, so its run waits that out; an edit of facts runs now.
+  if (result && "id" in result) {
+    await aiDeskAfterStaffEdit(w.organization.id, result.id, result.aiHoldUntil !== null && Date.parse(result.aiHoldUntil) > Date.now());
+  }
+  return answer(c, result);
 });
 
 clientDeskRoute.post("/:slug/desk/files/:id/move", async (c) => {
@@ -268,7 +275,10 @@ clientDeskRoute.post("/:slug/desk/files/:id/move", async (c) => {
   if (!w.organization) return w.answer;
   const raw = await body(c);
   if (typeof raw.from !== "string" || typeof raw.to !== "string") return c.json({ error: "from and to must be step ids." }, 400);
-  return answerMove(c, await moveFile(w.organization.id, w.actor, c.req.param("id"), { from: raw.from, to: raw.to }));
+  const result = await moveFile(w.organization.id, w.actor, c.req.param("id"), { from: raw.from, to: raw.to });
+  // A person's move holds the AI off the file for 30 minutes; its run comes after.
+  if (result && "ok" in result) await aiDeskAfterStaffEdit(w.organization.id, c.req.param("id"), true);
+  return answerMove(c, result);
 });
 
 clientDeskRoute.post("/:slug/desk/files/:id/close", async (c) => {
@@ -280,6 +290,8 @@ clientDeskRoute.post("/:slug/desk/files/:id/close", async (c) => {
   if (result === null) return c.json({ error: "File not found" }, 404);
   if ("closed" in result) return c.json({ error: CLOSED }, 409);
   if ("refused" in result) return c.json({ error: result.refused }, 422);
+  // As a move: held 30 minutes, so the run comes after (on a closed file it finds nothing to do).
+  await aiDeskAfterStaffEdit(w.organization.id, c.req.param("id"), true);
   return c.json({ ok: true });
 });
 

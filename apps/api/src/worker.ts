@@ -39,6 +39,8 @@ import { LEAD_SEQUENCE_QUEUE, scheduleLeadSequences } from "./queue/lead-sequenc
 import { processLeadSequenceJob } from "./queue/lead-sequence-processor.js";
 import { DESK_FOLLOWUP_QUEUE, scheduleDeskFollowUps } from "./queue/desk-followup-queue.js";
 import { processDeskFollowUpJob } from "./queue/desk-followup-processor.js";
+import { JURIS_AI_DESK_QUEUE, scheduleJurisAiDesk } from "./queue/juris-ai-desk-queue.js";
+import { processJurisAiDeskJob } from "./queue/juris-ai-desk-processor.js";
 import { PF_SYNC_QUEUE, schedulePfSync } from "./queue/pf-sync-queue.js";
 import { processPfSyncJob } from "./queue/pf-sync-processor.js";
 import { BAYUT_SYNC_QUEUE, scheduleBayutSync } from "./queue/bayut-sync-queue.js";
@@ -221,6 +223,10 @@ leadSequenceWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err
 // Juris Prime desk follow-ups (22 Dec 2026): hourly, one at a time; tasks for staff, never a message.
 const deskFollowUpWorker = new Worker(DESK_FOLLOWUP_QUEUE, processDeskFollowUpJob, { connection: getRedisConnection(), concurrency: 1 });
 deskFollowUpWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Desk follow-up job failed"));
+// Juris Prime AI desk manager (23 Dec 2026): the 15-minute sweep, each file's run and each client document.
+// Two at once: the per-file locks have a pool of five connections, and a file's own job id keeps one run per file.
+const jurisAiDeskWorker = new Worker(JURIS_AI_DESK_QUEUE, processJurisAiDeskJob, { connection: getRedisConnection(), concurrency: 2 });
+jurisAiDeskWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "AI desk manager job failed"));
 
 // Property Finder (7 Nov 2026): the ten-minute cycle and each unit's own run.
 // One at a time, so the cycle and a unit's job never work on the same unit at
@@ -255,6 +261,9 @@ scheduleLeadSequences()
 scheduleDeskFollowUps()
   .then(() => logger.info("Desk follow-ups scheduled (hourly at :15)"))
   .catch((err) => logger.warn({ err }, "Could not schedule the desk follow-ups"));
+scheduleJurisAiDesk()
+  .then(() => logger.info("AI desk manager sweep scheduled (every 15m)"))
+  .catch((err) => logger.warn({ err }, "Could not schedule the AI desk manager sweep"));
 
 scheduleHqChecks()
   .then(() => logger.info("Business HQ checks scheduled (daily 06:00 Asia/Dubai)"))
@@ -358,6 +367,7 @@ async function shutdown() {
     leadReportWorker.close(),
     leadSequenceWorker.close(),
     deskFollowUpWorker.close(),
+    jurisAiDeskWorker.close(),
     scheduledMessagesWorker.close(),
     pfSyncWorker.close(),
     bayutSyncWorker.close(),

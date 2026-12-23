@@ -82,6 +82,7 @@ import { recordTestSendReceipt } from "../lib/campaign-test-status.js";
 import { processAppSync } from "../lib/whatsapp-history.js";
 import { withConversationLock } from "./conversation-lock.js";
 import { describeInboundMessage } from "../lib/inbound-media.js";
+import { aiDeskAfterInbound } from "../services/ai-desk-triggers.js";
 
 /**
  * THE PLATFORM DEFAULT, now that a business may write its own (migration 045).
@@ -809,7 +810,8 @@ async function answerOneMessage(
   // union intact without a cast that would hide a real mistake later.
   const deferred: {
     memory: { organizationId: string; contactId: string; conversationId: string } | null;
-  } = { memory: null };
+    aiDesk: { conversationId: string; contactId: string; messageId: string; messageType: string } | null;
+  } = { memory: null, aiDesk: null };
 
   // From here the tenant is known, so everything below runs scoped to it rather
   // than platform-wide. Wrapping the whole job cross-tenant would have been
@@ -905,6 +907,9 @@ async function answerOneMessage(
     // lookup a millisecond later. Nothing to answer and nothing to record.
     return;
   }
+
+  // For the AI desk manager's hook below the transaction (JurisPrime family only).
+  deferred.aiDesk = { conversationId, contactId, messageId: effectiveMessageId, messageType: message.type };
 
   const inboundDto: MessageDto = {
     id: effectiveMessageId,
@@ -1648,6 +1653,19 @@ async function answerOneMessage(
   const pending = deferred.memory;
   if (pending) {
     void withTenant(pending.organizationId, () => rememberContact(pending)).catch(() => undefined);
+  }
+
+  // THE AI DESK MANAGER (23 Dec 2026), JurisPrime family only: the client's
+  // message, or the photo or PDF they sent, queues their open file's run (a
+  // document is filed in the worker first). After the reply has gone and its
+  // transaction committed, never awaited, and it catches its own failures: it
+  // cannot fail, throw into or delay a customer's reply. Every other business,
+  // and a family business switched off, queues nothing.
+  const aiDesk = deferred.aiDesk;
+  if (aiDesk) {
+    void Promise.resolve()
+      .then(() => aiDeskAfterInbound(aiDesk))
+      .catch((err) => logger.warn({ err, conversationId: aiDesk.conversationId }, "AI desk manager hook failed"));
   }
 }
 

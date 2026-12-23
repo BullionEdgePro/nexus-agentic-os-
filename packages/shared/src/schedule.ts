@@ -30,6 +30,7 @@ export const SCHEDULED_JOBS = [
   "lead-report-email",
   "lead-email-sequences",
   "desk-followups",
+  "juris-ai-desk",
 ] as const;
 
 export type ScheduledJob = (typeof SCHEDULED_JOBS)[number];
@@ -84,6 +85,11 @@ export const JOB_STALE_AFTER_SECONDS: Record<ScheduledJob, number> = {
   "lead-email-sequences": 3 * HOUR,
   // Juris Prime desk follow-ups (22 Dec 2026): hourly; three intervals.
   "desk-followups": 3 * HOUR,
+  // The Juris Prime AI desk manager's sweep (23 Dec 2026): every 15 minutes.
+  // Three intervals plus room for a deploy, and above the operators sweep. A
+  // dead sweep looks like nothing at all: files the AI was minding simply stop
+  // moving, and only a client's own message would wake one.
+  "juris-ai-desk": 60 * MINUTE,
 };
 
 /**

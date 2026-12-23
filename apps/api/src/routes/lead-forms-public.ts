@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { parseLeadInput } from "@nexus/shared";
 import { captureLead, leadFormPage } from "@nexus/db";
 import { notifyNewLead } from "../services/push-dispatcher.js";
+import { aiDeskAfterLead } from "../services/ai-desk-triggers.js";
 import { clientKey } from "../lib/login-throttle.js";
 import { LEADS_PER_SENDER, overPublicLimit } from "../lib/public-limit.js";
 
@@ -61,6 +62,8 @@ leadFormsPublicRoute.post("/:token", bodyLimit({ maxSize: 32 * 1024, onError: (c
   if ("test" in got || "already" in got) return c.json({ ok: true });
   if ("refused" in got) return c.json({ error: got.refused }, 400);
   if ("limited" in got) return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);
+  // A JurisPrime lead that opened a desk file: the AI desk manager looks at it (family, switch on; never throws).
+  if (got.fileId) await aiDeskAfterLead(got.organizationId, got.fileId);
   if (got.assignedTo) {
     void notifyNewLead(got.assignedTo.id, `New lead from ${got.source}: ${parsed.lead.name}${got.returningCustomer ? " (returning customer)" : ""}`).catch(
       (err) => console.error("[leads] could not alert the agent:", err instanceof Error ? err.message : err)

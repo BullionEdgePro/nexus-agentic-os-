@@ -371,10 +371,38 @@ test("files to manage skip a file the AI is waiting on until its look-again time
   assert.ok((await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000))).includes(waiting.id));
 
   // Watch mode: a would-do of any action with a look-again time is left alone until then too.
-  const watched = await opened(PRIME, "attestation", 19);
-  await log(PRIME, watched.id, "move", { result: "watched", input: { lookAgainAfter: ahead } });
-  assert.ok(!(await lib.filesToManage(PRIME, new Date())).includes(watched.id));
-  assert.ok((await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000))).includes(watched.id));
+  await owner.query(`update organizations set ai_desk_manager = 'watch' where id = $1`, [PRIME]);
+  try {
+    const watched = await opened(PRIME, "attestation", 19);
+    await log(PRIME, watched.id, "move", { result: "watched", input: { lookAgainAfter: ahead } });
+    assert.ok(!(await lib.filesToManage(PRIME, new Date())).includes(watched.id));
+    assert.ok((await lib.filesToManage(PRIME, new Date(Date.now() + 7_200_000))).includes(watched.id));
+  } finally {
+    await owner.query(`update organizations set ai_desk_manager = 'off' where id = $1`, [PRIME]);
+  }
+});
+
+test("a watched file is looked at again as soon as the business switches to act", db, async () => {
+  const ahead = new Date(Date.now() + 3_600_000).toISOString();
+  await owner.query(`update organizations set ai_desk_manager = 'watch' where id = $1`, [PRIME]);
+  try {
+    const watched = await opened(PRIME, "attestation", 20);
+    const waitedInWatch = await opened(PRIME, "attestation", 21);
+    const waiting = await opened(PRIME, "attestation", 22);
+    await log(PRIME, watched.id, "move", { result: "watched", input: { lookAgainAfter: ahead } });
+    await log(PRIME, waitedInWatch.id, "wait", { result: "watched", input: { lookAgainAfter: ahead } });
+    await log(PRIME, waiting.id, "wait", { input: { lookAgainAfter: ahead } });
+    let list = await lib.filesToManage(PRIME, new Date());
+    assert.ok(!list.includes(watched.id) && !list.includes(waitedInWatch.id), "watch mode waits for the look-again time");
+
+    await owner.query(`update organizations set ai_desk_manager = 'act' where id = $1`, [PRIME]);
+    list = await lib.filesToManage(PRIME, new Date());
+    assert.ok(list.includes(watched.id), "a would-do in watch is no reason to wait once acting");
+    assert.ok(list.includes(waitedInWatch.id), "nor a would-wait");
+    assert.ok(!list.includes(waiting.id), "a real wait still waits");
+  } finally {
+    await owner.query(`update organizations set ai_desk_manager = 'off' where id = $1`, [PRIME]);
+  }
 });
 
 test("setAiDeskMode refuses SFS", db, async () => {
