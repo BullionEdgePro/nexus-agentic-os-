@@ -1,4 +1,5 @@
-import { aiNeedsPerson, getAiDeskMode, getPool, morningBrief, reportSchedule, withTenant, type AiActionRow, type MorningBrief } from "@nexus/db";
+import { getAiDeskMode, getPool, morningBrief, reportSchedule, withTenant, type MorningBrief } from "@nexus/db";
+import { STUCK_DAYS } from "@nexus/shared";
 import { logger } from "../lib/logger.js";
 import { resolveCampaignMailbox, sendFromMailbox } from "./campaign-mailbox.js";
 
@@ -26,23 +27,27 @@ const longDay = (date: string) =>
 export function renderMorningBrief(
   business: string,
   b: MorningBrief,
-  needs: Pick<AiActionRow, "clientName" | "reason">[],
   watching: boolean
 ): { subject: string; text: string; html: string } {
   const sources = b.leadsBySource.map((s) => `${s.source} ${s.count}`).join(", ");
+  const w = b.would;
+  const would = Object.values(w).some((n) => n > 0)
+    ? `In watch mode the AI would have: moved ${count(w.moved, "file")}, closed ${w.closed}, sent ${count(w.messages, "message")}, found ${count(w.conflicts, "conflict")}, passed ${w.handOffs} to a person.`
+    : null;
   const facts = [
     `New leads: ${b.newLeads}${sources ? ` (${sources})` : ""}`,
     `The AI moved ${count(b.moved, "file")} and closed ${b.closed}`,
     `Conflicts found: ${b.conflicts}`,
     `Messages the AI sent: ${b.aiMessages}`,
-    `Stuck files (a week or more on one step): ${b.stuck}`,
+    `Stuck files (${STUCK_DAYS} days or more on one step): ${b.stuck}`,
     `Unpaid quotes: ${b.unpaidQuotes.count}, AED ${b.unpaidQuotes.aed.toLocaleString("en-US")}`,
     ...(b.bestAd ? [`Best ad: ${line(b.bestAd.name)} (${count(b.bestAd.paidClients, "paying client")})`] : []),
+    ...(would ? [would] : []),
   ];
   const intro = `Yesterday, ${longDay(b.date)}, at ${business}.`;
   const note = watching ? "The AI is in watch mode: it changes nothing and sends nothing." : null;
-  const waiting = needs.slice(0, LISTED).map((n) => `${line(n.clientName ?? "A client")}: ${line(n.reason)}`);
-  if (needs.length > LISTED) waiting.push(`and ${needs.length - LISTED} more on the dashboard`);
+  const waiting = b.waiting.slice(0, LISTED).map((n) => `${line(n.clientName ?? "A client")}: ${line(n.reason)}`);
+  if (b.needsPerson > LISTED) waiting.push(`and ${b.needsPerson - LISTED} more on the dashboard`);
   const heading = `Needs a person: ${b.needsPerson}`;
 
   const text = [intro, ...(note ? [note] : []), "", ...facts, "", heading, ...waiting.map((w) => `- ${w}`)].join("\n");
@@ -79,12 +84,11 @@ export async function sendMorningBrief(organizationId: string, now: Date = new D
     if ("error" in mailbox) return failed(mailbox.error);
     const brief = await morningBrief(organizationId, now);
     if (!brief) return { sentTo, error: null };
-    const needs = await aiNeedsPerson(organizationId);
     const business = await withTenant(organizationId, async () => {
       const { rows } = await getPool().query<{ name: string }>(`select name from organizations where id = $1`, [organizationId]);
       return rows[0]?.name ?? "Juris Prime";
     });
-    const mail = renderMorningBrief(business, brief, needs, mode === "watch");
+    const mail = renderMorningBrief(business, brief, mode === "watch");
     const failures: string[] = [];
     for (const to of recipients) {
       try {

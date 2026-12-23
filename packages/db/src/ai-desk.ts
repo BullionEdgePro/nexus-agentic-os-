@@ -889,24 +889,37 @@ export type MorningBrief = {
   /** As the files stand now. */
   stuck: number;
   unpaidQuotes: { count: number; aed: number };
-  /** Hand-offs still waiting now. */
+  /** Hand-offs still waiting now, the oldest first, and how many: one read, so they agree. */
   needsPerson: number;
+  waiting: { clientName: string | null; reason: string }[];
   aiMessages: number;
   /** The ad most of yesterday's paying clients came from; null when none named one. */
   bestAd: { name: string; paidClients: number } | null;
+  /** What the AI only suggested yesterday, in watch mode: files, not repeats. */
+  would: { moved: number; closed: number; conflicts: number; messages: number; handOffs: number };
 };
 
-// $1 the business, $2 and $3 yesterday's first and next midnight in Dubai. A
-// message went out with a chase, a quote that was sent, or a close's notice.
+// $1 the business, $2 and $3 yesterday's first and next midnight in Dubai. What
+// was done counts every row; what was only suggested (watch mode) is logged
+// again at each look, so it counts files. A message went out with a chase, a
+// quote that was sent, or a close's notice; a suggested close would have sent
+// one when its reason is one the client is told.
 const BRIEF_ACTIONS = `
-  select count(*) filter (where action = 'move')::int as moved,
-         count(*) filter (where action = 'close')::int as closed,
-         count(*) filter (where action = 'conflict_decision' and input->>'decision' = 'conflict')::int as conflicts,
-         count(*) filter (where action = 'message_client'
+  with a as (
+    select *, case when result = 'watched' then file_id else id end as one
+      from ai_desk_actions
+     where organization_id = $1 and result in ('done', 'watched') and undone_at is null and at >= $2 and at < $3)
+  select result,
+         count(distinct one) filter (where action = 'move')::int as moved,
+         count(distinct one) filter (where action = 'close')::int as closed,
+         count(distinct one) filter (where action = 'conflict_decision' and input->>'decision' = 'conflict')::int as conflicts,
+         count(distinct one) filter (where action = 'message_client'
                              or (action = 'send_quote' and coalesce(input->>'sent', 'true') <> 'false')
-                             or (action = 'close' and input->>'messageKind' is not null))::int as messages
-    from ai_desk_actions
-   where organization_id = $1 and result = 'done' and undone_at is null and at >= $2 and at < $3`;
+                             or (action = 'close' and (input->>'messageKind' is not null
+                                   or (result = 'watched' and input->'decision'->>'closeReason' in ('conflict', 'passed_to_abr')))))::int as messages,
+         count(distinct one) filter (where action = 'hand_to_person')::int as "handOffs"
+    from a
+   group by result`;
 
 // $2 is stuck's cut-off.
 const BRIEF_FILES = `
@@ -938,7 +951,11 @@ export async function morningBrief(organizationId: string, now: Date): Promise<M
     const date = dubaiDay(new Date(now.getTime() - DAY_MS));
     const from = new Date(`${date}T00:00:00+04:00`);
     const to = new Date(from.getTime() + DAY_MS);
-    const did = (await db.query(BRIEF_ACTIONS, [organizationId, from, to])).rows[0];
+    const acted = (await db.query(BRIEF_ACTIONS, [organizationId, from, to])).rows;
+    const none = { moved: 0, closed: 0, conflicts: 0, messages: 0, handOffs: 0 };
+    const counts = (result: string): typeof none => ({ ...none, ...acted.find((r) => r.result === result) });
+    const did = counts("done");
+    const { moved, closed, conflicts, messages, handOffs } = counts("watched");
     const files = (await db.query(BRIEF_FILES, [organizationId, new Date(now.getTime() - STUCK_DAYS * DAY_MS)])).rows[0];
     const ad = (await db.query<{ name: string; clients: number }>(BRIEF_BEST_AD, [organizationId, date])).rows[0];
     // Leads counted as "Where clients come from" counts them, over the one day that ends at `to`.
@@ -957,8 +974,10 @@ export async function morningBrief(organizationId: string, now: Date): Promise<M
       stuck: files.stuck,
       unpaidQuotes: { count: files.owed, aed: files.owed_aed },
       needsPerson: needs.length,
+      waiting: needs.map((n) => ({ clientName: n.clientName, reason: n.reason })),
       aiMessages: did.messages,
       bestAd: ad ? { name: ad.name, paidClients: ad.clients } : null,
+      would: { moved, closed, conflicts, messages, handOffs },
     };
   });
 }

@@ -213,7 +213,13 @@ test("a business that is off, or outside the family, gets no email", db, async (
 
 test("watch and act send it to each address, with no client named in the subject", db, async () => {
   const f = await client(LEGAL, "AIB Zainab <Secret>");
-  await log(LEGAL, f.id, "hand_to_person", { result: "handed", reason: "Check the fee." });
+  await log(LEGAL, f.id, "hand_to_person", { result: "handed", reason: "Check the <fee>." });
+  await owner.query(`update client_files set paid_on = '2026-12-23', paid_aed = 100 where id = $1`, [f.id]);
+  await owner.query(
+    `insert into captured_leads (organization_id, form_id, contact_id, file_id, name, phone, source, platform, utm_campaign)
+     values ($1, $2, $3, $4, 'AIB lead', '971500000000', 'Website', 'google', 'AIB <Ad>')`,
+    [LEGAL, FORM, f.contact.id, f.id]
+  );
   await recipients(LEGAL, ["boss@jurisprimelegal.ae", "ops@jurisprimelegal.ae"]);
   for (const m of ["watch", "act"]) {
     sent.length = 0;
@@ -225,11 +231,59 @@ test("watch and act send it to each address, with no client named in the subject
     assert.match(mail.subject, /morning brief.*23 December 2026/);
     assert.doesNotMatch(mail.subject, /Zainab/);
     assert.match(mail.text, /Needs a person/);
-    assert.match(mail.text, /AIB Zainab <Secret>: Check the fee\./);
+    assert.match(mail.text, /AIB Zainab <Secret>: Check the <fee>\./);
+    assert.match(mail.text, /Best ad: AIB <Ad>/);
+    assert.match(mail.text, /Stuck files \(7 days or more on one step\)/);
+    assert.match(mail.html, /Check the &lt;fee&gt;\./);
+    assert.match(mail.html, /Best ad: AIB &lt;Ad&gt;/);
+    assert.doesNotMatch(mail.html, /<fee>|<Ad>/);
     assert.match(mail.html, /AIB Zainab &lt;Secret&gt;/);
     assert.doesNotMatch(mail.html, /<Secret>/);
-    assert.equal(/watch mode/i.test(mail.text), m === "watch");
+    assert.equal(/changes nothing and sends nothing/.test(mail.text), m === "watch");
   }
+});
+
+test("what the AI would have done in watch mode is counted by file and said in one line", db, async () => {
+  await mode(LEGAL, "watch");
+  await recipients(LEGAL, ["boss@jurisprimelegal.ae"]);
+  const then = new Date("2026-11-11T04:00:00Z");
+  const at = "2026-11-10T08:00:00Z";
+  const would = (fileId, action, input = {}) => log(LEGAL, fileId, action, { result: "watched", input }, at);
+  const a = await client(LEGAL);
+  const b = await client(LEGAL);
+
+  await brief.sendMorningBrief(LEGAL, then);
+  assert.doesNotMatch(sent[0].text, /would have/, "nothing watched, no line");
+
+  // The same suggestion twice for one file is one.
+  await would(a.id, "move", { decision: { action: "move", to: "V2" } });
+  await would(a.id, "move", { decision: { action: "move", to: "V2" } });
+  await would(a.id, "message_client", { decision: { action: "message_client" } });
+  await would(a.id, "send_quote", { decision: { action: "send_quote" } });
+  await would(b.id, "close", { decision: { action: "close", closeReason: "passed_to_abr" } });
+  await would(b.id, "close", { decision: { action: "close", closeReason: "completed" } });
+  await would(a.id, "conflict_decision", { decision: "conflict" });
+  await would(a.id, "conflict_decision", { decision: "conflict" });
+  await would(b.id, "conflict_decision", { decision: "clear" });
+  await would(b.id, "hand_to_person", { decision: { action: "hand_to_person" } });
+
+  const got = await lib.morningBrief(LEGAL, then);
+  assert.deepEqual(got.would, { moved: 1, closed: 1, conflicts: 1, messages: 2, handOffs: 1 });
+  assert.deepEqual([got.moved, got.closed, got.conflicts, got.aiMessages], [0, 0, 0, 0]);
+  // Said from the rows, whatever the switch says now.
+  await mode(LEGAL, "act");
+  sent.length = 0;
+  await brief.sendMorningBrief(LEGAL, then);
+  const line = "In watch mode the AI would have: moved 1 file, closed 1, sent 2 messages, found 1 conflict, passed 1 to a person.";
+  assert.ok(sent[0].text.split("\n").includes(line), sent[0].text);
+  assert.ok(sent[0].html.includes(line));
+});
+
+test("the heading's count and the list are one read", db, async () => {
+  await mode(LEGAL, "act");
+  const got = await lib.morningBrief(LEGAL, NOW);
+  assert.equal(got.waiting.length, got.needsPerson);
+  assert.doesNotMatch(readFileSync(new URL("../src/services/ai-desk-brief.ts", import.meta.url), "utf8"), /aiNeedsPerson/);
 });
 
 test("send without recipients does not throw", db, async () => {
