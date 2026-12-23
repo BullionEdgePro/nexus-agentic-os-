@@ -33,6 +33,9 @@ export type CustomerDocument = {
   sizeBytes: number;
   uploadedBy: string | null;
   createdAt: string;
+  /** The client file it was put on, and what it is: set on the AI desk manager's documents. */
+  clientFileId?: string;
+  label?: string;
   canRemove: boolean;
 };
 

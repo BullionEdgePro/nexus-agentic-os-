@@ -17,6 +17,9 @@ import {
   closeDeskFile,
   deskConflicts,
   deskFileHistory,
+  getAiDeskActions,
+  getDocuments,
+  undoAiDeskAction,
   getContact,
   getContacts,
   getDesk,
@@ -38,7 +41,7 @@ import {
 import { updatedLabel } from "@/lib/workflow/pulse";
 import { CardWindow } from "../../kit/card-window";
 import { DeskView } from "./desk-view";
-import { FileDetail } from "./file-detail";
+import { FileDetail, type FileAi } from "./file-detail";
 import { AddFile, type NewFile } from "./add-file";
 import { clientName } from "./file-card";
 
@@ -63,6 +66,8 @@ function latestChat(contact: ContactDetail): string | null {
   const at = (c: ContactDetail["conversationList"][number]) => Date.parse(c.lastMessageAt ?? c.openedAt);
   return [...contact.conversationList].sort((a, b) => at(b) - at(a))[0]?.id ?? null;
 }
+
+const NO_AI: Omit<FileAi, "onUndo" | "onRetry"> = { actions: null, documents: null, problem: "", errors: {}, busy: null };
 
 export function DeskPanel({ slug }: { slug: BusinessSlug }) {
   const desk = deskFor(slug);
@@ -100,6 +105,9 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
   const [conflicts, setConflicts] = useState<DeskConflicts | null>(null);
   const [conflictsProblem, setConflictsProblem] = useState<string | null>(null);
   const conflictsAsked = useRef(0);
+  // The AI desk manager's lines in the file window (23 Dec 2026), JurisPrime only.
+  const [ai, setAi] = useState<Omit<FileAi, "onUndo" | "onRetry">>(NO_AI);
+  const aiFor = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,10 +180,30 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
     return () => clearInterval(tick);
   }, []);
 
+  /** The open file's AI actions and documents; another file's late answer is dropped. */
+  const loadAi = useCallback(
+    (file: DeskFile) => {
+      if (!jurisPrime) return;
+      if (aiFor.current !== file.id) setAi(NO_AI);
+      aiFor.current = file.id;
+      const put = (next: Partial<FileAi>) => {
+        if (aiFor.current === file.id) setAi((now) => ({ ...now, ...next }));
+      };
+      getAiDeskActions(slug, file.id)
+        .then(({ actions }) => put({ actions, problem: "" }))
+        .catch((err) => put({ problem: readableError(err, "What the AI did could not be loaded.") }));
+      getDocuments(slug, "contact", file.contact.id)
+        .then(({ documents }) => put({ documents, documentsProblem: "" }))
+        .catch((err) => put({ documentsProblem: `The client's documents could not be shown: ${readableError(err)}` }));
+    },
+    [slug, jurisPrime]
+  );
+
   const loadHistory = useCallback(
     async (file: DeskFile) => {
       historyFor.current = file.id;
       setHistory(null);
+      loadAi(file);
       try {
         const moves = await deskFileHistory(slug, file.id);
         if (historyFor.current === file.id) setHistory(moves);
@@ -183,7 +211,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
         if (historyFor.current === file.id) setHistory([]);
       }
     },
-    [slug]
+    [slug, loadAi]
   );
 
   const open = useCallback(
@@ -191,6 +219,8 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
       setOpened({ id: file.id, el });
       setDetailMessage("");
       setChatHref(null);
+      // A fresh window: no AI lines or refusals left over from the last time.
+      aiFor.current = null;
       void loadHistory(file);
       getContact(slug, file.contact.id)
         .then(({ contact }) => {
@@ -295,6 +325,19 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
     await load();
     void loadHistory(file);
     return true;
+  }
+
+  async function undoAi(file: DeskFile, id: string) {
+    setAi((now) => ({ ...now, busy: id, errors: {} }));
+    try {
+      await undoAiDeskAction(slug, id);
+    } catch (err) {
+      setAi((now) => ({ ...now, busy: null, errors: { [id]: readableError(err, "The action could not be undone.") } }));
+      return;
+    }
+    setAi((now) => ({ ...now, busy: null }));
+    await load();
+    void loadHistory(file);
   }
 
   async function create(input: NewFile) {
@@ -490,6 +533,7 @@ export function DeskPanel({ slug }: { slug: BusinessSlug }) {
             onCheckConflicts: (name) => checkConflicts(current.id, name || undefined),
             onTell: (text) => fromWindow(current, () => tellDeskClient(slug, current.id, text), "Sent in their chat."),
           } : null}
+          ai={jurisPrime ? { ...ai, onUndo: (id) => void undoAi(current, id), onRetry: () => loadAi(current) } : null}
           onSave={(fields: DeskFileFields) => fromWindow(current, () => updateDeskFile(slug, current.id, fields), "Saved.")}
           onMove={(to) =>
             void move(current.id, current.step, to)

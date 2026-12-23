@@ -77,8 +77,10 @@ type DocRow = {
   uploaded_by_employee_id: string | null;
   uploader: string | null;
   created_at: Date;
+  client_file_id?: string | null;
+  label?: string | null;
 };
-const DOC_FIELDS = `d.id, d.kind, d.file_name, d.mime, d.size_bytes, d.uploaded_by_employee_id, e.full_name as uploader, d.created_at`;
+const DOC_FIELDS = `d.id, d.kind, d.file_name, d.mime, d.size_bytes, d.uploaded_by_employee_id, e.full_name as uploader, d.created_at, d.client_file_id, d.label`;
 const toDocument = (r: DocRow, viewer: Viewer): CustomerDocument => ({
   id: r.id,
   kind: r.kind,
@@ -87,6 +89,9 @@ const toDocument = (r: DocRow, viewer: Viewer): CustomerDocument => ({
   sizeBytes: r.size_bytes,
   uploadedBy: r.uploader,
   createdAt: iso(r.created_at)!,
+  // Only the AI desk manager's documents (migration 139) carry these.
+  ...(r.client_file_id ? { clientFileId: r.client_file_id } : {}),
+  ...(r.label ? { label: r.label } : {}),
   canRemove: viewer.seesAll || (!!me(viewer) && r.uploaded_by_employee_id === me(viewer)),
 });
 const ownerColumn = (o: DocumentOwner) => (o.kind === "contact" ? "contact_id" : "unit_id");

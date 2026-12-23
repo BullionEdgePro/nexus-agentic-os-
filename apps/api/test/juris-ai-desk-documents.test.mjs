@@ -185,6 +185,7 @@ test("stores a passport photo and ticks it", db, async () => {
   assert.deepEqual(row.input, { before: { documentsIn: [] }, facts: { documentsIn: ["Passport"] } });
   const listed = await lib.listDocuments(LEGAL, SEES_ALL, { kind: "contact", id: c.contactId });
   assert.equal(listed.length, 1, "staff see it on the client");
+  assert.deepEqual([listed[0].clientFileId, listed[0].label], [c.file.id, "Passport"], "the file window reads which file and what it is");
 
   // Sent again: stored again, ticked once, nothing more logged.
   await send(LEGAL, c, deps);

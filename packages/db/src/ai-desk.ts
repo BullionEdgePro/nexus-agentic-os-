@@ -534,9 +534,11 @@ async function actionRows(organizationId: string, where: string, params: unknown
   });
 }
 
-/** The business's AI decisions since then, newest first. */
-export function aiActions(organizationId: string, opts: { since: Date; limit: number }): Promise<AiActionRow[]> {
-  return actionRows(organizationId, `and a.at >= $2 order by a.at desc, a.id limit $3`, [opts.since, opts.limit]);
+/** The business's AI decisions since then, newest first; one file's alone when `fileId` is given. */
+export function aiActions(organizationId: string, opts: { since: Date; limit: number; fileId?: string }): Promise<AiActionRow[]> {
+  const one = opts.fileId ? " and a.file_id = $4" : "";
+  const params = opts.fileId ? [opts.since, opts.limit, opts.fileId] : [opts.since, opts.limit];
+  return actionRows(organizationId, `and a.at >= $2${one} order by a.at desc, a.id limit $3`, params);
 }
 
 /** Hand-offs still waiting for a person, the oldest first. */

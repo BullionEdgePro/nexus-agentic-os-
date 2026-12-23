@@ -1,8 +1,17 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { isLawyerLane, LANES, type DeskConflictMatch, type DeskConflicts, type DeskFile, type DeskService } from "@nexus/shared";
-import type { DeskFileFields, DeskMove } from "@/lib/api";
+import {
+  isLawyerLane,
+  LANES,
+  type CustomerDocument,
+  type DeskConflictMatch,
+  type DeskConflicts,
+  type DeskFile,
+  type DeskService,
+} from "@nexus/shared";
+import type { AiDeskActionRow, DeskFileFields, DeskMove } from "@/lib/api";
+import { AiLine, aiTime } from "./ai-line";
 import { CardWindow } from "../../kit/card-window";
 import { MONEY_HELP, toAed } from "../workflow/board/add-card";
 import { aed } from "../workflow/board/board-card";
@@ -177,6 +186,83 @@ export type FileGrowth = {
   onTell: (text: string) => Promise<boolean>;
 };
 
+/**
+ * The AI desk manager's part of the window (23 Dec 2026), JurisPrime only: what
+ * it decided on this file and why, the documents it kept from WhatsApp, and Undo
+ * on its latest action. Any other desk passes none.
+ * Spec: docs/superpowers/specs/2026-12-23-juris-ai-desk-manager-design.md
+ */
+export type FileAi = {
+  /** This file's, newest first; null while they are asked for. */
+  actions: AiDeskActionRow[] | null;
+  /** The client's documents; null while asked for. */
+  documents: CustomerDocument[] | null;
+  problem: string;
+  documentsProblem?: string;
+  /** Why an Undo was refused, by action. */
+  errors: Record<string, string>;
+  busy: string | null;
+  onUndo: (id: string) => void;
+  onRetry: () => void;
+};
+
+function AiPart({ file, ai, canEdit }: { file: DeskFile; ai: FileAi; canEdit: boolean }) {
+  // Only the latest thing the AI did can be undone; a wait did nothing.
+  const latest = ai.actions?.find((a) => a.result === "done" && a.action !== "wait");
+  const kept = ai.documents?.filter((d) => d.clientFileId === file.id) ?? [];
+  return (
+    <section className="wf-window-part desk-ai">
+      <h3>AI desk manager</h3>
+      {file.conflictDecision ? (
+        <p dir="auto">
+          <b>
+            Conflict check: {file.conflictDecision}
+            {file.conflictDecidedByAi ? " (decided by the AI)" : ""}
+          </b>
+          {file.conflictReason ? <span> {file.conflictReason}</span> : null}
+        </p>
+      ) : null}
+      {ai.problem ? (
+        <p role="alert">
+          {ai.problem}{" "}
+          <button type="button" className="kit-pill quiet" onClick={ai.onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : ai.actions === null ? (
+        <p className="wf-board-empty">Loading what the AI did…</p>
+      ) : ai.actions.length === 0 ? (
+        <p className="wf-board-empty">The AI has done nothing on this file.</p>
+      ) : (
+        <ul>
+          {ai.actions.map((a) => (
+            <AiLine key={a.id} action={a} lane={file.lane} when={aiTime(a.at, true)} error={ai.errors[a.id]}>
+              {canEdit && a.id === latest?.id && !a.undoneAt ? (
+                <button type="button" className="kit-pill quiet" disabled={ai.busy === a.id} onClick={() => ai.onUndo(a.id)}>
+                  Undo
+                </button>
+              ) : null}
+            </AiLine>
+          ))}
+        </ul>
+      )}
+      {ai.documentsProblem ? <p className="wf-board-empty">{ai.documentsProblem}</p> : null}
+      {kept.length ? (
+        <>
+          <h4>Documents from WhatsApp</h4>
+          <ul>
+            {kept.map((d) => (
+              <li key={d.id} dir="auto">
+                <b>{d.label ?? "Not labelled"}</b> · {d.fileName}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 function conflictLine(m: DeskConflictMatch): string {
   const who = m.how === "client" ? `${m.name} is a client` : `${m.name} is the other party on a file`;
   const where = [m.business, m.laneName, m.step, m.openedOn ? `opened ${dayMonth(m.openedOn)}` : null, m.closed ? "closed" : null]
@@ -209,6 +295,7 @@ export function FileDetail({
   onCopy,
   onDismiss,
   growth = null,
+  ai = null,
 }: {
   file: DeskFile;
   /** The business's services; the picker offers the lane's active ones. */
@@ -233,6 +320,8 @@ export function FileDetail({
   onDismiss: () => void;
   /** JurisPrime only: the conflict search and Tell the client. */
   growth?: FileGrowth | null;
+  /** JurisPrime only: the AI desk manager's lines on this file. */
+  ai?: FileAi | null;
 }) {
   const lane = LANES[file.lane];
   const [draft, setDraft] = useState<FileDraft>(() => draftOf(file));
@@ -545,6 +634,8 @@ export function FileDetail({
             )}
           </section>
         ) : null}
+
+        {ai ? <AiPart file={file} ai={ai} canEdit={canEdit} /> : null}
 
         <section className="wf-window-part">
           <h3>History</h3>

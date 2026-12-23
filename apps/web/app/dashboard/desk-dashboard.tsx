@@ -18,6 +18,7 @@ import { Avatar } from "@/app/kit/avatar";
 import { CardHead, Empty, Info, Spark, aed, ago, duration, plural } from "./rem-dashboard";
 import { BusinessBrand } from "./business-brand";
 import { WhereClientsSection } from "./where-clients";
+import { AiDeskSection } from "./ai-desk-card";
 
 /**
  * Juris Prime's dashboard, REM style (19 Dec 2026): what needs you now, seven
@@ -92,6 +93,8 @@ export function DeskDashboardView(props: {
   onAutoRefresh?: (on: boolean) => void;
   /** Where clients come from (22 Dec 2026): a JurisPrime business's owner only. */
   growth?: ReactNode;
+  /** The AI desk manager (23 Dec 2026): the JurisPrime family only. */
+  aiDesk?: ReactNode;
 }) {
   const { data: d, now } = props;
   const [kind, setKind] = useState<DeskActivityKind | "all">("all");
@@ -167,6 +170,9 @@ export function DeskDashboardView(props: {
           </p>
         )}
       </section>
+
+      {/* ---- the AI desk manager: JurisPrime only ---- */}
+      {props.aiDesk ?? null}
 
       {/* ---- figures ---- */}
       <div className="dash-figs">
@@ -488,6 +494,7 @@ export function DeskDashboard({ slug, owner = false }: { slug: BusinessSlug; own
         onAutoRefresh={setAuto}
         // Ad spend and ad files are the owner's: never staff, "View as staff" or ABR's desk.
         growth={owner && inJurisPrimeFamily(slug) ? <WhereClientsSection slug={slug} /> : undefined}
+        aiDesk={inJurisPrimeFamily(slug) ? <AiDeskSection slug={slug} owner={owner} stamp={now.getTime()} /> : undefined}
       />
     </>
   );

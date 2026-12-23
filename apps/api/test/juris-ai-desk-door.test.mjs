@@ -360,3 +360,17 @@ test("the brief is yesterday's, in Dubai", db, async () => {
   assert.equal(brief.date, yesterday);
   assert.ok(Array.isArray(brief.waiting));
 });
+
+test("one file's AI actions come from any day, newest first; another business's or a bad id gives none", db, async () => {
+  const { file, action } = await moved();
+  await owner.query(`update ai_desk_actions set at = now() - interval '9 days' where id = $1`, [action]);
+  const other = await moved();
+  const res = await send("staff", "GET", `${LEGAL_AI}/actions?fileId=${file.id}`);
+  assert.equal(res.status, 200);
+  const { actions } = await res.json();
+  assert.deepEqual(actions.map((a) => a.id), [action]);
+  assert.equal(actions[0].model, null);
+  assert.deepEqual((await (await send("staff", "GET", `${LEGAL_AI}/actions?fileId=nonsense`)).json()).actions, []);
+  const sister = await (await send("admin", "GET", `/juris-prime/desk/ai/actions?fileId=${other.file.id}`)).json();
+  assert.deepEqual(sister.actions, []);
+});

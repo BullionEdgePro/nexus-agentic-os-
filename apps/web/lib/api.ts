@@ -4816,3 +4816,60 @@ export function cancelMyBayutRequest(slug: BusinessSlug): Promise<MyBayut> {
 export function declineBayutRequest(slug: BusinessSlug, employeeId: string): Promise<PortalSettingsData> {
   return request(`/api/organizations/${slug}/workflow-board/portal-settings/bayut/requests/${encodeURIComponent(employeeId)}`, { method: "DELETE" });
 }
+
+/** The AI desk manager (23 Dec 2026), the JurisPrime family only. */
+export type AiDeskMode = "off" | "watch" | "act";
+export type AiDeskActionRow = {
+  id: string;
+  fileId: string | null;
+  action: import("@nexus/shared").AiAction;
+  input: Record<string, unknown>;
+  reason: string;
+  confidence: "high" | "medium" | "low";
+  result: "done" | "refused" | "handed" | "failed" | "watched";
+  refusedWhy: string | null;
+  model: null;
+  at: string;
+  undoneAt: string | null;
+  resolvedAt: string | null;
+  clientName: string | null;
+  lane: import("@nexus/shared").LaneId | null;
+};
+/** Yesterday, in Dubai, as the server's morning brief gives it. */
+export type AiDeskBrief = {
+  date: string;
+  newLeads: number;
+  leadsBySource: { source: string; count: number }[];
+  moved: number;
+  closed: number;
+  conflicts: number;
+  stuck: number;
+  unpaidQuotes: { count: number; aed: number };
+  needsPerson: number;
+  waiting: { clientName: string | null; reason: string }[];
+  aiMessages: number;
+  bestAd: { name: string; paidClients: number } | null;
+  would: { moved: number; closed: number; conflicts: number; messages: number; handOffs: number };
+};
+export function getAiDeskMode(slug: BusinessSlug): Promise<{ mode: AiDeskMode }> {
+  return request(`/api/organizations/${slug}/desk/ai/mode`);
+}
+export function setAiDeskMode(slug: BusinessSlug, mode: AiDeskMode): Promise<{ mode: AiDeskMode }> {
+  return request(`/api/organizations/${slug}/desk/ai/mode`, { method: "PUT", body: JSON.stringify({ mode }) });
+}
+/** Today's actions; with a file's id, that file's from any day. */
+export function getAiDeskActions(slug: BusinessSlug, fileId?: string): Promise<{ actions: AiDeskActionRow[] }> {
+  return request(`/api/organizations/${slug}/desk/ai/actions${fileId ? `?fileId=${encodeURIComponent(fileId)}` : ""}`);
+}
+export function undoAiDeskAction(slug: BusinessSlug, id: string): Promise<{ undone: true }> {
+  return request(`/api/organizations/${slug}/desk/ai/actions/${id}/undo`, { method: "POST" });
+}
+export function getAiNeedsPerson(slug: BusinessSlug): Promise<{ items: AiDeskActionRow[] }> {
+  return request(`/api/organizations/${slug}/desk/ai/needs-person`);
+}
+export function resolveAiNeedsPerson(slug: BusinessSlug, id: string): Promise<{ resolved: true }> {
+  return request(`/api/organizations/${slug}/desk/ai/needs-person/${id}/resolve`, { method: "POST" });
+}
+export function getAiDeskBrief(slug: BusinessSlug): Promise<{ brief: AiDeskBrief | null }> {
+  return request(`/api/organizations/${slug}/desk/ai/brief`);
+}

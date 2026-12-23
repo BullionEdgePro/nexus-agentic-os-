@@ -101,12 +101,14 @@ jurisAiDeskRoute.put("/:slug/desk/ai/mode", async (c) => {
   return c.json({ mode });
 });
 
-/** Today's, by the Dubai day. */
+/** Today's, by the Dubai day; with ?fileId=, that file's from any day, for its window. */
 jurisAiDeskRoute.get("/:slug/desk/ai/actions", async (c) => {
   const w = await family(c);
   if (!w.organization) return w.answer;
-  const since = new Date(`${dubaiDay(new Date())}T00:00:00+04:00`);
-  const actions = await aiActions(w.organization.id, { since, limit: 200 });
+  const fileId = c.req.query("fileId");
+  if (fileId !== undefined && !UUID.test(fileId)) return c.json({ actions: [] });
+  const since = fileId ? new Date(0) : new Date(`${dubaiDay(new Date())}T00:00:00+04:00`);
+  const actions = await aiActions(w.organization.id, { since, limit: fileId ? 50 : 200, fileId });
   return c.json({ actions: actions.map(forScreen) });
 });
 

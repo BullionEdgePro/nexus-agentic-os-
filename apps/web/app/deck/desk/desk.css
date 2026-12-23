@@ -120,3 +120,14 @@
 .desk-svc-check { flex-direction: row !important; align-items: center; }
 .desk-svc-problem { margin: 0; color: var(--ink); font-size: 13px; }
 .desk-svc-actions { display: flex; gap: 8px; }
+
+/* The AI desk manager's lines in a file's window (23 Dec 2026). */
+.desk-ai { font-size: 13.5px; }
+.desk-ai p { margin: 4px 0; }
+.desk-ai h4 { margin: 10px 0 0; font-size: 13.5px; }
+.desk-ai ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.desk-ai .ai-line { padding: 8px 10px; border-radius: var(--r); background: var(--pebble); color: var(--ink); }
+.desk-ai .ai-line-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.desk-ai .ai-line-head .dash-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--hairline); background: var(--paper); color: var(--ink); }
+.desk-ai .ai-line-head time { margin-left: auto; font-size: 12px; opacity: .7; }
+.desk-ai .ai-line-error { font-weight: 700; }
