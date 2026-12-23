@@ -178,7 +178,23 @@ test("the prompt names the never-rules", async () => {
   for (const word of ["assign", "conflict_decision", "send_quote", "wait", "We are working out your company setup requirements.", "no_response"]) {
     assert.ok(system.includes(word), word);
   }
+  // When it may not message: without these a refused pick becomes a hand-off.
+  for (const rule of [
+    "choose wait (with lookAgainAfter where sensible) instead of message_client or send_quote",
+    "optedOut is true",
+    "windowOpen is false",
+    "aiMessagesToday is 1 or more",
+    "aiMessagesThisStep is 4 or more",
+    "aiMessagesBusinessLastHour is 30 or more",
+    "between 21:00 and 09:00 Dubai time",
+    'A notice (messageKind "conflict" or "abr") is not held by aiMessagesToday or aiMessagesThisStep',
+  ]) {
+    assert.ok(system.includes(rule), rule);
+  }
   assert.ok(prompt.includes("2026-12-23"));
+  // 08:00 UTC is 12:00 in Dubai.
+  assert.ok(prompt.includes("12:00"));
+  assert.equal(JSON.parse(prompt.slice(prompt.indexOf("{"))).aiMessagesBusinessLastHour, 0);
   assert.ok(prompt.includes("I want to open a company"));
 });
 
