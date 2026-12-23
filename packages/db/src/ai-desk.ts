@@ -377,6 +377,67 @@ export async function recordAiAction(
   });
 }
 
+/**
+ * The file as it stands now: the runner's last look before it acts, after the
+ * model has been asked. A person, or an undo, may have got there first. Null
+ * when the file is not this business's.
+ */
+export async function aiFileNow(
+  organizationId: string,
+  fileId: string
+): Promise<{
+  contactId: string;
+  closed: boolean;
+  aiPausedUntil: string | null;
+  aiHoldUntil: string | null;
+  openHandOff: boolean;
+  dueOn: string | null;
+  /** The conflict decision on the file is the AI's own. */
+  conflictByAi: boolean;
+  /** The AI has closed this file before (a person may have reopened it since). */
+  aiClosedBefore: boolean;
+} | null> {
+  return withServingTenant(organizationId, async () => {
+    if (!(await familySlug(organizationId))) return null;
+    const { rows } = await getPool().query(
+      `select f.contact_id, f.closed_at is not null as closed, f.ai_paused_until, f.ai_hold_until, f.due_on::text as due_on,
+              f.conflict_decided_by_ai as conflict_by_ai,
+              exists (select 1 from ai_desk_actions c
+                       where c.organization_id = $1 and c.file_id = f.id and c.action = 'close' and c.result = 'done') as ai_closed_before,
+              exists (select 1 from ai_desk_actions h
+                       where h.organization_id = $1 and h.file_id = f.id
+                         and h.action = 'hand_to_person' and h.result = 'handed' and h.resolved_at is null) as open_hand_off
+         from client_files f where f.organization_id = $1 and f.id = $2`,
+      [organizationId, fileId]
+    );
+    const r = rows[0] as Row | undefined;
+    if (!r) return null;
+    return {
+      contactId: String(r.contact_id),
+      closed: Boolean(r.closed),
+      aiPausedUntil: isoOrNull(r.ai_paused_until),
+      aiHoldUntil: isoOrNull(r.ai_hold_until),
+      openHandOff: Boolean(r.open_hand_off),
+      dueOn: str(r.due_on),
+      conflictByAi: Boolean(r.conflict_by_ai),
+      aiClosedBefore: Boolean(r.ai_closed_before),
+    };
+  });
+}
+
+/** Whether the AI has already told this file's client a notice of this kind (a conflict, or passed to ABR). */
+export async function aiNoticeSent(organizationId: string, fileId: string, kind: "conflict" | "abr"): Promise<boolean> {
+  return withServingTenant(organizationId, async () => {
+    if (!(await familySlug(organizationId))) return false;
+    const { rowCount } = await getPool().query(
+      `select 1 from ai_desk_actions
+        where organization_id = $1 and file_id = $2 and result = 'done' and input->>'messageKind' = $3 limit 1`,
+      [organizationId, fileId, kind]
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
 // $1 is the business.
 const ACTION_SELECT = `
   select a.id, a.file_id, a.action, a.input, a.reason, a.confidence, a.result, a.refused_why, a.model, a.at, a.undone_at,

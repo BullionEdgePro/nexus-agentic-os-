@@ -1,0 +1,672 @@
+/**
+ * The AI desk manager's runner (23 Dec 2026): one file, end to end. It takes
+ * the lock, reads the facts, asks the model, checks the answer in code, acts or
+ * hands to a person, and logs it. The model, the reply judge and the send are
+ * stubs here: no real model call, no WhatsApp.
+ *
+ * Real database: set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL (139 applied),
+ * run with --test-concurrency=1 and --experimental-test-module-mocks.
+ * Spec: docs/superpowers/specs/2026-12-23-juris-ai-desk-manager-design.md
+ */
+import { test, before, after, beforeEach, mock } from "node:test";
+import assert from "node:assert/strict";
+
+const OWNER_URL = process.env.AUDIT_TEST_OWNER_URL;
+const APP_URL = process.env.AUDIT_TEST_APP_URL;
+const db = { skip: !(OWNER_URL && APP_URL) && "set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL" };
+
+// What the runner logs, read back by the tests.
+const logged = [];
+const note = (level) => (obj, msg) => logged.push({ level, obj, msg });
+mock.module(new URL("../src/lib/logger.ts", import.meta.url), {
+  exports: { logger: { error: note("error"), warn: note("warn"), info: note("info"), debug: note("debug") } },
+});
+// sendAsAi's own test goes through the real "Tell the client" door; WhatsApp itself is never reached.
+const whatsapp = [];
+mock.module(new URL("../src/lib/whatsapp-client.ts", import.meta.url), {
+  exports: {
+    sendWhatsAppText: async (phoneNumberId, to, body) => {
+      whatsapp.push({ phoneNumberId, to, body });
+      return `wamid.AIR${whatsapp.length}`;
+    },
+    sendWhatsAppTemplate: async () => null,
+  },
+});
+mock.module(new URL("../src/lib/pubsub.ts", import.meta.url), {
+  exports: { publishInboxEvent: async () => {} },
+});
+
+const id = (n) => `16000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const STAFF_A = id(11);
+const STAFF_B = id(12);
+const ADMIN = id(14);
+const SVC_FIXED = id(21);
+const SVC_RANGE = id(22);
+const admin = { adminId: ADMIN };
+const NUMBER = "916000";
+const PHONE = (n) => `9715066600${String(n).padStart(2, "0")}`;
+
+let owner;
+let dbTurn;
+let lib;
+let runner;
+let aiSend;
+let LEGAL; // juris-prime-legal
+let PRIME; // juris-prime
+const createdOrgs = [];
+const contacts = [];
+
+/** 12:00 in Dubai today: inside the hours the AI may message. */
+const DAY = () => {
+  const d = new Date();
+  d.setUTCHours(8, 0, 0, 0);
+  return d;
+};
+
+async function contact(org, n, name, over = {}) {
+  const { rows } = await owner.query(
+    `insert into contacts (organization_id, wa_id, display_name, owner_employee_id) values ($1, $2, $3, $4) returning id`,
+    [org, PHONE(n), name, over.owner ?? null]
+  );
+  contacts.push(rows[0].id);
+  return rows[0].id;
+}
+
+/** A client of `org` with a file on `lane`, then put where the test needs it (by the owner, so no person's hold is set). */
+async function opened(org, lane, n, name, set = {}) {
+  const contactId = await contact(org, n, name ?? `AIR Client ${n}`, set);
+  const made = await lib.openFile(org, admin, { contactId, lane, ...(set.serviceId ? { serviceId: set.serviceId } : {}) });
+  const f = made.file;
+  await owner.query(
+    `update client_files set step = coalesce($2, step), other_party = coalesce($3, other_party),
+            assigned_employee_id = coalesce($4, assigned_employee_id), ai_hold_until = null
+      where id = $1`,
+    [f.id, set.step ?? null, set.otherParty ?? null, set.assignee ?? null]
+  );
+  return { id: f.id, contactId };
+}
+
+/** A WhatsApp chat at `org` whose client wrote an hour ago: the 24 hours are open. */
+async function chat(org, contactId, body = "Any news on my file?") {
+  const { rows } = await owner.query(
+    `insert into conversations (organization_id, contact_id, channel) values ($1, $2, 'whatsapp') returning id`,
+    [org, contactId]
+  );
+  await owner.query(
+    `insert into messages (organization_id, conversation_id, contact_id, direction, sender_type, body, created_at)
+     values ($1, $2, $3, 'inbound', 'contact', $4, now() - interval '1 hour')`,
+    [org, rows[0].id, contactId, body]
+  );
+  return rows[0].id;
+}
+
+const mode = (org, m) => owner.query(`update organizations set ai_desk_manager = $2 where id = $1`, [org, m]);
+const file = async (fileId) => (await owner.query(`select * from client_files where id = $1`, [fileId])).rows[0];
+const rows = async (fileId) =>
+  (
+    await owner.query(
+      `select action, result, input, reason, confidence, refused_why, model from ai_desk_actions where file_id = $1 order by at, id`,
+      [fileId]
+    )
+  ).rows;
+const tasks = async (contactId) => (await owner.query(`select employee_id, title, notes from tasks where contact_id = $1`, [contactId])).rows;
+
+/** Stubs for everything that would leave the building. */
+function stubs(over = {}) {
+  const calls = { decide: 0, conflictJudge: 0, judged: [], sent: [] };
+  const answer = over.answer === undefined ? { action: "wait", reason: "Nothing to do.", confidence: "high" } : over.answer;
+  const deps = {
+    decide: async (facts) => {
+      calls.decide++;
+      if (over.decide) return over.decide(facts);
+      return answer === null ? null : { decision: answer, model: "claude-test-model" };
+    },
+    conflictJudge: async () => {
+      calls.conflictJudge++;
+      return over.judgement ?? null;
+    },
+    judge: async (input) => {
+      calls.judged.push(input);
+      return over.flag ? { piiFlagged: true, hallucinationRisk: "low", notes: "PII" } : { piiFlagged: false, hallucinationRisk: "low" };
+    },
+    send: async (input) => {
+      calls.sent.push(input);
+      return { sent: true };
+    },
+  };
+  return { calls, deps };
+}
+
+before(async () => {
+  if (db.skip) return;
+  const pg = (await import("pg")).default;
+  owner = new pg.Pool({ connectionString: OWNER_URL });
+  dbTurn = await owner.connect();
+  await dbTurn.query("select pg_advisory_lock(20261201)");
+  const { rows: made } = await owner.query(
+    `insert into organizations (id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id, timezone)
+     values ($1, 'juris-prime-legal', 'AIR Legal', $3, '816000', 'Asia/Dubai'),
+            ($2, 'juris-prime', 'AIR Prime', $3, '816000', 'Asia/Dubai')
+     on conflict (slug) do nothing returning id`,
+    [id(1), id(2), NUMBER]
+  );
+  createdOrgs.push(...made.map((r) => r.id));
+  const orgs = (await owner.query(`select id, slug from organizations where slug in ('juris-prime-legal', 'juris-prime')`)).rows;
+  [LEGAL, PRIME] = ["juris-prime-legal", "juris-prime"].map((slug) => orgs.find((r) => r.slug === slug).id);
+  await owner.query(`delete from contacts where wa_id like '9715066600%'`);
+  await owner.query(`delete from employees where id in ($1, $2)`, [STAFF_A, STAFF_B]);
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, is_active) values ($1, $3, 'AIR1', 'Aisha', true), ($2, $3, 'AIR2', 'Badr', true)`,
+    [STAFF_A, STAFF_B, LEGAL]
+  );
+  await owner.query(`delete from admins where id = $1`, [ADMIN]);
+  await owner.query(`insert into admins (id, email, full_name, password_hash, is_active) values ($1, 'air-admin@localhost.test', 'AIR Admin', 'x', true)`, [ADMIN]);
+  await owner.query(`delete from desk_services where id in ($1, $2)`, [SVC_FIXED, SVC_RANGE]);
+  await owner.query(
+    `insert into desk_services (id, organization_id, lane, name, fee_kind, fee_from_aed, fee_to_aed, documents) values
+       ($1, $3, 'visa', 'AIR Family visa', 'fixed', 1500, null, '{Passport,Photo}'),
+       ($2, $3, 'setup', 'AIR Mainland setup', 'range', 9000, 15000, '{Passport}')`,
+    [SVC_FIXED, SVC_RANGE, LEGAL]
+  );
+  process.env.DATABASE_URL = APP_URL;
+  lib = await import("@nexus/db");
+  runner = await import("../src/services/ai-desk-runner.ts");
+  aiSend = await import("../src/lib/ai-send.ts");
+});
+
+after(async () => {
+  if (db.skip) return;
+  await mode(LEGAL, "off");
+  await mode(PRIME, "off");
+  await owner.query(`delete from tasks where contact_id = any($1::uuid[])`, [contacts]);
+  await owner.query(`delete from conversations where contact_id = any($1::uuid[])`, [contacts]);
+  // Contacts take their files, and the files their AI log, with them.
+  await owner.query(`delete from contacts where id = any($1::uuid[])`, [contacts]);
+  await owner.query(`delete from desk_services where id in ($1, $2)`, [SVC_FIXED, SVC_RANGE]);
+  await owner.query(`delete from employees where id in ($1, $2)`, [STAFF_A, STAFF_B]);
+  await owner.query(`delete from admins where id = $1`, [ADMIN]);
+  if (createdOrgs.length) await owner.query(`delete from organizations where id = any($1::uuid[])`, [createdOrgs]);
+  await dbTurn.query("select pg_advisory_unlock(20261201)");
+  dbTurn.release();
+  await owner.end();
+  await lib.getPool().end();
+});
+
+beforeEach(async () => {
+  logged.length = 0;
+  whatsapp.length = 0;
+  if (!db.skip) await mode(LEGAL, "act");
+});
+
+const move = { action: "move", to: "B2", reason: "Requirements are in.", confidence: "high" };
+
+test("off at run time does nothing", db, async () => {
+  const f = await opened(LEGAL, "setup", 1);
+  await mode(LEGAL, "off");
+  const { calls, deps } = stubs({ answer: move });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "skipped" });
+  assert.equal(calls.decide, 0);
+  assert.deepEqual(await rows(f.id), []);
+  assert.equal((await file(f.id)).step, "B1");
+});
+
+test("watch records would-do and changes nothing", db, async () => {
+  const f = await opened(LEGAL, "setup", 2);
+  await mode(LEGAL, "watch");
+  const { calls, deps } = stubs({ answer: move });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "watched", action: "move" });
+  assert.equal((await file(f.id)).step, "B1", "nothing moved");
+  const [row] = await rows(f.id);
+  assert.equal(row.result, "watched");
+  assert.equal(row.action, "move");
+  assert.deepEqual(row.input.decision, move);
+  assert.equal(row.model, "claude-test-model");
+
+  // A message in watch mode is judged by no one and sent to no one.
+  const g = await opened(LEGAL, "visa", 3, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, g.contactId);
+  const msg = stubs({ answer: { action: "message_client", message: "Please send your passport.", messageKind: "documents", reason: "Docs missing.", confidence: "high" } });
+  assert.equal((await runner.manageFile(LEGAL, g.id, DAY(), msg.deps)).result, "watched");
+  assert.equal(msg.calls.sent.length, 0);
+  assert.equal(msg.calls.judged.length, 0);
+});
+
+test("act moves the file and logs done", db, async () => {
+  const f = await opened(LEGAL, "setup", 4);
+  const { deps } = stubs({ answer: move });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "done", action: "move" });
+  const now = await file(f.id);
+  assert.equal(now.step, "B2");
+  assert.equal(now.updated_by_ai, true);
+  assert.equal(now.ai_hold_until, null, "the AI's own move holds nothing off");
+  const moves = (await owner.query(`select kind, from_step, to_step, by_ai from client_file_moves where file_id = $1 and kind = 'move'`, [f.id])).rows;
+  assert.deepEqual(moves, [{ kind: "move", from_step: "B1", to_step: "B2", by_ai: true }]);
+  const [row] = await rows(f.id);
+  assert.deepEqual([row.action, row.result, row.model, row.reason], ["move", "done", "claude-test-model", "Requirements are in."]);
+  assert.deepEqual(row.input, { from: "B1", to: "B2" });
+});
+
+test("stale decision is refused and sends nothing", db, async () => {
+  // Moved behind the AI's back between the facts and the act, with no hold: moveFile's own `from` refuses.
+  const f = await opened(LEGAL, "setup", 5);
+  const { calls, deps } = stubs({
+    decide: async () => {
+      await owner.query(`update client_files set step = 'B2' where id = $1`, [f.id]);
+      return { decision: move, model: "claude-test-model" };
+    },
+  });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "refused", action: "move" });
+  assert.equal(calls.sent.length, 0);
+  const [row] = await rows(f.id);
+  assert.equal(row.result, "refused");
+  assert.match(row.refused_why, /moved since.*B2/);
+  assert.equal((await file(f.id)).step, "B2");
+
+  // A person's move sets their hold: the last look before acting stands the AI down (ruling 2).
+  const g = await opened(LEGAL, "visa", 6, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, g.contactId);
+  const staffMoves = stubs({
+    decide: async () => {
+      await lib.moveFile(LEGAL, { employeeId: STAFF_A }, g.id, { from: "V1", to: "V2" });
+      return { decision: { action: "message_client", message: "We have your enquiry.", messageKind: "step_update", reason: "Update.", confidence: "high" }, model: "m" };
+    },
+  });
+  assert.deepEqual(await runner.manageFile(LEGAL, g.id, new Date(Date.now() + 60_000), staffMoves.deps), { result: "refused", action: "message_client" });
+  assert.equal(staffMoves.calls.sent.length, 0);
+  assert.equal((await rows(g.id))[0].refused_why, "stood down");
+
+  // An undo racing the run pauses the file: stood down too.
+  const h = await opened(LEGAL, "setup", 7);
+  const undone = stubs({
+    decide: async () => {
+      await owner.query(`update client_files set ai_paused_until = now() + interval '48 hours' where id = $1`, [h.id]);
+      return { decision: move, model: "m" };
+    },
+  });
+  assert.equal((await runner.manageFile(LEGAL, h.id, new Date(), undone.deps)).result, "refused");
+  assert.equal((await file(h.id)).step, "B1");
+});
+
+test("two runs on one file act once", db, async () => {
+  const f = await opened(LEGAL, "setup", 8);
+  const { calls, deps } = stubs({
+    decide: async () => {
+      await new Promise((r) => setTimeout(r, 400));
+      return { decision: move, model: "m" };
+    },
+  });
+  const results = await Promise.all([runner.manageFile(LEGAL, f.id, new Date(), deps), runner.manageFile(LEGAL, f.id, new Date(), deps)]);
+  assert.deepEqual(results.map((r) => r.result).sort(), ["done", "skipped"]);
+  assert.equal(calls.decide, 1);
+  assert.equal((await rows(f.id)).length, 1);
+  assert.equal((await file(f.id)).step, "B2");
+});
+
+test("a stood-down file is skipped before the model: no row, no call, no hand-off", db, async () => {
+  const cases = [
+    ["closed", (fid) => owner.query(`update client_files set closed_at = now(), closed_reason = 'lost' where id = $1`, [fid])],
+    ["paused", (fid) => owner.query(`update client_files set ai_paused_until = now() + interval '1 day' where id = $1`, [fid])],
+    ["held", (fid) => owner.query(`update client_files set ai_hold_until = now() + interval '30 minutes' where id = $1`, [fid])],
+    [
+      "handover",
+      async (fid, contactId) => {
+        const conversation = await chat(LEGAL, contactId);
+        await owner.query(`update conversations set is_human_handoff = true where id = $1`, [conversation]);
+      },
+    ],
+    ["hand-off", (fid) => lib.recordAiAction(LEGAL, { fileId: fid, action: "hand_to_person", input: {}, reason: "x", confidence: "low", result: "handed" })],
+  ];
+  let n = 20;
+  for (const [what, standDown] of cases) {
+    const f = await opened(LEGAL, "setup", n++);
+    await standDown(f.id, f.contactId);
+    const before = (await rows(f.id)).length;
+    const { calls, deps } = stubs({ answer: move });
+    assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "skipped" }, what);
+    assert.equal(calls.decide, 0, what);
+    assert.equal((await rows(f.id)).length, before, what);
+  }
+});
+
+test("unsure becomes a hand-off task", db, async () => {
+  const f = await opened(LEGAL, "setup", 30, "AIR Unsure Client", { assignee: STAFF_A });
+  const { deps } = stubs({ answer: { ...move, confidence: "low", reason: "Not sure the requirements are complete." } });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "handed", action: "hand_to_person" });
+  assert.equal((await file(f.id)).step, "B1");
+  const [row] = await rows(f.id);
+  assert.deepEqual([row.action, row.result, row.refused_why], ["hand_to_person", "handed", "The AI is unsure."]);
+  assert.match(row.reason, /Not sure the requirements/);
+  assert.equal(row.input.decision.action, "move");
+  const [task] = await tasks(f.contactId);
+  assert.equal(task.employee_id, STAFF_A);
+  assert.match(task.title, /AIR Unsure Client/);
+  assert.match(task.notes, /unsure/);
+  // It now waits for a person: the next run does not look.
+  const again = stubs({ answer: move });
+  assert.equal((await runner.manageFile(LEGAL, f.id, new Date(), again.deps)).result, "skipped");
+  assert.equal(again.calls.decide, 0);
+
+  // No usable answer, and nobody assigned: the "AI needs a person" row alone.
+  const g = await opened(LEGAL, "setup", 31);
+  const none = stubs({ answer: null });
+  assert.equal((await runner.manageFile(LEGAL, g.id, new Date(), none.deps)).result, "handed");
+  const [h] = await rows(g.id);
+  assert.deepEqual([h.action, h.result, h.reason, h.model], ["hand_to_person", "handed", "The model gave no usable answer.", null]);
+  assert.deepEqual(await tasks(g.contactId), []);
+
+  // The model's own hand-off keeps its reason.
+  const k = await opened(LEGAL, "setup", 32);
+  const own = stubs({ answer: { action: "hand_to_person", reason: "The client asked for a call.", confidence: "high" } });
+  assert.equal((await runner.manageFile(LEGAL, k.id, new Date(), own.deps)).result, "handed");
+  const [m] = await rows(k.id);
+  assert.deepEqual([m.reason, m.refused_why, m.model], ["The client asked for a call.", null, "claude-test-model"]);
+});
+
+test("a judge-flagged message is held and handed", db, async () => {
+  const f = await opened(LEGAL, "visa", 33, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, f.contactId);
+  const { calls, deps } = stubs({
+    flag: true,
+    answer: { action: "message_client", message: "Please send your passport and photo.", messageKind: "documents", reason: "Docs missing.", confidence: "high" },
+  });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "handed", action: "hand_to_person" });
+  assert.equal(calls.judged.length, 1);
+  assert.equal(calls.judged[0].draftReply, "Please send your passport and photo.");
+  assert.equal(calls.sent.length, 0);
+  const [row] = await rows(f.id);
+  assert.deepEqual([row.action, row.result, row.refused_why], ["hand_to_person", "handed", "The reply judge held this message."]);
+
+  // Passed, it goes out as the AI and is logged with its kind.
+  const g = await opened(LEGAL, "visa", 34, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, g.contactId);
+  const ok = stubs({ answer: { action: "message_client", message: "Please send your passport.", messageKind: "documents", reason: "Docs missing.", confidence: "high" } });
+  assert.deepEqual(await runner.manageFile(LEGAL, g.id, DAY(), ok.deps), { result: "done", action: "message_client" });
+  assert.equal(ok.calls.sent.length, 1);
+  assert.deepEqual(ok.calls.sent[0].sender, { id: null, name: "AI", employeeId: null });
+  assert.equal(ok.calls.sent[0].senderType, "ai_agent");
+  const [done] = await rows(g.id);
+  assert.deepEqual(done.input, { messageKind: "documents", message: "Please send your passport." });
+});
+
+test("a strict conflict closes the file and sends the conflict wording without naming anyone", db, async () => {
+  // The other party is a client of the sister business.
+  await contact(PRIME, 40, "AIR Zubair Qasimi");
+  const f = await opened(LEGAL, "legal", 41, "AIR Lina Client", { step: "L3", otherParty: "air zubair qasimi" });
+  await chat(LEGAL, f.contactId);
+  const { calls, deps } = stubs();
+  const result = await runner.manageFile(LEGAL, f.id, DAY(), deps);
+  assert.equal(result.result, "done");
+  assert.equal(calls.decide, 0, "code decides a strict conflict");
+  assert.equal(calls.conflictJudge, 0);
+
+  const now = await file(f.id);
+  assert.deepEqual([now.conflict_decision, now.conflict_decided_by_ai, now.closed_reason], ["conflict", true, "conflict"]);
+  assert.ok(now.conflict_checked_at && now.closed_at);
+  const logged = await rows(f.id);
+  assert.deepEqual(logged.map((r) => [r.action, r.result]), [["conflict_decision", "done"], ["close", "done"]]);
+  assert.deepEqual(logged[0].input, {
+    before: { conflictDecision: null, conflictReason: null },
+    decision: "conflict",
+    reason: "The other party has the same full name as one of our clients.",
+  });
+  assert.equal(logged[1].input.messageKind, "conflict");
+
+  assert.equal(calls.sent.length, 1);
+  const text = calls.sent[0].text;
+  assert.equal(logged[1].input.message, text);
+  assert.equal(calls.sent[0].allowClosed, true, "sent after the close");
+  assert.match(text, /unable to act for you on this matter/);
+  assert.doesNotMatch(text, /zubair|qasimi|lina/i);
+  assert.doesNotMatch(text, /conflict/i, "never says why");
+
+  // A person reopens it: the AI leaves it alone, even once its pause is over.
+  assert.equal((await lib.reopenFile(LEGAL, admin, f.id)).step, "L3");
+  await owner.query(`update client_files set ai_paused_until = null, ai_hold_until = null where id = $1`, [f.id]);
+  const reopened = stubs();
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), reopened.deps), { result: "skipped" });
+  assert.equal((await file(f.id)).closed_at, null);
+  assert.equal(reopened.calls.sent.length + reopened.calls.decide, 0);
+});
+
+test("a conflict whose close did not land is closed on the next run, and the notice is never sent twice", db, async () => {
+  const f = await opened(LEGAL, "legal", 67, null, { step: "L3", otherParty: "AIR Someone Else" });
+  await chat(LEGAL, f.contactId);
+  // The decision landed; the close did not.
+  await lib.setConflictDecision(LEGAL, { ai: true }, f.id, { decision: "conflict", reason: "Same person." });
+  const { calls, deps } = stubs();
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "close" });
+  assert.equal(calls.decide, 0);
+  assert.equal((await file(f.id)).closed_reason, "conflict");
+  assert.equal(calls.sent.length, 1);
+
+  // Told already (an earlier notice on the file): closed, nothing sent again.
+  const g = await opened(LEGAL, "legal", 68, null, { step: "L3", otherParty: "AIR Someone Else" });
+  await chat(LEGAL, g.contactId);
+  await lib.recordAiAction(LEGAL, { fileId: g.id, action: "message_client", input: { messageKind: "conflict", message: "x" }, reason: "x", confidence: "high", result: "done" });
+  await lib.setConflictDecision(LEGAL, { ai: true }, g.id, { decision: "conflict", reason: "Same person." });
+  const told = stubs();
+  assert.equal((await runner.manageFile(LEGAL, g.id, DAY(), told.deps)).result, "done");
+  assert.equal((await file(g.id)).closed_reason, "conflict");
+  assert.equal(told.calls.sent.length, 0, "the notice is not sent twice");
+  assert.deepEqual((await rows(g.id)).at(-1).input, { closeReason: "conflict" });
+
+  // A person's own conflict decision is theirs: the AI does not close the file.
+  const h = await opened(LEGAL, "legal", 69, null, { step: "L3", otherParty: "AIR Someone Else" });
+  await lib.setConflictDecision(LEGAL, admin, h.id, { decision: "conflict", reason: "Checked by hand." });
+  const person = stubs();
+  assert.deepEqual(await runner.manageFile(LEGAL, h.id, DAY(), person.deps), { result: "skipped" });
+  assert.equal((await file(h.id)).closed_at, null);
+});
+
+test("conflict step: no matches is clear; the model settles only what it is sure of", db, async () => {
+  // Nobody in the family has this name: clear, one row, and the next run moves on normally.
+  const f = await opened(LEGAL, "legal", 42, "AIR Hana Client", { step: "L3", otherParty: "Xqv Nobody Holdings" });
+  const { calls, deps } = stubs();
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "done", action: "conflict_decision" });
+  assert.equal(calls.conflictJudge, 0);
+  assert.equal((await file(f.id)).conflict_decision, "clear");
+  assert.equal((await file(f.id)).closed_at, null);
+  const [row] = await rows(f.id);
+  assert.deepEqual(row.input, { before: { conflictDecision: null, conflictReason: null }, decision: "clear", reason: "No matches in the family's files" });
+
+  // A near match (not the same full name): the model's judgement.
+  await contact(PRIME, 43, "AIR Rashid Bakr");
+  const near = async (n, judgement) => {
+    const g = await opened(LEGAL, "legal", n, `AIR Near ${n}`, { step: "L3", otherParty: "AIR Rashid Bakr Trading" });
+    await chat(LEGAL, g.contactId);
+    const s = stubs({ judgement });
+    const out = await runner.manageFile(LEGAL, g.id, DAY(), s.deps);
+    assert.equal(s.calls.conflictJudge, 1);
+    return { out, file: await file(g.id), rows: await rows(g.id), sent: s.calls.sent };
+  };
+  const conflict = await near(44, { conflict: true, reason: "Same company.", confidence: "medium" });
+  assert.deepEqual([conflict.file.conflict_decision, conflict.file.closed_reason], ["conflict", "conflict"]);
+  assert.deepEqual(conflict.rows.map((r) => r.action), ["conflict_decision", "close"]);
+  const clear = await near(45, { conflict: false, reason: "Different people.", confidence: "high" });
+  assert.deepEqual([clear.file.conflict_decision, clear.file.closed_at], ["clear", null]);
+  for (const [n, judgement] of [
+    [46, { conflict: false, reason: "Probably different.", confidence: "medium" }],
+    [47, { conflict: true, reason: "Maybe.", confidence: "low" }],
+    [48, null],
+  ]) {
+    const unsure = await near(n, judgement);
+    assert.equal(unsure.out.result, "handed", JSON.stringify(judgement));
+    assert.equal(unsure.file.conflict_checked_at, null, "nothing recorded");
+    assert.deepEqual(unsure.rows.map((r) => [r.action, r.result]), [["hand_to_person", "handed"]]);
+    assert.equal(unsure.sent.length, 0);
+  }
+});
+
+test("passed to ABR: closed, the client told once that a partner firm will call, and a person asked to introduce them", db, async () => {
+  const f = await opened(LEGAL, "legal", 64, "AIR Court Client", { step: "L2" });
+  await chat(LEGAL, f.contactId);
+  const { calls, deps } = stubs({ answer: { action: "close", closeReason: "passed_to_abr", reason: "The matter is litigation.", confidence: "high" } });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "close" });
+  assert.equal((await file(f.id)).closed_reason, "passed_to_abr");
+  assert.equal(calls.sent.length, 1);
+  assert.match(calls.sent[0].text, /partner litigation firm will contact you/);
+  const logged = await rows(f.id);
+  assert.deepEqual(logged.map((r) => [r.action, r.result]), [["close", "done"], ["hand_to_person", "handed"]]);
+  assert.deepEqual(logged[0].input, { messageKind: "abr", message: calls.sent[0].text });
+  assert.match(logged[1].reason, /introduce the client/);
+
+  // The model may not close a file as a conflict: only the check does.
+  const g = await opened(LEGAL, "legal", 65, null, { step: "L2" });
+  const own = stubs({ answer: { action: "close", closeReason: "conflict", reason: "Looks like a conflict.", confidence: "high" } });
+  assert.equal((await runner.manageFile(LEGAL, g.id, DAY(), own.deps)).result, "handed");
+  assert.equal((await file(g.id)).closed_at, null);
+  assert.equal((await rows(g.id))[0].refused_why, "Only the conflict check closes a file as a conflict.");
+
+  // A conflict check asked for on a lane that has none: a person, with no model asked.
+  const h = await opened(LEGAL, "setup", 66);
+  const lane = stubs({ answer: { action: "conflict_decision", reason: "Check it.", confidence: "high" } });
+  assert.equal((await runner.manageFile(LEGAL, h.id, new Date(), lane.deps)).result, "handed");
+  assert.equal(lane.calls.conflictJudge, 0);
+  assert.equal((await rows(h.id))[0].refused_why, "This lane has no conflict check.");
+});
+
+test("notices once per file: a chase marked as a notice still meets the caps", db, async () => {
+  const f = await opened(LEGAL, "visa", 50, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, f.contactId);
+  // Already chased today.
+  await lib.recordAiAction(LEGAL, { fileId: f.id, action: "message_client", input: { messageKind: "documents" }, reason: "x", confidence: "high", result: "done" });
+  const { calls, deps } = stubs({ answer: { action: "message_client", message: "Reminder: please send your passport.", messageKind: "conflict", reason: "Chase.", confidence: "high" } });
+  assert.equal((await runner.manageFile(LEGAL, f.id, DAY(), deps)).result, "handed");
+  assert.equal(calls.sent.length, 0);
+  assert.equal((await rows(f.id)).at(-1).refused_why, "The client has already had an AI message today.");
+});
+
+test("no legal fee in a message on a lawyer's file", db, async () => {
+  for (const [n, message] of [
+    [51, "The consultation is AED 1,000."],
+    [52, "It costs 750 dirhams."],
+    [53, "Fee: Dhs. 500 payable now."],
+  ]) {
+    const f = await opened(LEGAL, "legal", n, null, { step: "L2" });
+    await chat(LEGAL, f.contactId);
+    const { calls, deps } = stubs({ answer: { action: "message_client", message, messageKind: "payment", reason: "Fee.", confidence: "high" } });
+    assert.equal((await runner.manageFile(LEGAL, f.id, DAY(), deps)).result, "handed", message);
+    assert.equal(calls.sent.length, 0);
+    assert.match((await rows(f.id))[0].refused_why, /lawyer sets legal fees/);
+  }
+});
+
+test("a range fee is handed, not quoted", db, async () => {
+  const f = await opened(LEGAL, "setup", 54, null, { step: "B2", serviceId: SVC_RANGE });
+  await chat(LEGAL, f.contactId);
+  const { calls, deps } = stubs({ answer: { action: "send_quote", reason: "Requirements are clear.", confidence: "high" } });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "handed", action: "hand_to_person" });
+  assert.equal(calls.sent.length, 0);
+  assert.equal((await file(f.id)).quote_aed, null);
+  assert.equal((await rows(f.id))[0].refused_why, "Only a fixed fee is quoted by the AI.");
+});
+
+test("a fixed fee is quoted from the services list and sent", db, async () => {
+  const f = await opened(LEGAL, "visa", 55, null, { step: "V2", serviceId: SVC_FIXED });
+  await chat(LEGAL, f.contactId);
+  const { calls, deps } = stubs({ answer: { action: "send_quote", message: "Your fee is AED 99.", reason: "Ready for a quote.", confidence: "high" } });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, DAY(), deps), { result: "done", action: "send_quote" });
+  assert.equal(Number((await file(f.id)).quote_aed), 1500);
+  assert.equal(calls.sent.length, 1);
+  assert.match(calls.sent[0].text, /AIR Family visa is AED 1,500/, "the services list's figure, not the model's");
+  assert.match(calls.judged[0].ragContext, /fixed fee of AED 1,500/, "the judge sees where the figure came from");
+  const [row] = await rows(f.id);
+  assert.deepEqual(row.input, { before: { quoteAed: null }, quoteAed: 1500, messageKind: "quote_followup" });
+});
+
+test("assigning: the contact's owner first, then the least busy; no staff is a hand-off", db, async () => {
+  const pick = { action: "assign", reason: "Unassigned.", confidence: "high" };
+  const owned = await opened(LEGAL, "setup", 56, null, { owner: STAFF_B });
+  assert.equal((await runner.manageFile(LEGAL, owned.id, new Date(), stubs({ answer: { ...pick, employeeId: STAFF_A } }).deps)).result, "done");
+  assert.equal((await file(owned.id)).assigned_employee_id, STAFF_B);
+  const [row] = await rows(owned.id);
+  assert.deepEqual(row.input, { before: { assignedEmployeeId: null }, employeeId: STAFF_B });
+
+  // Badr now has an open file; Aisha has none.
+  const free = await opened(LEGAL, "setup", 57);
+  assert.equal((await runner.manageFile(LEGAL, free.id, new Date(), stubs({ answer: pick }).deps)).result, "done");
+  assert.equal((await file(free.id)).assigned_employee_id, STAFF_A);
+
+  // A business with no staff.
+  await mode(PRIME, "act");
+  const lonely = await opened(PRIME, "attestation", 58);
+  assert.equal((await runner.manageFile(PRIME, lonely.id, new Date(), stubs({ answer: pick }).deps)).result, "handed");
+  assert.equal((await rows(lonely.id))[0].refused_why, "No staff to assign yet");
+  await mode(PRIME, "off");
+});
+
+test("set_facts keeps what was there before, for undo", db, async () => {
+  const f = await opened(LEGAL, "visa", 59, null, { serviceId: SVC_FIXED });
+  await owner.query(`update client_files set documents_in = '{Passport}' where id = $1`, [f.id]);
+  const { deps } = stubs({ answer: { action: "set_facts", facts: { documentsIn: ["Photo"], dueOn: "2027-01-10" }, reason: "Photo received.", confidence: "high" } });
+  assert.deepEqual(await runner.manageFile(LEGAL, f.id, new Date(), deps), { result: "done", action: "set_facts" });
+  const now = await file(f.id);
+  assert.deepEqual(now.documents_in, ["Passport", "Photo"]);
+  const [row] = await rows(f.id);
+  assert.deepEqual(row.input, { before: { documentsIn: ["Passport"], dueOn: null }, facts: { documentsIn: ["Passport", "Photo"], dueOn: "2027-01-10" } });
+  // And the undo puts it back.
+  const actionId = (await owner.query(`select id from ai_desk_actions where file_id = $1`, [f.id])).rows[0].id;
+  assert.deepEqual(await lib.undoAiAction(LEGAL, actionId, admin), { undone: true });
+  assert.deepEqual((await file(f.id)).documents_in, ["Passport"]);
+});
+
+test("a thrown error is logged failed and does not throw", db, async () => {
+  const f = await opened(LEGAL, "setup", 60);
+  const { deps } = stubs({
+    decide: async () => {
+      throw new Error("model exploded");
+    },
+  });
+  const result = await runner.manageFile(LEGAL, f.id, new Date(), deps);
+  assert.equal(result.result, "failed");
+  const [row] = await rows(f.id);
+  assert.equal(row.result, "failed");
+  assert.match(row.reason, /model exploded/);
+  assert.ok(logged.some((l) => l.level === "error" && /run failed/.test(l.msg)));
+
+  // Thrown by the send, after the decision: still failed, still no throw.
+  const g = await opened(LEGAL, "visa", 61, null, { serviceId: SVC_FIXED });
+  await chat(LEGAL, g.contactId);
+  const boom = stubs({ answer: { action: "message_client", message: "Please send your photo.", messageKind: "documents", reason: "Docs.", confidence: "high" } });
+  boom.deps.send = async () => {
+    throw new Error("WhatsApp down");
+  };
+  assert.deepEqual(await runner.manageFile(LEGAL, g.id, DAY(), boom.deps), { result: "failed", action: "message_client" });
+  assert.equal((await rows(g.id))[0].result, "failed");
+});
+
+test("sendAsAi: the judge first, then out through Tell the client as the AI; a step update marks the client told", db, async () => {
+  const f = await opened(LEGAL, "visa", 62, null, { serviceId: SVC_FIXED, step: "V2" });
+  const conversation = await chat(LEGAL, f.contactId);
+  const judged = [];
+  const judge = async (input) => {
+    judged.push(input);
+    return { piiFlagged: false, hallucinationRisk: "low" };
+  };
+  const text = "An update on your file: your requirements are being worked out.";
+  const { tellClient } = await import("../src/lib/tell-client.ts");
+  assert.deepEqual(await aiSend.sendAsAi(LEGAL, f.id, text, { kind: "step_update" }, { judge, send: tellClient }), { sent: true });
+  assert.equal(judged.length, 1);
+  assert.equal(whatsapp.length, 1);
+  assert.equal(whatsapp[0].body, text);
+  const out = (await owner.query(`select body, sender_type, sender_id, employee_id from messages where conversation_id = $1 and direction = 'outbound'`, [conversation])).rows;
+  assert.deepEqual(out, [{ body: text, sender_type: "ai_agent", sender_id: null, employee_id: null }]);
+  assert.equal((await file(f.id)).client_told_step, "V2");
+
+  // A documents chase does not stamp the step as told.
+  const g = await opened(LEGAL, "visa", 63, null, { serviceId: SVC_FIXED, step: "V2" });
+  await chat(LEGAL, g.contactId);
+  assert.deepEqual(await aiSend.sendAsAi(LEGAL, g.id, "Please send your photo.", { kind: "documents" }, { judge, send: tellClient }), { sent: true });
+  assert.equal((await file(g.id)).client_told_step, null);
+
+  // A notice goes with the AI's own close, so it is sent to a closed file; anything else is not.
+  assert.deepEqual(await lib.closeFile(LEGAL, admin, g.id, { reason: "no_response" }), { ok: true });
+  assert.deepEqual(await aiSend.sendAsAi(LEGAL, g.id, "We are unable to act for you on this matter.", { kind: "conflict", notice: true }, { judge, send: tellClient }), { sent: true });
+  assert.deepEqual(await aiSend.sendAsAi(LEGAL, g.id, "Please send your photo.", { kind: "documents" }, { judge, send: tellClient }), { held: "This file is closed." });
+
+  // Flagged: nothing sent.
+  whatsapp.length = 0;
+  const flag = async () => ({ piiFlagged: true, hallucinationRisk: "low" });
+  assert.deepEqual(await aiSend.sendAsAi(LEGAL, g.id, "Call 050 123 4567", {}, { judge: flag, send: tellClient }), { held: "The reply judge held this message." });
+  assert.equal(whatsapp.length, 0);
+});

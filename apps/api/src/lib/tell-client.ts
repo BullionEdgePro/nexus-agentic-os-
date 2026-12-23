@@ -32,18 +32,25 @@ const NO_CHAT = "There is no chat with this client yet — call them instead.";
 const CLOSED = "This file is closed.";
 
 export type TellSender = { id: string | null; name: string | null; employeeId: string | null };
-export type TellResult = { sent: true } | { error: string; status: 409 | 422 | 502 };
-
-/** Null when the file is not this business's, or the business is not JurisPrime. */
-export async function tellClient(input: {
+export type TellInput = {
   organizationId: string;
   fileId: string;
   text: string;
   sender: TellSender;
-}): Promise<TellResult | null> {
+  /** Who the message is recorded as. A person by default; the AI desk manager sends as "ai_agent" (23 Dec 2026). */
+  senderType?: "human_agent" | "ai_agent";
+  /** Stamp the file as told about its step. On by default; the AI stamps only its step updates, itself. */
+  markTold?: boolean;
+  /** The AI's notice that goes with its own close (a conflict, passed to ABR) is sent after the file closes. */
+  allowClosed?: boolean;
+};
+export type TellResult = { sent: true } | { error: string; status: 409 | 422 | 502 };
+
+/** Null when the file is not this business's, or the business is not JurisPrime. */
+export async function tellClient(input: TellInput): Promise<TellResult | null> {
   const target = await tellClientTarget(input.organizationId, input.fileId);
   if (!target) return null;
-  if (target.closed) return { error: CLOSED, status: 409 };
+  if (target.closed && !input.allowClosed) return { error: CLOSED, status: 409 };
   if (!target.conversationId) return { error: NO_CHAT, status: 409 };
   const conversation = await findConversationById(target.conversationId);
   if (!conversation) return { error: NO_CHAT, status: 409 };
@@ -85,14 +92,14 @@ export async function tellClient(input: {
       organizationId: conversation.organizationId,
       conversationId: conversation.id,
       contactId: conversation.contactId,
-      senderType: "human_agent",
+      senderType: input.senderType ?? "human_agent",
       senderId: input.sender.id ?? undefined,
       employeeId: input.sender.employeeId,
       body: input.text,
       waMessageId: dispatched.waMessageId ?? undefined,
     })
   );
-  await markClientTold(input.organizationId, input.fileId, target.step);
+  if (input.markTold !== false) await markClientTold(input.organizationId, input.fileId, target.step);
   await publishInboxEvent({
     type: "message",
     organizationId: conversation.organizationId,
