@@ -213,7 +213,7 @@ test("times are measured from when the figures were read, and old figures are ne
 test("it loads only the business being looked at, and drops a late answer for another", () => {
   const src = read("app/deck/ai-team/page.tsx");
   assert.match(src, /usePageBusiness\(/);
-  assert.match(src, /if \(!ready\) return;/);
+  assert.match(src, /if \(!ready \|\| !isOperator\) return;/);
   assert.match(src, /asked\.current = slug;/);
   assert.match(src, /if \(asked\.current !== slug\) return;/);
   assert.match(src, /document\.visibilityState/, "a page nobody is looking at does not keep asking");

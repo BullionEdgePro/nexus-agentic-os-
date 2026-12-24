@@ -10,6 +10,7 @@ import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import { setFocusBusiness } from "@/lib/focus-business";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
+import { AdminOnly } from "./admin-only";
 import { BusinessLogo } from "../../dashboard/business-brand";
 import { AgentPanel } from "./agent-panel";
 import { TeamView } from "./team-view";
@@ -71,7 +72,7 @@ export default function AiTeamPage() {
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !isOperator) return;
     setTeam(null);
     setError("");
     setOpen(null);
@@ -86,7 +87,7 @@ export default function AiTeamPage() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", look);
     };
-  }, [ready, business, load]);
+  }, [ready, isOperator, business, load]);
 
   /** The owner's switch: the side menu and the address follow, so a reload opens the same business. */
   function pick(slug: BusinessSlug) {
@@ -98,7 +99,7 @@ export default function AiTeamPage() {
   }
 
   // Never one business's team under another's name.
-  const shown = team?.slug === business ? team : null;
+  const shown = isOperator && team?.slug === business ? team : null;
   const stamp = shown ? freshness(shown.at, now) : null;
 
   return (
@@ -119,8 +120,8 @@ export default function AiTeamPage() {
             <BusinessTabs value={business} includeAll={false} onChange={(slug) => slug && pick(slug)} logo={(slug) => <BusinessLogo slug={slug} size={24} />} />
           </nav>
         ) : null}
-        {error ? <LoadFailed reason={error} onRetry={() => void load(business)} /> : null}
-        {shown ? <TeamView team={shown} onOpen={setOpen} /> : error ? null : <PageLoading rows={4} />}
+        {isOperator && error ? <LoadFailed reason={error} onRetry={() => void load(business)} /> : null}
+        {shown ? <TeamView team={shown} onOpen={setOpen} /> : ready && !isOperator ? <AdminOnly /> : error ? null : <PageLoading rows={4} />}
       </div>
       <AgentPanel
         agent={shown?.agents.find((a) => a.key === open) ?? null}

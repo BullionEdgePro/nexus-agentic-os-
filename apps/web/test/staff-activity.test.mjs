@@ -252,3 +252,12 @@ test("nothing moves for a person who asked for less motion, and no letter is und
   const sizes = [...css.matchAll(/font(?:-size)?:[^;]*?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
   assert.ok(sizes.length > 20 && Math.min(...sizes) >= 13, String(Math.min(...sizes)));
 });
+
+test("neither header page asks for figures unless the admin account is open", () => {
+  for (const page of ["staff-activity", "ai-team"]) {
+    const source = readFileSync(new URL(`../app/deck/${page}/page.tsx`, import.meta.url), "utf8");
+    assert.match(source, /if \(!ready \|\| !isOperator\) return;/, page);
+    assert.match(source, /ready && !isOperator \? \(?\s*<AdminOnly \/>/, page);
+    assert.match(source, /const shown = isOperator && /, page);
+  }
+});

@@ -10,6 +10,7 @@ import { BusinessTabs, usePageBusinessOrAll } from "@/lib/business-tabs";
 import { focusHref, setFocusBusiness } from "@/lib/focus-business";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
+import { AdminOnly } from "../ai-team/admin-only";
 import { BusinessLogo } from "../../dashboard/business-brand";
 import { freshness } from "../ai-team/words";
 import { worldStyle } from "../ai-team/worlds";
@@ -60,7 +61,7 @@ export default function StaffActivityPage() {
   const boardAsked = useRef({ business: "", at: 0 });
   const switcher = useRef<HTMLElement | null>(null);
 
-  const shown = pulse?.business === business ? pulse.answer : null;
+  const shown = isOperator && pulse?.business === business ? pulse.answer : null;
   const accounts = board?.business === business ? board.answer : null;
   const drawn = shown !== null;
   // On a phone the switch runs off the side: bring the open business into view.
@@ -103,7 +104,7 @@ export default function StaffActivityPage() {
   );
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !isOperator) return;
     void load();
     void loadAccounts();
     const look = () => {
@@ -119,7 +120,7 @@ export default function StaffActivityPage() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", look);
     };
-  }, [ready, load, loadAccounts]);
+  }, [ready, isOperator, load, loadAccounts]);
 
   /** The owner's switch: the side menu and the address follow, so a reload opens the same business. */
   function pick(slug: BusinessSlug | "") {
@@ -153,9 +154,11 @@ export default function StaffActivityPage() {
             <BusinessTabs value={business} onChange={pick} logo={(slug) => <BusinessLogo slug={slug} size={24} />} />
           </nav>
         ) : null}
-        {error ? <LoadFailed reason={error} onRetry={() => void load()} /> : null}
+        {isOperator && error ? <LoadFailed reason={error} onRetry={() => void load()} /> : null}
         {shown === null ? (
-          error ? null : (
+          ready && !isOperator ? (
+            <AdminOnly />
+          ) : error ? null : (
             <PageLoading rows={4} />
           )
         ) : shown.people.length === 0 ? (
