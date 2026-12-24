@@ -288,12 +288,12 @@ test("each agent has a picture of its own kind of work, drawn from the same figu
     work: { ...counts().work, judge: work(0, 13, null), scorer: work(1873, 2859, 21), bayut: work(48, 48, 900), forecaster: work(180, 540, 700) },
   }));
   const picture = (key) => t.agents.find((a) => a.key === key).picture;
-  assert.deepEqual(picture("judge"), { kind: "split", parts: [{ label: "Safe", n: 11, tone: "good" }, { label: "Medium risk", n: 2, tone: "warn" }, { label: "High risk", n: 0, tone: "bad" }] });
-  assert.deepEqual(picture("scorer"), { kind: "split", parts: [{ label: "Urgent", n: 3 }, { label: "High", n: 29 }, { label: "Normal", n: 8 }, { label: "Low", n: 1833 }] });
-  assert.deepEqual(picture("watchtower"), { kind: "list", rows: [{ label: "Customers waiting", n: 170 }, { label: "Handovers nobody took", n: 90 }, { label: "Everything else", n: 2 }] });
+  assert.deepEqual(picture("judge"), { kind: "split", label: "Every check since it began", parts: [{ label: "Safe", n: 11, tone: "good" }, { label: "Medium risk", n: 2, tone: "warn" }, { label: "High risk", n: 0, tone: "bad" }] });
+  assert.deepEqual(picture("scorer"), { kind: "split", label: "The last 30 days, by urgency", parts: [{ label: "Urgent", n: 3 }, { label: "High", n: 29 }, { label: "Normal", n: 8 }, { label: "Low", n: 1833 }] });
+  assert.deepEqual(picture("watchtower"), { kind: "list", label: "Open now", rows: [{ label: "Customers waiting", n: 170 }, { label: "Handovers nobody took", n: 90 }, { label: "Everything else", n: 2 }] });
   assert.deepEqual(picture("guard"), { kind: "checks", rows: [{ label: "Website is up", ok: true }, { label: "Page speed", ok: null }, { label: "Safe-site certificate", ok: false }] });
   assert.deepEqual(picture("forecaster"), { kind: "range", label: "Chats expected on 25 Dec 2026", low: 3, high: 22, expected: 12 });
-  assert.deepEqual(picture("bayut"), { kind: "list", rows: [{ label: "Live on Bayut", n: 75 }, { label: "Live on dubizzle", n: 75 }, { label: "Refused by the portals", n: 14 }] });
+  assert.deepEqual(picture("bayut"), { kind: "list", label: "On the portals now", rows: [{ label: "Live on Bayut", n: 75 }, { label: "Live on dubizzle", n: 75 }, { label: "Refused by the portals", n: 14 }] });
   assert.equal(picture("chat"), null, "its thirty days of bars are its picture");
 });
 

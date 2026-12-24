@@ -117,6 +117,14 @@ test("the same work every day is said in words, not drawn as a wall of equal bar
   assert.match(card(page(team("juris-prime", { work: { guard: work(203, 497, 600, missed) } })), "Website guard"), /ait-bars/);
 });
 
+test("a small chart says which days it covers, so it never seems to deny the figure over it", () => {
+  // Juris Prime on 24 Dec: no AI reply in 30 days, eight checked before that.
+  const t = team("juris-prime", { judged: { low: 8, medium: 0, high: 0, personal: 0 }, work: { judge: work(0, 8, 160000) } });
+  assert.match(words(card(page(t), "Safety checker")), /0 checks in 30 days.*Every check since it began.*Safe 8/);
+  const facts = t.agents.find((a) => a.key === "judge").facts;
+  assert.deepEqual(facts[0], { label: "Since it began", value: "8" }, "the panel's list says it too");
+});
+
 test("work that was never counted says so, and is not shown as a zero", () => {
   const t = team("juris-prime");
   const helper = t.agents.find((a) => a.recent === null);

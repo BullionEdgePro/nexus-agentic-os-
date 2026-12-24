@@ -87,9 +87,9 @@ export type AiTeamCounts = {
 
 /** A small chart of the agent's own kind of work, besides its thirty daily bars. */
 export type AiAgentPicture =
-  /** One bar, split. A part with a tone is a verdict; without, the parts run from most to least. */
-  | { kind: "split"; parts: { label: string; n: number; tone?: "good" | "warn" | "bad" }[] }
-  | { kind: "list"; rows: { label: string; n: number }[] }
+  /** One bar, split. A part with a tone is a verdict; without, the parts run from most to least. `label` says which days it covers. */
+  | { kind: "split"; label: string; parts: { label: string; n: number; tone?: "good" | "warn" | "bad" }[] }
+  | { kind: "list"; label: string; rows: { label: string; n: number }[] }
   | { kind: "checks"; rows: { label: string; ok: boolean | null }[] }
   | { kind: "range"; label: string; low: number; high: number; expected: number }
   | { kind: "mode"; modes: string[]; on: number };
@@ -578,6 +578,7 @@ function facts(key: AiAgentKey, c: AiTeamCounts): { label: string; value: string
     case "judge": {
       const { low, medium, high, personal } = c.judged;
       return [
+        { label: "Since it began", value: n(low + medium + high) },
         { label: "Safe", value: n(low) },
         { label: "Medium risk", value: n(medium) },
         { label: "High risk", value: n(high) },
@@ -658,18 +659,18 @@ function picture(key: AiAgentKey, c: AiTeamCounts): AiAgentPicture | null {
         { label: "Medium risk", n: c.judged.medium, tone: "warn" as const },
         { label: "High risk", n: c.judged.high, tone: "bad" as const },
       ]);
-      return parts && { kind: "split", parts };
+      return parts && { kind: "split", label: "Every check since it began", parts };
     }
     case "scorer": {
       const { urgent, high, normal, low } = c.priorities;
       const parts = some([{ label: "Urgent", n: urgent }, { label: "High", n: high }, { label: "Normal", n: normal }, { label: "Low", n: low }]);
-      return parts && { kind: "split", parts };
+      return parts && { kind: "split", label: "The last 30 days, by urgency", parts };
     }
     case "watchtower": {
       const rows = c.alerts.kinds.slice(0, 2).map((k) => ({ label: alertLabel(k.kind), n: k.n }));
       const rest = c.alerts.open - rows.reduce((n, r) => n + r.n, 0);
       if (rest > 0) rows.push({ label: "Everything else", n: rest });
-      return rows.length ? { kind: "list", rows } : null;
+      return rows.length ? { kind: "list", label: "Open now", rows } : null;
     }
     case "bayut": {
       const refused = c.portals.reduce((n, p) => n + p.refused, 0);
@@ -677,7 +678,7 @@ function picture(key: AiAgentKey, c: AiTeamCounts): AiAgentPicture | null {
         ...c.portals.map((p) => ({ label: `Live on ${portalName(p.portal)}`, n: p.live })),
         ...(refused ? [{ label: "Refused by the portals", n: refused }] : []),
       ]);
-      return rows && { kind: "list", rows };
+      return rows && { kind: "list", label: "On the portals now", rows };
     }
     case "guard":
       return c.checks.length ? { kind: "checks", rows: c.checks.map((x) => ({ label: checkLabel(x.kind), ok: x.ok })) } : null;

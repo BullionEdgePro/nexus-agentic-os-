@@ -124,6 +124,7 @@ export function Picture({ picture }: { picture: AiAgentPicture }) {
       const parts = picture.parts;
       return (
         <div className="ait-split">
+          <p className="ait-covers">{picture.label}</p>
           <div className="parts" aria-hidden="true">
             {parts.map((p, i) => (p.n ? <i key={p.label} className={p.tone ? `t-${p.tone}` : `s-${i}`} style={{ flexGrow: p.n }} /> : null))}
           </div>
@@ -141,17 +142,20 @@ export function Picture({ picture }: { picture: AiAgentPicture }) {
     case "list": {
       const most = Math.max(...picture.rows.map((r) => r.n), 1);
       return (
-        <ul className="ait-list">
-          {picture.rows.map((r) => (
-            <li key={r.label}>
-              <span>{r.label}</span>
-              <b>{count(r.n)}</b>
-              <i aria-hidden="true">
-                <i style={{ width: `${Math.max(2, (r.n / most) * 100)}%` }} />
-              </i>
-            </li>
-          ))}
-        </ul>
+        <div>
+          <p className="ait-covers">{picture.label}</p>
+          <ul className="ait-list">
+            {picture.rows.map((r) => (
+              <li key={r.label}>
+                <span>{r.label}</span>
+                <b>{count(r.n)}</b>
+                <i aria-hidden="true">
+                  <i style={{ width: `${Math.max(2, (r.n / most) * 100)}%` }} />
+                </i>
+              </li>
+            ))}
+          </ul>
+        </div>
       );
     }
     case "checks":

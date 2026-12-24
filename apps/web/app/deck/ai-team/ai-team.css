@@ -252,6 +252,9 @@
 .ait-bars p { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; min-height: 18px; font-size: 13px; line-height: 1.35; color: var(--slate); }
 .ait-bars b { font-weight: 600; color: var(--ink); text-align: center; }
 
+/* Which days a small chart covers. */
+.ait p.ait-covers, .ait-panel p.ait-covers { margin-bottom: 9px; font-size: 14px; line-height: 1.35; color: var(--slate); }
+
 .ait-split .parts { display: flex; gap: 2px; height: 10px; }
 .ait-split .parts i { flex: 1 1 0; min-width: 3px; }
 .ait-split .parts i:first-child { border-radius: 5px 0 0 5px; }
