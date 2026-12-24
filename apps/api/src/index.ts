@@ -54,6 +54,7 @@ import { clientDeskRoute } from "./routes/client-desk.js";
 import { jurisGrowthRoute } from "./routes/juris-growth.js";
 import { jurisAiDeskRoute } from "./routes/juris-ai-desk.js";
 import { chatDashboardRoute } from "./routes/chat-dashboard.js";
+import { aiTeamRoute } from "./routes/ai-team.js";
 import { searchRoute } from "./routes/search.js";
 import { meRoute } from "./routes/me.js";
 import { pushRoute } from "./routes/push.js";
@@ -397,6 +398,7 @@ app.route("/api/organizations", jurisGrowthRoute);
 app.route("/api/organizations", jurisAiDeskRoute);
 // Zipicka's and ABR's dashboard (19 Dec 2026): reads only, in the tenant scope.
 app.route("/api/organizations", chatDashboardRoute);
+app.route("/api/organizations", aiTeamRoute);
 // What this business says in its own words (045). Mounted here for the same
 // reason as knowledge and procedures — it is the business's own material, its
 // own staff are the people who know whether the wording fits, and the mount is

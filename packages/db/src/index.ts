@@ -86,3 +86,4 @@ export * from "./team-chat.js";
 export * from "./team-chat-media.js";
 export * from "./whatsapp-users.js";
 export * from "./chat-dashboard.js";
+export * from "./ai-team.js";

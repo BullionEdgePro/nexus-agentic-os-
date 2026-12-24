@@ -48,6 +48,7 @@ import { downloadWhatsAppMedia } from "../lib/whatsapp-client.js";
 import { publishInboxEvent } from "../lib/pubsub.js";
 import { logger } from "../lib/logger.js";
 import { actorOf } from "../lib/actor.js";
+import { countHelpInChat } from "../lib/helper-use.js";
 
 export const conversationsRoute = new Hono();
 
@@ -659,6 +660,7 @@ conversationsRoute.post("/:id/suggest", async (c) => {
   if (!suggestion) {
     return c.json({ error: "The assistant is not available right now — write the reply yourself." }, 503);
   }
+  await countHelpInChat(conversationId);
   return c.json({ suggestion });
 });
 
@@ -685,6 +687,7 @@ conversationsRoute.post("/:id/polish", async (c) => {
   if (!polished) {
     return c.json({ error: "The polisher is not available right now." }, 503);
   }
+  await countHelpInChat(c.req.param("id"));
   return c.json({ text: polished });
 });
 
@@ -733,6 +736,7 @@ conversationsRoute.post("/:id/summary", async (c) => {
   if (!summary) {
     return c.json({ error: "The assistant is not available right now — read the thread instead." }, 503);
   }
+  await countHelpInChat(conversationId);
   return c.json({ summary, messageCount: messages.length });
 });
 

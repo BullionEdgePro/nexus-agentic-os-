@@ -26,4 +26,5 @@ export * from "./portals/pocket.js";
 export * from "./portals/live-listings.js";
 export * from "./portals/bayut-leads.js";
 export * from "./chat-dashboard.js";
+export * from "./ai-team.js";
 export * from "./business-day.js";

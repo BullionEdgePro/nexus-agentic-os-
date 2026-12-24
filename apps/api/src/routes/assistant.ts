@@ -16,6 +16,7 @@ import {
 } from "@nexus/agents";
 import type { SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
+import { countHelperUse } from "../lib/helper-use.js";
 
 /**
  * The built-in help assistant.
@@ -183,6 +184,8 @@ assistantRoute.post("/", async (c) => {
     { sub: scope.sub, role: scope.role, chars: question.length, files: attachments.length },
     "Assistant answered"
   );
+  // The admin's own questions are about Nexus as a whole, so no business is given them.
+  await countHelperUse(scope.role === "employee" ? scope.organizationId : null, "guide");
   return c.json({ answer: result.text });
 });
 

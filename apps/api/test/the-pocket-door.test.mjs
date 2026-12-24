@@ -55,6 +55,8 @@ mock.module("@nexus/db", {
     setPersonTags: async () => { throw new Error("setPersonTags is not part of this test"); },
     unitListingMissing: async () => { throw new Error("unitListingMissing is not part of this test"); },
     similarListingPrices: async () => { throw new Error("similarListingPrices is not part of this test"); },
+    recordHelperUse: async () => { throw new Error("recordHelperUse is not part of this test"); },
+    recordHelpInChat: async () => { throw new Error("recordHelpInChat is not part of this test"); },
     // Staff reach only the units they list (5 Dec 2026): the guard on every units/:id route.
     seesUnit: async (...args) => { calls.push(["seesUnit", args]); return answers.seesUnit ?? true; },
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),

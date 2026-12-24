@@ -102,6 +102,7 @@ import { bayutPaused, bayutRedis, pauseBayut, takeBayutCalls } from "../lib/bayu
 import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE, readBoardPhoto } from "../lib/board-photo-upload.js";
 import { jpegSize } from "../lib/jpeg-size.js";
 import { listingFactsGap, writeListing, type ListingFactsIn } from "../lib/listing-writer.js";
+import { countHelperUse } from "../lib/helper-use.js";
 import { pfClient, type PfAnswer } from "../lib/property-finder.js";
 import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
 import { queueBayutCycle, queueBayutUnit } from "../queue/bayut-sync-queue.js";
@@ -1430,6 +1431,7 @@ workflowBoardRoute.post("/:slug/workflow-board/write-listing", async (c) => {
   if (!takeWriterTurn(who)) return c.json({ error: "That is 30 listings written this hour. Try again later, or write it yourself." }, 429);
   const written = await writeListing(facts);
   if (!written) return c.json({ error: "Couldn't write it — try again." }, 503);
+  await countHelperUse(w.organization.id, "lister");
   return c.json(written);
 });
 

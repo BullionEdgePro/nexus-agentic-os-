@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { findOrganizationBySlug, getBusinessVoice } from "@nexus/db";
 import { actorOf } from "../lib/actor.js";
+import { countHelperUse } from "../lib/helper-use.js";
 import {
   rewriteDraft,
   takeWriterTurn,
@@ -31,7 +32,8 @@ const CHANGES: readonly RewriteChange[] = ["shorter", "formal", "arabic", "fix"]
 async function voiceFor(slug: string) {
   const organization = await findOrganizationBySlug(slug);
   if (!organization) return null;
-  return (await getBusinessVoice(organization.id)) ?? { name: organization.name, tagline: null, summary: null };
+  const voice = (await getBusinessVoice(organization.id)) ?? { name: organization.name, tagline: null, summary: null };
+  return { organizationId: organization.id, voice };
 }
 
 adminBulkWritingRoute.post("/:slug/write", async (c) => {
@@ -42,8 +44,8 @@ adminBulkWritingRoute.post("/:slug/write", async (c) => {
   if (!brief) return c.json({ error: "Say what the message is about." }, 400);
   if (brief.length > 500) return c.json({ error: "Keep the brief under 500 characters." }, 400);
 
-  const voice = await voiceFor(c.req.param("slug"));
-  if (!voice) return c.json({ error: "Business not found." }, 404);
+  const business = await voiceFor(c.req.param("slug"));
+  if (!business) return c.json({ error: "Business not found." }, 404);
   const actor = await actorOf(c);
   if (!takeWriterTurn(actor.id ?? "admin")) return c.json({ error: OVER_LIMIT }, 429);
 
@@ -54,8 +56,9 @@ adminBulkWritingRoute.post("/:slug/write", async (c) => {
     length: body.length === "detailed" ? "detailed" : "short",
     language: body.language === "ar" ? "ar" : "en",
   };
-  const result = await writeDrafts(request, voice);
+  const result = await writeDrafts(request, business.voice);
   if (!result) return c.json({ error: AI_AWAY }, 503);
+  await countHelperUse(business.organizationId, "writer");
   // A declined brief comes back as a note to read, not as a draft (3 Nov 2026).
   return c.json({ drafts: result.drafts, note: result.note });
 });
@@ -71,13 +74,14 @@ adminBulkWritingRoute.post("/:slug/rewrite", async (c) => {
   if (text.length > 4096) return c.json({ error: "Keep the message under 4,096 characters." }, 400);
   const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim().slice(0, 300) : undefined;
 
-  const voice = await voiceFor(c.req.param("slug"));
-  if (!voice) return c.json({ error: "Business not found." }, 404);
+  const business = await voiceFor(c.req.param("slug"));
+  if (!business) return c.json({ error: "Business not found." }, 404);
   const actor = await actorOf(c);
   if (!takeWriterTurn(actor.id ?? "admin")) return c.json({ error: OVER_LIMIT }, 429);
 
-  const rewritten = await rewriteDraft(kind, text, change, voice, reason);
+  const rewritten = await rewriteDraft(kind, text, change, business.voice, reason);
   if (!rewritten) return c.json({ error: AI_AWAY }, 503);
+  await countHelperUse(business.organizationId, "writer");
   // Declined: said as a sentence the page shows, never put in the editor.
   if (typeof rewritten === "object" && "note" in rewritten) return c.json({ error: rewritten.note }, 422);
   return c.json({ text: rewritten });

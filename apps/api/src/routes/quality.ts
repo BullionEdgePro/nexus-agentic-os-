@@ -11,6 +11,7 @@ import {
 import { askCopilot, copilotCapabilities } from "@nexus/agents";
 import { rollUpRecentQuality } from "../services/quality-rollup.js";
 import { logger } from "../lib/logger.js";
+import { countHelperUse } from "../lib/helper-use.js";
 
 /**
  * Agent quality for one business.
@@ -92,6 +93,8 @@ qualityRoute.post("/:slug/ask", async (c) => {
       askCopilot(organization.id, question)
     );
     logger.info({ slug: organization.slug, matched: answer.matched }, "Copilot question");
+    // A question it said it could not take was not answered.
+    if (answer.matched) await countHelperUse(organization.id, "analyst");
     return c.json(answer);
   } catch (err) {
     logger.error({ slug: organization.slug, err }, "Copilot failed");

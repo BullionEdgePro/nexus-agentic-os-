@@ -20,6 +20,7 @@ import {
 import { completeText } from "@nexus/agents";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
+import { countHelpInChat } from "../lib/helper-use.js";
 import { describeNow, localStamp, zonedLocalToUtc } from "../lib/zoned-time.js";
 
 /**
@@ -312,6 +313,7 @@ conversationTasksRoute.post("/:id/tasks/understand", async (c) => {
   if (!answer) {
     return c.json({ error: "The assistant is not available right now — add it by hand below." }, 503);
   }
+  await countHelpInChat(conversationId);
 
   // The model's JSON, checked field by field rather than trusted: a title it
   // could not produce falls back to the note itself, and a due time that is not

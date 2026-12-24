@@ -1,0 +1,82 @@
+# The AI team page: one per business (24 Dec 2026)
+
+## Why
+
+The owner: "make sure the page for ai system is separated for each of the business then it
+has a good dash board showing each ai agentic agent showing their own work and has a good
+graphics and design to my boss will be impress like in a futuristic one".
+
+A boss opens it, sees one business, sees every AI agent that business has, and sees what each
+one really did. Nothing on it is invented: an agent with no work says why.
+
+## What it is
+
+- `/deck/ai-team`, menu label "AI team", in the Main group after Dashboard. Admins and the
+  business's own admin (migration 119).
+- It follows the picked business like every other page (`?business=`), with the real logos as
+  the switch for an admin. Juris Prime and Juris Prime Legal are two pages, two sets of numbers.
+- Data: `GET /api/organizations/:slug/ai-team`, read under the business's own tenant. Two reads
+  widen on purpose, each filtered to the business it SERVES, because the row lives with the
+  number's owner: reply checks and Needs attention findings.
+
+## The agents
+
+An agent is on a business's page when the business has it, or it has ever worked there.
+
+| Crew | Agents |
+| --- | --- |
+| Talks to customers | Chat agent, Safety checker, Memory keeper |
+| Runs the work | Lead scorer; Desk manager, Document reader, Follow-up reminder (JurisPrime family); Bayut & dubizzle sync (SFS); Chat sharer (where it is on or has worked) |
+| Learns and keeps watch | Knowledge reader, Rule learner, Watchtower, Website guard, Forecaster |
+| Helps the staff | Reply helper, Message writer, Listing writer (businesses with a listings board), Data analyst, Nexus guide |
+
+`kind`: "ai" uses a model; "auto" follows fixed rules. The page says which.
+
+## States, each with one plain sentence
+
+- working: did work in the last 24 hours, or it is a watcher whose last run is on time.
+- ready: on, nothing to do now.
+- waiting: needs something only people can give (a WhatsApp line, pages to read).
+- off: switched off.
+- trouble: its schedule has stopped, or it is failing.
+
+Work counts are records in the database, 30 days and ever, by Dubai day. No customer's name
+leaves the read: the feed says "Scored a message: high, wants to buy", never whose.
+
+On-demand helpers left no record until now. `ai_helper_uses` (migration 141) records a use:
+the business, which helper, when. Not who, not what they asked. Written after the helper has
+answered, and never able to fail the answer.
+
+## The look
+
+A dark mission-control screen in both themes. The light source is the business's own colour.
+
+1. The stage: the business's real logo on a white plate, floating over a tilted, slowly turning
+   floor; one column of light per agent around it, taller for more work in 30 days (log scale,
+   said on the page). AI agents are the brand's light with a round top; automatic workers are
+   ice white with a square top. An agent with nothing to show is an unlit ring. Names and
+   figures stand left and right with a thin line to their light.
+2. Each business its own room: Juris Prime a guilloche seal and stamped certificates; Juris
+   Prime Legal a coin edge and a wall of law books; SFS a plot plan and the Dubai skyline;
+   Zipicka a barcode ring and parcels; ABR a star floor and a colonnade.
+3. Four figures, and "the one thing that would wake N agents" when several wait for the same.
+4. A card per agent (state, figure, 30 daily bars, last thing done) and a live feed.
+5. A card or a light opens the agent's own panel: what it does, what it never does, its
+   figures, its bars, its latest work, a link to its screen.
+
+Pulses run only to agents that worked in the last 24 hours. No motion under reduced motion.
+Works at 400 px wide. Body text 15 px or more, nothing under 13 px. It reads again every minute.
+
+## Also on this branch
+
+- Migration 140: `nexus_dot` reads each stored vector once instead of once per number. On live
+  the same 92 matches came back in 0.14 s instead of 6.8 s, so the chat agent's 8 s limit no
+  longer drops it to word search.
+- Four pages (AI agent, Agent quality, Bulk, Broadcasts) always opened on Zipicka. They now
+  open on the picked business.
+
+## Approaches weighed
+
+- A picture or PDF for the boss: quick, but out of date the next day.
+- One page with all businesses side by side: the owner asked for them apart.
+- A 3D library: heavy for one page; SVG and CSS 3D do it with nothing to download. Chosen.
