@@ -17,13 +17,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { NAV, NAV_GROUPS, TONES, toneOf } from "@/lib/nav";
+import { NAV, NAV_GROUPS, sideDoors, TONES, toneOf } from "@/lib/nav";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const CSS = read("../app/console-shell.css");
 
 test("each screen takes its own soft colour, and neighbours differ (REM's side menu, 17 Dec 2026)", () => {
-  for (const item of NAV) assert.ok(TONES.includes(toneOf(item.href)), `${item.href}: ${toneOf(item.href)}`);
+  for (const item of sideDoors(NAV)) assert.ok(TONES.includes(toneOf(item.href)), `${item.href}: ${toneOf(item.href)}`);
   assert.equal(toneOf("/somewhere-new"), "other");
   for (const g of NAV_GROUPS) {
     for (let i = 1; i < g.hrefs.length; i++) {
@@ -72,5 +72,5 @@ test("the dock and the staff phone tabs both draw their icons as tiles", () => {
 
 test("every screen in the dock is in a section, so none is left grey", () => {
   const grouped = new Set(NAV_GROUPS.flatMap((g) => g.hrefs));
-  for (const item of NAV) assert.ok(grouped.has(item.href), `${item.href} has no section`);
+  for (const item of sideDoors(NAV)) assert.ok(grouped.has(item.href), `${item.href} has no section`);
 });

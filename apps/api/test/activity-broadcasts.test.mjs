@@ -63,12 +63,18 @@ test("every screen is filed in exactly one nav section", () => {
   const block = DECK.slice(start, DECK.indexOf("];", start) + 2);
   const groupHrefs = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((s) => s.startsWith("/"));
 
+  // A door the header draws as a tab of its own (inHeader, 24 Dec 2026) is
+  // filed there and nowhere else: in a section too, it would be drawn twice.
+  const headerHrefs = [...DECK.matchAll(/href: "([^"]+)"(?:(?!href: ")[\s\S])*?inHeader: true/g)].map((m) => m[1]);
+  assert.ok(headerHrefs.includes("/deck/ai-team"), "the AI team is a header tab");
+
   for (const href of groupHrefs) {
     assert.ok(navHrefs.includes(href), `a section lists a screen the nav does not have: ${href}`);
   }
   for (const href of navHrefs) {
     const count = groupHrefs.filter((h) => h === href).length;
-    assert.equal(count, 1, `${href} should sit in exactly one section, found ${count}`);
+    const expected = headerHrefs.includes(href) ? 0 : 1;
+    assert.equal(count, expected, `${href} should sit in ${expected ? "exactly one section" : "the header alone"}, found ${count}`);
   }
 });
 
@@ -743,7 +749,8 @@ test("every header control has a destination or an action", () => {
   // wrong reflex if it had been floating loose in the header.
   // ThemeToggle (2026-09-28) answers itself: pressing it switches the console
   // between light and dark and remembers the choice (app/theme-toggle.tsx).
-  const KNOWN = new Set(["HeaderSearch", "WorkMenu", "NotificationsMenu", "AccountMenu", "BrandMark", "ThemeToggle"]);
+  // AiTeamTab (24 Dec 2026) is a link to the AI team page (app/ai-team-tab.tsx).
+  const KNOWN = new Set(["HeaderSearch", "AiTeamTab", "WorkMenu", "NotificationsMenu", "AccountMenu", "BrandMark", "ThemeToggle"]);
   const rendered = new Set();
   for (const m of topbar.matchAll(/<([A-Z][A-Za-z0-9]*)/g)) rendered.add(m[1]);
   assert.ok(rendered.size >= 4, `only ${rendered.size} components found in the topbar — the slice is wrong`);

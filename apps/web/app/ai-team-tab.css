@@ -1,0 +1,114 @@
+/*
+ * The AI team's tab in the header (24 Dec 2026): a window into the room it
+ * opens (deck/ai-team/ai-team.css). Dark in both themes like the room, and lit
+ * in the picked business's own light (deck/ai-team/worlds.ts).
+ * Spec: docs/superpowers/specs/2026-12-24-ai-team-page-design.md
+ */
+
+/* It stands in the middle of the header: the search on one side, the tools on the other. */
+.deck-root.shell .shell-top:has(> .aitab) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 24px; }
+.deck-root.shell .shell-top:has(> .aitab) > :first-child { margin-right: 0; }
+.deck-root.shell .shell-top-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+.deck-root .aitab {
+  /* Nexus's own light, while no business is picked. */
+  --ground: #0B1120;
+  --lift: #26365F;
+  --light: #8FB8FF;
+  --hot: #E6EFFF;
+  /* What needs fixing. */
+  --bad: #FF8B84;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 17px 0 8px;
+  border-radius: 999px;
+  background: var(--ground);
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--light) 70%, var(--ground));
+  color: #F3F6FC;
+  font: 600 14px/1 var(--font-body), Inter, sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.deck-root .aitab:is(:hover, [aria-current]) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--light) 22%, transparent), 0 10px 26px -10px var(--light); }
+.deck-root .aitab:has(.aitab-neck) { box-shadow: none; }
+.deck-root .aitab:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+
+/* A light that runs round its edge; at rest, a glint. */
+.aitab-edge { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; background: color-mix(in srgb, var(--light) 38%, var(--ground)); }
+.aitab-edge::before { content: ""; position: absolute; left: 50%; top: 50%; width: 118%; aspect-ratio: 1; translate: -50% -50%; background: conic-gradient(from 20deg, transparent 52%, var(--light) 80%, var(--hot) 88%, var(--light) 92%, transparent); }
+.aitab-edge::after { content: ""; position: absolute; inset: 1.5px; border-radius: inherit; background: radial-gradient(82px 48px at 32px 74%, var(--lift), transparent), var(--ground); }
+
+/* The page's stage in small. An AI agent's light is the business's own, an automatic worker's ice white. */
+.aitab-stage { flex: none; margin-right: 8px; overflow: visible; }
+.aitab-stage .floor { fill: none; stroke: var(--light); stroke-width: .9; opacity: .5; }
+.aitab-stage .cone { fill: var(--light); opacity: .3; }
+.aitab-stage .star { fill: #FFFFFF; filter: drop-shadow(0 0 3px var(--light)); }
+.aitab-stage .ai { --from: var(--hot); --beam: var(--light); }
+.aitab-stage .auto { --from: #FFFFFF; --beam: #DCE6F5; }
+.aitab-stage stop { stop-color: var(--beam); }
+.aitab-stage stop:first-child { stop-color: var(--from); }
+.aitab-stage stop:last-child { stop-opacity: .1; }
+.aitab-light .seat { fill: var(--light); opacity: .5; }
+.aitab-light.is-trouble .seat { fill: var(--bad); opacity: 1; }
+.aitab-light .foot { fill: #FFFFFF; filter: drop-shadow(0 0 2.5px var(--beam)); }
+.aitab-light .beam { transform-box: fill-box; transform-origin: 50% 100%; }
+
+/* How many worked in the last 24 hours. It slides open when the figure arrives; until then there is none to show. */
+.aitab-now { display: grid; grid-template-columns: 0fr; font-size: 13px; font-weight: 500; color: #CFD7E6; }
+.aitab-now[data-tone] { grid-template-columns: 1fr; }
+.aitab-now > span { display: flex; align-items: center; min-width: 0; height: 20px; overflow: hidden; }
+.aitab-now > span::before { content: ""; order: -2; flex: none; width: 1px; height: 16px; margin: 0 11px 0 12px; background: rgba(255, 255, 255, .22); }
+.aitab-now > span::after { content: ""; order: -1; flex: none; box-sizing: border-box; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; border: 1.5px solid #A9B5CB; }
+.aitab-now[data-tone="good"] > span::after { border-color: #57D99B; background: #57D99B; }
+.aitab-now[data-tone="bad"] { color: #FFC2BE; }
+.aitab-now[data-tone="bad"] > span::after { width: 10px; border: 0; border-radius: 0; background: var(--bad); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+
+/* On its own page: the room's dark reaches up to the tab, edged in its light. */
+.aitab-neck { position: absolute; left: 50%; top: 50%; z-index: -2; translate: -50% 0; overflow: visible; pointer-events: none; }
+.aitab-neck .dark stop { stop-color: var(--ground); }
+/* What the room's own background comes to at the middle of its top edge (ai-team.css). */
+.aitab-neck .dark stop:last-child { stop-color: color-mix(in srgb, var(--lift) 20%, var(--ground)); }
+.aitab-neck .fade stop { stop-color: var(--light); }
+.aitab-neck .fade stop:last-child { stop-opacity: 0; }
+.aitab-neck .shine { opacity: .5; filter: blur(5px); }
+.aitab-neck .line { fill: none; stroke-width: 1.5; }
+.aitab-neck .run { display: none; fill: none; stroke: var(--hot); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 7 107; stroke-dashoffset: 7; }
+
+@media (max-width: 900px) {
+  .aitab-now { display: none; }
+}
+@media (max-width: 860px) {
+  /* The phone's own row of buttons stands between the header and the room. */
+  .aitab-neck { display: none; }
+}
+@media (max-width: 700px) {
+  /* A phone's search is one round button until it is used, and then the tab makes room for it. */
+  .deck-root.shell .shell-top:has(> .aitab) { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+  .deck-root.shell .shell-top > .aitab { justify-self: center; }
+  .deck-root.shell .shell-top:has(.hs:focus-within) { grid-template-columns: minmax(0, 1fr) auto; }
+  .deck-root.shell .shell-top:has(.hs:focus-within) > .aitab { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .deck-root .aitab { transition: box-shadow .3s; }
+  .aitab-now { transition: grid-template-columns .6s cubic-bezier(.2, .8, .2, 1); }
+  /* On arrival its lights come up, and one light runs once round the edge. */
+  .aitab-edge::before { animation: aitab-turn 2.4s cubic-bezier(.4, 0, .3, 1) 1; }
+  .aitab-light .beam { animation: aitab-up .9s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .aitab-light:nth-of-type(3n) .beam { animation-delay: .15s; }
+  .aitab-light:nth-of-type(3n + 1) .beam { animation-delay: .3s; }
+  /* Pointed at, or open: the edge keeps running and the lights breathe, each in its own time. */
+  .aitab:is(:hover, :focus-visible, [aria-current]) .aitab-edge::before { animation: aitab-turn 5s linear infinite; }
+  .aitab:is(:hover, :focus-visible, [aria-current]) .beam { animation: aitab-breathe 1.7s ease-in-out infinite alternate; }
+  /* On its page the dark comes up to meet it, and its light runs down into the room. */
+  .aitab-neck { animation: aitab-open .7s cubic-bezier(.2, .8, .2, 1); transform-origin: 50% 100%; }
+  .aitab-neck .run { display: inline; animation: aitab-run 4s ease-in-out infinite; }
+}
+@keyframes aitab-turn { to { rotate: 1turn; } }
+@keyframes aitab-up { from { transform: scaleY(0); } }
+@keyframes aitab-breathe { from { transform: scaleY(1.1); } to { transform: scaleY(.6); } }
+@keyframes aitab-open { from { transform: scaleY(0); opacity: 0; } }
+@keyframes aitab-run { 60%, 100% { stroke-dashoffset: -100; } }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiAgentKey, AiTeam, BusinessSlug } from "@nexus/shared";
 import { LoadFailed, PageLoading } from "@/app/kit/load-states";
 import { PageHead } from "@/app/kit/page-head";
+import { keepPulse, pulseOf } from "@/lib/ai-team-pulse";
 import { getAiTeam, readableError } from "@/lib/api";
 import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import { setFocusBusiness } from "@/lib/focus-business";
@@ -26,8 +27,9 @@ import "./ai-team.css";
  * sure the page for ai system is separated for each of the business ... showing
  * each ai agentic agent showing their own work ... in a futuristic one".
  *
- * WHO SEES WHAT. The owner picks a business; a business's own admin sees only
- * hers. The server enforces the same (apps/api/src/routes/ai-team.ts).
+ * WHO SEES IT. An admin account, which picks the business; the server refuses
+ * everybody else (apps/api/src/routes/ai-team.ts). Its door is the tab in the
+ * header (app/ai-team-tab.tsx), which says the figure read here.
  *
  * EVERY FIGURE IS WORK THAT HAPPENED, read from the business's own records. The
  * picture and the cards are drawn from the same answer, once a minute while
@@ -60,6 +62,7 @@ export default function AiTeamPage() {
       if (asked.current !== slug) return;
       setTeam(next);
       setError("");
+      keepPulse(pulseOf(next, Date.now()));
     } catch (err) {
       if (asked.current !== slug) return;
       setError(readableError(err));

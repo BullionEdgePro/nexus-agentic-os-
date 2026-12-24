@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { aiTeamCounts, findOrganizationBySlug } from "@nexus/db";
 import { buildAiTeam } from "@nexus/shared";
-import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
+import type { SessionScope } from "../lib/session.js";
 
 /**
  * THE AI TEAM (24 Dec 2026): one business's AI agents and the work each one
@@ -9,16 +9,15 @@ import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
  * requireTenantScope has already checked is the caller's; there is no "all
  * businesses" version, because the owner asked for them apart.
  *
- * The admin, or the business's own admin (migration 119): it is the whole
- * business's work.
+ * An admin account only. The owner: "it only show for admin account". A
+ * business's own admin (migration 119) is staff, and is refused like the rest.
  * Spec: docs/superpowers/specs/2026-12-24-ai-team-page-design.md
  */
 export const aiTeamRoute = new Hono();
 
 aiTeamRoute.get("/:slug/ai-team", async (c) => {
-  if (!seesWholeBusiness(c.get("scope") as SessionScope | undefined)) {
-    return c.json({ error: "The AI team page is for the business's admins." }, 403);
-  }
+  const scope = c.get("scope") as SessionScope | undefined;
+  if (!scope || scope.role !== "operator") return c.json({ error: "The AI team page is for the admin account only." }, 403);
   const organization = await findOrganizationBySlug(c.req.param("slug"));
   const counts = organization ? await aiTeamCounts(organization.id) : null;
   if (!counts) return c.json({ error: "Organization not found" }, 404);

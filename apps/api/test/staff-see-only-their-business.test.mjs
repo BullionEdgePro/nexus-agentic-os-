@@ -43,7 +43,7 @@ const TENANT_SCOPE = read("apps", "api", "src", "middleware", "require-tenant-sc
 const TAB_API = {
   "/": "/api/metrics/overview",
   // The AI team (24 Dec 2026): /api/organizations/:slug/ai-team, one business's
-  // agents and their work, for the owner and that business's own admin.
+  // agents and their work, for an admin account only.
   "/deck/ai-team": "/api/organizations/",
   "/inbox": "/api/organizations/",
   "/deck/operators": "/api/operators",
@@ -220,6 +220,7 @@ const ENTRIES = navEntries();
  * employee fails, which is the property the middleware form gets for free.
  */
 const HANDLER_OPERATOR_ONLY = {
+  "/deck/ai-team": "ai-team.ts",
   "/deck/agent": "agent.ts",
 };
 
@@ -231,7 +232,6 @@ const HANDLER_OPERATOR_ONLY = {
  * above.
  */
 const HANDLER_ADMINS_ONLY = {
-  "/deck/ai-team": "ai-team.ts",
   "/deck/leads?tab=settings": "leads.ts",
   "/deck/off-plan?new=1": "offplan.ts",
   "/deck/agreements?new=1": "agreements.ts",

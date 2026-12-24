@@ -17,9 +17,10 @@ import { MotionBoot } from "./motion-boot";
 import { SoundToggle } from "./sound-toggle";
 import { play } from "@/lib/sound";
 import { RAIL_FROM_KEY, RAIL_KEY, readRailMode, type RailMode } from "@/lib/rail";
-import { activeHref, menuScope, readPins, railSections, sectionStartsOpen, togglePin, toneOf, visibleNav, type NavItem, type RailSection } from "@/lib/nav";
+import { activeHref, menuScope, readPins, railSections, sectionStartsOpen, sideDoors, togglePin, toneOf, visibleNav, type NavItem, type RailSection } from "@/lib/nav";
 import { NEXUS_VERSION } from "@/lib/whats-new";
 import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header-menus";
+import { AiTeamTab } from "./ai-team-tab";
 import { fontVariables } from "@/lib/fonts";
 import { getMe, viewingAs, type Me } from "@/lib/api";
 import { railFootLabel } from "@/lib/business-admin";
@@ -27,6 +28,7 @@ import { focusHref, setFocusBusiness, useFocusBusiness } from "@/lib/focus-busin
 import { TENANTS } from "@/lib/tenants";
 import "./deck/deck.css";
 import "./console-shell.css";
+import "./ai-team-tab.css";
 import "./motion.css";
 
 /**
@@ -131,7 +133,7 @@ export function RailLinks({ role, mySlug = null, email = null }: { role: "operat
   // REM's pin on hover: pinned doors sit in their own section at the top.
   const [pins, setPins] = useState<string[]>([]);
   useEffect(() => {
-    const allowed = visibleNav(menu.role, menu.slug, adminDoors, picked).map((item) => item.href);
+    const allowed = sideDoors(visibleNav(menu.role, menu.slug, adminDoors, picked)).map((item) => item.href);
     try { setPins(readPins(window.localStorage.getItem(PINS_KEY), allowed)); } catch { /* blocked storage: no pins */ }
   }, [menu.role, menu.slug, adminDoors, picked]);
   const pin = (href: string) => {
@@ -528,9 +530,12 @@ export function ConsoleShell({
             {/* The admin's search across customers and conversations — wider
                 than the dock's ⌘K palette, which finds screens. */}
             <HeaderSearch />
-            <WorkMenu />
-            <NotificationsMenu />
-            <AccountMenu signedInAs={signedInAs ?? ""} />
+            <AiTeamTab />
+            <div className="shell-top-tools">
+              <WorkMenu />
+              <NotificationsMenu />
+              <AccountMenu signedInAs={signedInAs ?? ""} />
+            </div>
           </header>
         ) : null}
         {/* Operator-only, and above everything: a narrowed console is

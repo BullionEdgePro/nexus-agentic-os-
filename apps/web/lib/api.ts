@@ -4780,7 +4780,7 @@ export function downloadAdFile(
 export function getChatDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").ChatDashboard }> {
   return request(`/api/organizations/${slug}/chat-dashboard?days=${days}`);
 }
-/** One business's AI agents and the work each did (24 Dec 2026); admins and the business's own admin. */
+/** One business's AI agents and the work each did (24 Dec 2026); an admin account only. */
 export function getAiTeam(slug: BusinessSlug): Promise<{ team: import("@nexus/shared").AiTeam }> {
   return request(`/api/organizations/${slug}/ai-team`);
 }

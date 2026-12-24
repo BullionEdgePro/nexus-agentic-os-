@@ -1,7 +1,7 @@
 /**
- * Who may open a business's AI team page (24 Dec 2026): the admin, and the
- * business's own admin (migration 119). It shows the whole business, so staff
- * are refused in words they can act on.
+ * Who may open a business's AI team page (24 Dec 2026): an admin account and
+ * nobody else. The owner: "it only show for admin account". So a business's own
+ * admin (migration 119), who is staff, is refused like the rest.
  */
 import { test, mock, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -33,18 +33,16 @@ beforeEach(() => {
   counts = { slug: "juris-prime" };
 });
 
-test("the admin and the business's own admin read it, fresh every time", async () => {
-  for (const scope of [admin, { ...staff, businessAdmin: true }]) {
-    const res = await send(scope);
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await res.json(), { team: { built: { slug: "juris-prime" } } });
-  }
-  assert.deepEqual(asked, [JP.id, JP.id], "only the business in the address is read");
+test("an admin account reads it, fresh every time", async () => {
+  const res = await send(admin);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await res.json(), { team: { built: { slug: "juris-prime" } } });
+  assert.deepEqual(asked, [JP.id], "only the business in the address is read");
 });
 
-test("staff, and nobody at all, are refused before anything is read", async () => {
-  for (const scope of [staff, undefined]) {
+test("staff, a business's own admin, and nobody at all are refused before anything is read", async () => {
+  for (const scope of [staff, { ...staff, businessAdmin: true }, undefined]) {
     const res = await send(scope);
     assert.equal(res.status, 403);
     assert.match((await res.json()).error, /admin/);

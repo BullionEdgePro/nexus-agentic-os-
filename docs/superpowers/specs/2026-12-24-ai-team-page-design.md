@@ -11,13 +11,25 @@ one really did. Nothing on it is invented: an agent with no work says why.
 
 ## What it is
 
-- `/deck/ai-team`, menu label "AI team", in the Main group after Dashboard. Admins and the
-  business's own admin (migration 119).
+- `/deck/ai-team`, opened from its own tab in the header, beside the search (the owner, 24 Dec
+  2026: "put ai team tab on the header not in the side bar be creative and it only show for
+  admin account"). It is in no side menu and no phone menu; Ctrl+K still finds it.
+- For the ADMIN ACCOUNT only: not staff, not a business's own admin (migration 119), and not in
+  "View as staff". The server refuses the others too.
 - It follows the picked business like every other page (`?business=`). The owner's switch is the
   console's shared one (lib/business-tabs.tsx) with each business's real logo. Juris Prime and Juris Prime Legal are two pages, two sets of numbers.
 - Data: `GET /api/organizations/:slug/ai-team`, read under the business's own tenant. Two reads
   widen on purpose, each filtered to the business it SERVES, because the row lives with the
   number's owner: reply checks and Needs attention findings.
+
+## The tab
+
+A small live stage, not a menu item: a star over a floor ring with one light per agent, lit only
+if that agent worked in the last 24 hours and taller for more work, beside the words "AI team"
+and one true status ("4 working", "1 needs fixing"). It wears the picked business's own colours.
+On the page itself the room rises to meet the tab, so the tab reads as the door of the room.
+What it shows is what the page last read (lib/ai-team-pulse.ts, kept per business); it asks for
+itself only when that is older than five minutes, and with nothing read yet it shows no number.
 
 ## The agents
 

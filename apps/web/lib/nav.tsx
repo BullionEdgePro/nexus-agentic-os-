@@ -53,6 +53,11 @@ export interface NavItem {
    * (the Desk for Juris Prime; the admin's menu follows the business, 19 Dec 2026).
    */
   focusToo?: boolean;
+  /**
+   * A door that stands in the admin's header instead of the side menu (the AI
+   * team, app/ai-team-tab.tsx). Otherwise a door like any other: search finds it.
+   */
+  inHeader?: boolean;
   /** What staff call the same screen, when it differs (Inbox is "Chat"). */
   staffLabel?: string;
 }
@@ -80,13 +85,13 @@ export const NAV: NavItem[] = [
     ),
   },
   {
-    // Each business's own AI agents and what they did (24 Dec 2026). The owner's,
-    // and a business admin's for hers: it is the state of the machine, not a
-    // member of staff's work.
+    // Each business's own AI agents and what they did (24 Dec 2026), for an admin
+    // account only. Its door is the tab in the header, as the owner asked: "put
+    // ai team tab on the header not in the side bar".
     href: "/deck/ai-team",
     label: "AI team",
     operatorOnly: true,
-    businessAdminToo: true,
+    inHeader: true,
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <ellipse cx="12" cy="17.4" rx="8.6" ry="3.2" />
@@ -743,7 +748,7 @@ export const NAV: NavItem[] = [
 // heading never renders. (Before this the rail read Home / Work / People / Grow /
 // AI agent / Insights / Admin / You, after DoubleTick's words.)
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
-  { title: "Main", hrefs: ["/", "/deck/ai-team", "/inbox", "/deck/team-chat", "/deck/operators", "/deck/calendar", "/deck/tasks", "/deck/bookings", "/deck/desk"] },
+  { title: "Main", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators", "/deck/calendar", "/deck/tasks", "/deck/bookings", "/deck/desk"] },
   {
     title: "Clients management",
     hrefs: ["/deck/workflow", "/deck/board", "/deck/leads", "/deck/leads?view=pool", "/deck/leads?view=data", "/deck/leads?tab=settings", "/deck/my-clients", "/deck/customers", "/deck/clients"],
@@ -812,15 +817,21 @@ export function menuScope(
   return { role, slug: role === "operator" ? null : mySlug };
 }
 
+/** The doors the side menu (and the phone's Menu) may draw: all but the header's own. */
+export function sideDoors<T extends { inHeader?: boolean }>(items: T[]): T[] {
+  return items.filter((item) => !item.inHeader);
+}
+
 /**
  * The visible doors in their sections, split into what starts open (`main`)
  * and what starts folded (`more`). A section with no door drops out; a door
  * no section claims joins `main` under no heading, so a new screen is never
  * lost because nobody filed it here.
  */
-export function railSections<T extends { href: string }>(
-  items: T[],
+export function railSections<T extends { href: string; inHeader?: boolean }>(
+  doors: T[],
 ): { main: RailSection<T>[]; more: RailSection<T>[] } {
+  const items = sideDoors(doors);
   const byHref = new Map(items.map((item) => [item.href, item] as const));
   const claimed = new Set<string>();
   const main: RailSection<T>[] = [];

@@ -226,11 +226,10 @@ test("it loads only the business being looked at, and drops a late answer for an
 
 const doors = (...args) => nav.visibleNav(...args).map((i) => i.href);
 
-test("the owner finds it under the Dashboard, for whichever business is picked; its admin finds it too; staff do not", () => {
-  const main = nav.NAV_GROUPS.find((g) => g.title === "Main").hrefs;
-  assert.equal(main.indexOf("/deck/ai-team"), main.indexOf("/") + 1);
+// Where it stands (the header, for an admin account only): the-ai-team-tab.test.mjs.
+test("an admin may open it for whichever business is picked, and nobody else may", () => {
   for (const slug of [null, ...SLUGS]) assert.ok(doors("operator", null, false, slug).includes("/deck/ai-team"), String(slug));
-  assert.ok(doors("employee", "sfs-international", true).includes("/deck/ai-team"));
+  assert.ok(!doors("employee", "sfs-international", true).includes("/deck/ai-team"));
   assert.ok(!doors("employee", "sfs-international").includes("/deck/ai-team"));
   assert.equal(focusHref("/deck/ai-team", "juris-prime"), "/deck/ai-team?business=juris-prime");
 });

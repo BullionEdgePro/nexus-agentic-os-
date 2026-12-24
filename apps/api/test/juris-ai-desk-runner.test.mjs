@@ -319,14 +319,18 @@ test("stale decision is refused and sends nothing", db, async () => {
 
 test("two runs on one file act once", db, async () => {
   const f = await opened(LEGAL, "setup", 8);
+  // The second run starts while the first is deciding, and is over before the
+  // first acts: an overlap by construction. Started side by side with a pause
+  // instead, a busy computer ran them one after the other (24 Dec 2026).
+  let second;
   const { calls, deps } = stubs({
     decide: async () => {
-      await new Promise((r) => setTimeout(r, 400));
+      second ??= await runner.manageFile(LEGAL, f.id, DAY(), deps);
       return { decision: move, model: "m" };
     },
   });
-  const results = await Promise.all([runner.manageFile(LEGAL, f.id, DAY(), deps), runner.manageFile(LEGAL, f.id, DAY(), deps)]);
-  assert.deepEqual(results.map((r) => r.result).sort(), ["done", "skipped"]);
+  const first = await runner.manageFile(LEGAL, f.id, DAY(), deps);
+  assert.deepEqual([first.result, second.result], ["done", "skipped"]);
   assert.equal(calls.decide, 1);
   assert.equal((await rows(f.id)).length, 1);
   assert.equal((await file(f.id)).step, "B2");
