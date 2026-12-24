@@ -1,5 +1,6 @@
 import { getPool, withAllTenants } from "./client.js";
 import { CHAT_SOURCE_DETAIL, CHAT_SOURCE_KIND, chatSourceJoins } from "./chat-source.js";
+import { cutText, jsonForDb } from "@nexus/shared";
 import type { BusinessSlug, ConversationSummary, ConversationChannel, ConversationSourceKind } from "@nexus/shared";
 
 interface ConversationSummaryRow {
@@ -574,7 +575,7 @@ export async function updateContactDetails(
       input.notes !== undefined,
       input.notes ?? null,
       input.customFields !== undefined,
-      JSON.stringify(input.customFields ?? {}),
+      jsonForDb(input.customFields ?? {}),
       input.leadSource !== undefined,
       input.leadSource ?? null,
     ]
@@ -699,7 +700,7 @@ export async function resumeAiForContact(contactId: string): Promise<void> {
 export async function recordAdReferral(conversationId: string, referral: unknown): Promise<boolean> {
   if (!referral || typeof referral !== "object") return false;
   const r = referral as Record<string, unknown>;
-  const pick = (key: string, max: number) => (typeof r[key] === "string" && r[key] ? String(r[key]).slice(0, max) : undefined);
+  const pick = (key: string, max: number) => (typeof r[key] === "string" && r[key] ? cutText(String(r[key]), max) : undefined);
   const kept = {
     source_type: pick("source_type", 20),
     source_id: pick("source_id", 80),
@@ -711,7 +712,7 @@ export async function recordAdReferral(conversationId: string, referral: unknown
   if (!kept.source_type && !kept.source_url && !kept.headline) return false;
   const { rowCount } = await getPool().query(
     `update conversations set ad_referral = $2::jsonb where id = $1 and ad_referral is null`,
-    [conversationId, JSON.stringify(kept)]
+    [conversationId, jsonForDb(kept)]
   );
   return (rowCount ?? 0) > 0;
 }

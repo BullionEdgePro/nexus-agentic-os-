@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { wholeCharacters } from "@nexus/shared";
 
 /**
  * One place where this platform asks a model for a short piece of text.
@@ -94,8 +95,8 @@ export async function completeText(input: CompleteTextInput): Promise<string | n
     const params = {
       model: input.model ?? TEXT_MODEL,
       max_tokens: input.maxTokens ?? 512,
-      ...(input.system ? { system: input.system } : {}),
-      messages: [{ role: "user" as const, content: input.prompt }],
+      ...(input.system ? { system: wholeCharacters(input.system) } : {}),
+      messages: [{ role: "user" as const, content: wholeCharacters(input.prompt) }],
       ...(input.effort ? { output_config: { effort: input.effort } } : {}),
       ...(input.fallback ? { fallbacks: "default" } : {}),
     } as Anthropic.MessageCreateParamsNonStreaming;

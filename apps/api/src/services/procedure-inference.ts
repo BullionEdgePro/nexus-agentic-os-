@@ -10,6 +10,7 @@ import { completeText } from "@nexus/agents";
 import { scanForPii } from "@nexus/governance";
 import {
   NON_PATTERN_INTENTS,
+  cutText,
   MAX_PROCEDURE_STEPS,
   MAX_STEP_CHARS,
   parseProcedureSteps,
@@ -324,7 +325,7 @@ async function loadTranscripts(conversationIds: string[]): Promise<Transcript[]>
     if (row.sender_type !== "contact" && row.sender_type !== "ai_agent") continue;
     transcript.turns.push({
       who: row.sender_type === "contact" ? "Customer" : "Us",
-      body: row.body.slice(0, MAX_CHARS_PER_TURN),
+      body: cutText(row.body, MAX_CHARS_PER_TURN),
     });
   }
 

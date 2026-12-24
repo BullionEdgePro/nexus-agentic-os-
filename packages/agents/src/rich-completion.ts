@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { cutText, wholeCharacters } from "@nexus/shared";
 import { pdfToText } from "./pdf-text.js";
 
 /**
@@ -157,7 +158,7 @@ export async function completeRich(input: RichInput): Promise<RichResult> {
       content.push({
         type: "text",
         text: `--- contents of ${file.name} (PDF) ---
-${read.text.slice(0, 200_000)}`,
+${cutText(read.text, 200_000)}`,
       });
       continue;
     }
@@ -173,7 +174,7 @@ ${read.text.slice(0, 200_000)}`,
       }
       content.push({
         type: "text",
-        text: `--- contents of ${file.name} ---\n${decoded.slice(0, 200_000)}`,
+        text: `--- contents of ${file.name} ---\n${cutText(decoded, 200_000)}`,
       });
       continue;
     }
@@ -185,12 +186,12 @@ ${read.text.slice(0, 200_000)}`,
     };
   }
 
-  content.push({ type: "text", text: input.question });
+  content.push({ type: "text", text: wholeCharacters(input.question) });
 
   const messages: Anthropic.MessageParam[] = [
     ...input.history.map((turn) => ({
       role: turn.role,
-      content: turn.text,
+      content: wholeCharacters(turn.text),
     })),
     { role: "user" as const, content },
   ];

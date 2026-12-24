@@ -1,3 +1,4 @@
+import { cutText } from "@nexus/shared";
 import type { AttachmentKind, WhatsAppTextMessage } from "@nexus/shared";
 
 /**
@@ -30,7 +31,8 @@ export interface DescribedMessage {
   aiNote: string | null;
 }
 
-const MAX = 1000;
+/** WhatsApp's own limit for one message, so nothing a customer types is cut. */
+const MAX = 4096;
 
 function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
@@ -42,7 +44,7 @@ function part(message: WhatsAppTextMessage, key: string): Record<string, unknown
 }
 
 function withCaption(label: string, caption: string): string {
-  return (caption ? `${label} ${caption}` : label).slice(0, MAX);
+  return cutText(caption ? `${label} ${caption}` : label, MAX);
 }
 
 const ATTACHMENT_NOTE =
@@ -51,7 +53,7 @@ const ATTACHMENT_NOTE =
   "Otherwise thank them, say a colleague will look at it, and ask them to type any key details.";
 
 export function describeInboundMessage(message: WhatsAppTextMessage): DescribedMessage | null {
-  const text = (body: string): DescribedMessage => ({ body: body.slice(0, MAX), attachment: null, aiNote: null });
+  const text = (body: string): DescribedMessage => ({ body: cutText(body, MAX), attachment: null, aiNote: null });
   const file = (kind: AttachmentKind, body: string): DescribedMessage => ({ body, attachment: kind, aiNote: ATTACHMENT_NOTE });
 
   switch (message.type) {

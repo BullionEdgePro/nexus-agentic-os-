@@ -17,7 +17,7 @@ import {
   type LeadMode,
   type RotationSeat,
 } from "@nexus/shared";
-import { LEAD_STATUSES, leadStatus, type LeadReport, type LeadStatusChange, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
+import { jsonForDb, LEAD_STATUSES, leadStatus, type LeadReport, type LeadStatusChange, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { listServices, openFile } from "./client-desk.js";
 import { contactServedBy } from "./contacts.js";
@@ -352,7 +352,7 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
                 consent_contact_at = case when $4::boolean then coalesce(ct.consent_contact_at, now()) else ct.consent_contact_at end,
                 consent_marketing_at = case when $5::boolean then coalesce(ct.consent_marketing_at, now()) else ct.consent_marketing_at end
           where ct.id = $2 and ${contactServedBy("$1")}`,
-        [organizationId, contactId, firstTouch ? JSON.stringify(firstTouch) : null, consentContact, consentMarketing]
+        [organizationId, contactId, firstTouch ? jsonForDb(firstTouch) : null, consentContact, consentMarketing]
       );
     }
 

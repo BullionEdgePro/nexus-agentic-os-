@@ -1,4 +1,5 @@
 import { completeText } from "./anthropic-text.js";
+import { cutText } from "@nexus/shared";
 import { getContactMemory, upsertContactMemory } from "@nexus/db";
 import { loadRecentHistory } from "./switchboard.js";
 
@@ -56,7 +57,7 @@ export async function rememberContact(input: {
                 `conversation, prefer the latest. No preamble.`,
       maxTokens: 300,
     });
-    const summary = (summary_ ?? "").trim().slice(0, MAX_MEMORY_CHARS);
+    const summary = cutText((summary_ ?? "").trim(), MAX_MEMORY_CHARS);
     if (!summary) return { written: false, reason: "empty summary" };
 
     await upsertContactMemory({
@@ -94,6 +95,6 @@ export async function recallContact(
     `Note from a previous conversation with this customer (last updated ${age}, ` +
     `from ${memory.sourceMessages} messages). It may be out of date — if what they say now ` +
     `contradicts it, believe them, and never recite it back to them as fact:\n` +
-    memory.summary.slice(0, MAX_MEMORY_CHARS)
+    cutText(memory.summary, MAX_MEMORY_CHARS)
   );
 }

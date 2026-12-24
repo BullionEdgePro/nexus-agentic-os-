@@ -7,7 +7,7 @@ import type {
   MessageStatus,
   SenderType,
 } from "@nexus/shared";
-import { DELIVERY_STATUS_LADDER } from "@nexus/shared";
+import { DELIVERY_STATUS_LADDER, jsonForDb } from "@nexus/shared";
 
 export interface RecordInboundMessageInput {
   organizationId: string;
@@ -102,7 +102,7 @@ export async function recordInboundMessage(
         input.waMessageId,
         input.messageType ?? "text",
         input.body,
-        JSON.stringify(input.rawPayload),
+        jsonForDb(input.rawPayload),
       ]
     );
 
@@ -338,7 +338,7 @@ export async function importHistoryThread(
           message.body,
           // Always marked as history, whatever Meta sent: the marker is what keeps
           // an old message from reopening its chat (migration 142).
-          JSON.stringify({ history_context: {}, ...(message.rawPayload as Record<string, unknown> | null) }),
+          jsonForDb({ history_context: {}, ...(message.rawPayload as Record<string, unknown> | null) }),
           message.status,
           outbound ? input.employeeId : null,
           message.at,

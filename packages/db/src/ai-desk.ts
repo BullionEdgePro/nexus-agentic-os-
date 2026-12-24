@@ -12,6 +12,7 @@ import {
   type AiFileFacts,
   type LaneId,
 } from "@nexus/shared";
+import { jsonForDb } from "@nexus/shared";
 import { acrossEveryBusiness, getPool, withSavepoint, withServingTenant, withTenant } from "./client.js";
 import { moveFile, organizationIdsForSlugs, reopenFile, setConflictDecision, updateFile, type FileFields } from "./client-desk.js";
 import { deskConflicts } from "./desk-growth.js";
@@ -424,7 +425,7 @@ export async function recordAiAction(
        select f.organization_id, f.id, $3, $4::jsonb, $5, $6, $7, $8, $9
          from client_files f where f.organization_id = $1 and f.id = $2
        returning id`,
-      [organizationId, row.fileId, row.action, JSON.stringify(row.input), row.reason, row.confidence, row.result, row.refusedWhy ?? null, row.model ?? null]
+      [organizationId, row.fileId, row.action, jsonForDb(row.input), row.reason, row.confidence, row.result, row.refusedWhy ?? null, row.model ?? null]
     );
     return rows[0]?.id ?? null;
   });

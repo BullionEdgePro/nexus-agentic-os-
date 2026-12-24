@@ -4,6 +4,7 @@ import {
   procedureStepsEqual,
   type ProcedureStep,
 } from "@nexus/shared";
+import { jsonForDb } from "@nexus/shared";
 
 /**
  * Procedural memory (F10) — storage and review.
@@ -346,7 +347,7 @@ export async function upsertInferredProcedure(
         input.organizationId,
         input.intentCategory,
         input.language,
-        JSON.stringify(input.steps),
+        jsonForDb(input.steps),
         input.derivedFromCount,
       ]
     );
@@ -412,7 +413,7 @@ export async function upsertInferredProcedure(
               last_inferred_at = now(),
               updated_at = now()
         where id = $1`,
-      [inferred.id, JSON.stringify(input.steps), input.derivedFromCount]
+      [inferred.id, jsonForDb(input.steps), input.derivedFromCount]
     );
     return { outcome: "proposed", procedureId: inferred.id };
   }
@@ -430,7 +431,7 @@ export async function upsertInferredProcedure(
             dismissed_evidence = null,
             updated_at = now()
       where id = $1`,
-    [inferred.id, JSON.stringify(input.steps), input.derivedFromCount]
+    [inferred.id, jsonForDb(input.steps), input.derivedFromCount]
   );
   return { outcome: unchanged ? "unchanged" : "redrafted", procedureId: inferred.id };
 }
@@ -511,7 +512,7 @@ export async function replaceProcedureSteps(
             updated_at = now()
       where organization_id = $1 and id = $2
       returning id`,
-    [organizationId, id, JSON.stringify(steps), reviewedBy]
+    [organizationId, id, jsonForDb(steps), reviewedBy]
   );
   if (!rows[0]) return null;
   return getProcedure(organizationId, id);
@@ -701,7 +702,7 @@ export async function createOperatorProcedure(
         input.organizationId,
         input.intentCategory,
         input.language,
-        JSON.stringify(input.steps),
+        jsonForDb(input.steps),
         input.activate,
         input.reviewedBy,
       ]
