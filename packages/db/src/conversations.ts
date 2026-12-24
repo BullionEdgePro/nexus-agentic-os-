@@ -119,7 +119,7 @@ export async function getConversationsForOrganization(
    */
   include: string | null = null
 ): Promise<ConversationSummary[]> {
-  const { rows } = await getPool().query<ConversationSummaryRow>(
+  const read = (count: number, only: string | null) => getPool().query<ConversationSummaryRow>(
     `select
        c.id,
        c.contact_id,
@@ -194,10 +194,14 @@ export async function getConversationsForOrganization(
        -- (an import) stays out. Chats with something in them always come first,
        -- so empty ones can never push a real conversation off the list.
        and (lm.created_at is not null or c.employee_id is not null or c.id = $5::uuid)
+       and ($6::uuid is null or c.id = $6::uuid)
      order by (lm.created_at is null), coalesce(lm.created_at, c.opened_at) desc
      limit $2`,
-    [organizationId, limit, reader, viewer, include]
+    [organizationId, count, reader, viewer, include, only]
   );
+  const { rows } = await read(limit, null);
+  // A linked chat older than all of these is still brought: it is the one asked for.
+  if (include && !rows.some((row) => row.id === include)) rows.push(...(await read(1, include)).rows);
   return rows.map(toSummary);
 }
 

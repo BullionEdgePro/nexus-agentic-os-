@@ -27,6 +27,11 @@ interface InboxState {
   selectedConversationId: string | null;
   conversations: ConversationSummary[];
   messagesByConversation: Record<string, MessageDto[]>;
+  /** Whether a loaded chat has messages from before the first one on screen (24 Dec 2026). */
+  olderByConversation: Record<string, boolean>;
+  isLoadingOlder: boolean;
+  /** The older messages could not be read; what is on screen is still right. */
+  olderError: string;
   /** What happened to each thread (assignments, resolves, handoffs, calls). */
   timelineByConversation: Record<string, TimelineItem[]>;
   /** The selected business's pipeline stages and reply-time target. */
@@ -68,6 +73,10 @@ interface InboxState {
   /** Leave the open thread — the phone layout's way back to the list. */
   closeConversation: () => void;
   loadConversations: () => Promise<void>;
+  /** How many of the newest chats are listed, and whether the business has more. */
+  conversationLimit: number;
+  moreConversations: boolean;
+  loadMoreConversations: () => Promise<void>;
   /** A chat to list even when empty: the one a link points at (5 Dec 2026). */
   includeConversationId: string | null;
   /** Which chat the last finished load asked for, so the page knows whether to ask again. */
@@ -76,6 +85,8 @@ interface InboxState {
   loadInboxSettings: () => Promise<void>;
   setInboxSettings: (settings: InboxSettings) => void;
   loadMessages: (conversationId: string) => Promise<void>;
+  /** The page of messages just before the first one on screen. */
+  loadOlder: (conversationId: string) => Promise<void>;
   appendMessage: (conversationId: string, message: MessageDto) => void;
   sendMessage: (conversationId: string, text: string) => Promise<void>;
   setHumanHandoff: (conversationId: string, isHumanHandoff: boolean) => Promise<void>;
@@ -99,12 +110,20 @@ interface InboxState {
   refreshTimeline: (conversationId: string) => Promise<void>;
 }
 
+/** Chats listed at first, and how many more each "older chats" adds. */
+const CHAT_PAGE = 500;
+
 export const useInboxStore = create<InboxState>((set, get) => ({
   selectedOrg: "zipicka",
   selectedConversationId: null,
   conversations: [],
   messagesByConversation: {},
+  olderByConversation: {},
+  isLoadingOlder: false,
+  olderError: "",
   timelineByConversation: {},
+  conversationLimit: CHAT_PAGE,
+  moreConversations: false,
   inboxSettings: DEFAULT_INBOX_SETTINGS,
   isLoadingConversations: false,
   isLoadingMessages: false,
@@ -120,6 +139,8 @@ export const useInboxStore = create<InboxState>((set, get) => ({
       selectedOrg: org,
       selectedConversationId: null,
       conversations: [],
+      conversationLimit: CHAT_PAGE,
+      moreConversations: false,
       loadError: "",
       threadError: "",
       sendError: "",
@@ -152,11 +173,11 @@ export const useInboxStore = create<InboxState>((set, get) => ({
     try {
       const org = get().selectedOrg;
       const include = get().includeConversationId;
-      const { conversations } = await api.getConversations(org, include);
+      const { conversations, more } = await api.getConversations(org, include, get().conversationLimit);
       // An answer for a business the person has since left is dropped: it would
       // overwrite the list they are now looking at (review fix, 6 Dec 2026).
       if (get().selectedOrg !== org) return;
-      set({ conversations, loadedWithInclude: include });
+      set({ conversations, moreConversations: Boolean(more), loadedWithInclude: include });
     } catch (err) {
       // Recorded rather than thrown into an effect nobody listens to. The list
       // is left as it is and the page refuses to draw it — emptying it here
@@ -166,6 +187,12 @@ export const useInboxStore = create<InboxState>((set, get) => ({
     } finally {
       set({ isLoadingConversations: false });
     }
+  },
+
+  loadMoreConversations: async () => {
+    if (get().isLoadingConversations || !get().moreConversations) return;
+    set((state) => ({ conversationLimit: state.conversationLimit + CHAT_PAGE }));
+    await get().loadConversations();
   },
 
   loadInboxSettings: async () => {
@@ -182,13 +209,27 @@ export const useInboxStore = create<InboxState>((set, get) => ({
   setInboxSettings: (settings) => set({ inboxSettings: settings }),
 
   loadMessages: async (conversationId) => {
-    set({ isLoadingMessages: true, threadError: "" });
+    set({ isLoadingMessages: true, threadError: "", olderError: "" });
     try {
-      const { messages, timeline } = await api.getMessages(conversationId);
-      set((state) => ({
-        messagesByConversation: { ...state.messagesByConversation, [conversationId]: messages },
-        timelineByConversation: { ...state.timelineByConversation, [conversationId]: timeline ?? [] },
-      }));
+      const { messages, timeline, older } = await api.getMessages(conversationId);
+      set((state) => {
+        // Older pages already on screen stay, when this page joins on to them.
+        // Without a message in both there is a stretch nobody has read between
+        // the two, so the newest page stands alone and says there is more.
+        const onScreen = state.messagesByConversation[conversationId] ?? [];
+        const joins = messages[0] ? onScreen.findIndex((m) => m.id === messages[0].id) : -1;
+        return {
+          messagesByConversation: {
+            ...state.messagesByConversation,
+            [conversationId]: joins > 0 ? [...onScreen.slice(0, joins), ...messages] : messages,
+          },
+          olderByConversation: {
+            ...state.olderByConversation,
+            [conversationId]: joins > 0 ? (state.olderByConversation[conversationId] ?? false) : Boolean(older),
+          },
+          timelineByConversation: { ...state.timelineByConversation, [conversationId]: timeline ?? [] },
+        };
+      });
     } catch (err) {
       // A thread that fails to load shows nothing rather than the previous
       // conversation's messages — somebody else's customer under this
@@ -196,6 +237,28 @@ export const useInboxStore = create<InboxState>((set, get) => ({
       set({ threadError: readableError(err) });
     } finally {
       set({ isLoadingMessages: false });
+    }
+  },
+
+  loadOlder: async (conversationId) => {
+    const first = get().messagesByConversation[conversationId]?.[0];
+    if (!first || !get().olderByConversation[conversationId] || get().isLoadingOlder) return;
+    set({ isLoadingOlder: true, olderError: "" });
+    try {
+      const { messages, older } = await api.getMessages(conversationId, first.id);
+      set((state) => {
+        const onScreen = state.messagesByConversation[conversationId] ?? [];
+        // The chat was reloaded meanwhile and starts somewhere else now.
+        if (onScreen[0]?.id !== first.id) return state;
+        return {
+          messagesByConversation: { ...state.messagesByConversation, [conversationId]: [...messages, ...onScreen] },
+          olderByConversation: { ...state.olderByConversation, [conversationId]: Boolean(older) },
+        };
+      });
+    } catch (err) {
+      set({ olderError: readableError(err) });
+    } finally {
+      set({ isLoadingOlder: false });
     }
   },
 

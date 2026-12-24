@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ConversationSummary, ConversationChannel, MessageDto, TimelineItem } from "@nexus/shared";
 import { isBusinessScopedUserId, whatsAppAddressLabel } from "@nexus/shared";
@@ -176,8 +176,9 @@ const REASON: Record<string, { label: string; tone: "hot" | "good" | "warn" | "p
 };
 
 function isLate(c: ConversationSummary, slaMinutes: number, now: number): boolean {
-  // A sender marked not a customer is never late (24 Oct 2026).
-  if (c.notACustomer) return false;
+  // A sender marked not a customer is never late (24 Oct 2026), nor is a
+  // finished chat: a new message opens it again, so nobody is waiting in one.
+  if (c.notACustomer || isResolvedStatus(c)) return false;
   // Nor is a chat somebody put aside on purpose.
   if (isSnoozed(c, now)) return false;
   if (c.lastMessageDirection !== "inbound" || !c.lastMessageAt) return false;
@@ -201,7 +202,8 @@ function matchesFolder(
     case "awaiting":
       // The customer spoke last and nobody has answered.
       // Not a sender marked not a customer: a platform or a pitch never waits.
-      return c.lastMessageDirection === "inbound" && !c.notACustomer && !isSnoozed(c, now);
+      // Nor a finished chat: old ones brought in from a phone are filed that way.
+      return c.lastMessageDirection === "inbound" && !c.notACustomer && !isResolvedStatus(c) && !isSnoozed(c, now);
     case "late":
       return isLate(c, slaMinutes, now);
     case "followup":
@@ -346,6 +348,12 @@ export default function InboxPage() {
   const setTags = useInboxStore((s) => s.setTags);
   const sendMessage = useInboxStore((s) => s.sendMessage);
   const messagesByConversation = useInboxStore((s) => s.messagesByConversation);
+  const olderByConversation = useInboxStore((s) => s.olderByConversation);
+  const isLoadingOlder = useInboxStore((s) => s.isLoadingOlder);
+  const olderError = useInboxStore((s) => s.olderError);
+  const loadOlder = useInboxStore((s) => s.loadOlder);
+  const moreConversations = useInboxStore((s) => s.moreConversations);
+  const loadMoreConversations = useInboxStore((s) => s.loadMoreConversations);
   const timelineByConversation = useInboxStore((s) => s.timelineByConversation);
   const loadConversations = useInboxStore((s) => s.loadConversations);
   const includeConversation = useInboxStore((s) => s.includeConversation);
@@ -616,6 +624,7 @@ export default function InboxPage() {
     };
   }, [activeConversation?.id]);
   const messages = selectedConversationId ? messagesByConversation[selectedConversationId] ?? [] : [];
+  const hasOlder = Boolean(selectedConversationId && olderByConversation[selectedConversationId]);
   const timeline = selectedConversationId ? timelineByConversation[selectedConversationId] ?? [] : [];
   const sla = inboxSettings.slaMinutes;
 
@@ -728,11 +737,13 @@ export default function InboxPage() {
   const visibleConversations = oldestFirst ? [...filtered].reverse() : filtered;
 
   // The open thread: messages and what-happened lines, merged by time, with a
-  // separator at each new day.
+  // separator at each new day. While older messages are not on screen, neither
+  // are the lines from their time: they would stand above messages months later.
   const threadRows = useMemo(() => {
+    const from = hasOlder ? messages[0]?.createdAt ?? "" : "";
     const merged: ThreadRow[] = [
       ...messages.map((m) => ({ kind: "msg" as const, key: `m-${m.id}`, at: m.createdAt, message: m })),
-      ...timeline.map((i) => ({ kind: "item" as const, key: i.id, at: i.at, item: i })),
+      ...timeline.filter((i) => i.at >= from).map((i) => ({ kind: "item" as const, key: i.id, at: i.at, item: i })),
     ].sort((a, b) => a.at.localeCompare(b.at));
     const out: ThreadRow[] = [];
     let lastDay = "";
@@ -746,13 +757,34 @@ export default function InboxPage() {
       out.push(row);
     }
     return out;
-  }, [messages, timeline, now]);
+  }, [messages, timeline, now, hasOlder]);
 
   // Keep the newest message in view as the thread fills or a new one arrives.
+  // The NEWEST row decides, not how many there are: older messages loaded above
+  // must leave the reader where they are.
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const newestKey = threadRows[threadRows.length - 1]?.key ?? "";
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [threadRows.length, selectedConversationId]);
+  }, [newestKey, selectedConversationId]);
+
+  // Older messages go in ABOVE: the message being read stays under the eye.
+  const msgsRef = useRef<HTMLDivElement | null>(null);
+  const placeRef = useRef<{ height: number; top: number } | null>(null);
+  const oldestId = messages[0]?.id ?? "";
+  useLayoutEffect(() => {
+    const place = placeRef.current;
+    placeRef.current = null;
+    if (place && msgsRef.current) msgsRef.current.scrollTop = msgsRef.current.scrollHeight - place.height + place.top;
+  }, [oldestId]);
+  // Said once somebody has gone back to the first message, not on every short chat.
+  const [wentBackIn, setWentBackIn] = useState<string | null>(null);
+  const showOlder = (conversationId: string) => {
+    const box = msgsRef.current;
+    if (box) placeRef.current = { height: box.scrollHeight, top: box.scrollTop };
+    setWentBackIn(conversationId);
+    void loadOlder(conversationId);
+  };
 
   // SLASH COMMANDS: a draft that is a single "/word" line opens the quick replies.
   const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.slice(1) : null;
@@ -1445,6 +1477,16 @@ export default function InboxPage() {
               })}
             </ul>
           )}
+          {/* The folders and their counts are over the chats listed, so the list
+              says when it is not all of them (24 Dec 2026). */}
+          {moreConversations && !loadError ? (
+            <div className="ibx-older">
+              <button type="button" disabled={isLoadingConversations} onClick={() => void loadMoreConversations()}>
+                {isLoadingConversations ? "Loading older chats…" : "Show older chats"}
+              </button>
+              <p>These are the newest {conversations.length} chats.</p>
+            </div>
+          ) : null}
         </div>
       </section>
 
@@ -1627,11 +1669,21 @@ export default function InboxPage() {
               />
             </div>
 
-            <div className="ibx-msgs">
+            <div className="ibx-msgs" ref={msgsRef}>
               {threadError ? (
                 <p className="ibx-empty ibx-failed" role="alert">
                   <strong>Could not open this chat.</strong> {threadError}
                 </p>
+              ) : null}
+              {hasOlder ? (
+                <div className="ibx-older">
+                  <button type="button" disabled={isLoadingOlder} onClick={() => showOlder(activeConversation.id)}>
+                    {isLoadingOlder ? "Loading older messages…" : "Show older messages"}
+                  </button>
+                  {olderError ? <p role="alert">Could not load older messages. {olderError}</p> : null}
+                </div>
+              ) : wentBackIn === activeConversation.id && messages.length > 0 ? (
+                <p className="ibx-older">This is where the chat starts in Nexus.</p>
               ) : null}
               {threadRows.map((row) =>
                 row.kind === "day" ? (

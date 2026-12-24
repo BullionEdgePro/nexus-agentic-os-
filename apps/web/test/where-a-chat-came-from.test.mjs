@@ -50,10 +50,10 @@ test("the inbox offers a Came from filter with counts, and tags each row", () =>
 test("the list asks for the chat a link points at, so an empty new chat still opens", () => {
   const store = read("lib/store.ts");
   assert.match(store, /const include = get\(\)\.includeConversationId;/);
-  assert.match(store, /api\.getConversations\(org, include\)/);
+  assert.match(store, /api\.getConversations\(org, include, /);
   const api = read("lib/api.ts");
   const at = api.indexOf("export function getConversations(");
-  assert.match(api.slice(at, at + 400), /with=\$\{encodeURIComponent\(include\)\}/);
+  assert.match(api.slice(at, at + 700), /with=\$\{encodeURIComponent\(include\)\}/);
   const page = read("app/inbox/page.tsx");
   assert.match(page, /includeConversation\(conversation\)/);
 });

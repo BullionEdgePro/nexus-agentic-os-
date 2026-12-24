@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BusinessTabs, usePageBusinessOrAll } from "@/lib/business-tabs";
 import type { BusinessSlug, MessageDto } from "@nexus/shared";
 import {
@@ -535,21 +535,50 @@ function ChatRow({ chat, on, onOpen }: { chat: StaffConversation; on: boolean; o
 /** One chat, read in place and read-only: the monitor never writes to a customer. */
 function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; staffName: string; onClose: () => void }) {
   const [messages, setMessages] = useState<MessageDto[] | null>(null);
+  const [older, setOlder] = useState(false);
+  const [bringing, setBringing] = useState(false);
+  const [olderError, setOlderError] = useState("");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const threadRef = useRef<HTMLOListElement | null>(null);
+  /** Distance from the bottom to keep when older messages go in above; null opens at the newest. */
+  const fromBottom = useRef<number | null>(null);
 
-  // Opens at the newest message, as a chat app does (review fix).
-  useEffect(() => {
+  // Opens at the newest message, as a chat app does (review fix); older ones go
+  // in above without moving what is being read.
+  useLayoutEffect(() => {
     const thread = threadRef.current;
-    if (thread) thread.scrollTop = thread.scrollHeight;
+    if (thread) thread.scrollTop = thread.scrollHeight - (fromBottom.current ?? 0);
+    fromBottom.current = null;
   }, [messages]);
+
+  async function showOlder() {
+    const first = messages?.[0];
+    if (!first || bringing) return;
+    setBringing(true);
+    setOlderError("");
+    try {
+      const page = await getMessages(chat.id, first.id);
+      const thread = threadRef.current;
+      fromBottom.current = thread ? thread.scrollHeight - thread.scrollTop : 0;
+      setMessages((now) => (now?.[0]?.id === first.id ? [...page.messages, ...now] : now));
+      setOlder(Boolean(page.older));
+    } catch (err) {
+      setOlderError(readableError(err));
+    } finally {
+      setBringing(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
     setError("");
     getMessages(chat.id)
-      .then((data) => !cancelled && setMessages(data.messages))
+      .then((data) => {
+        if (cancelled) return;
+        setMessages(data.messages);
+        setOlder(Boolean(data.older));
+      })
       .catch((err) => !cancelled && setError(readableError(err)));
     return () => {
       cancelled = true;
@@ -582,7 +611,14 @@ function ChatReader({ chat, staffName, onClose }: { chat: StaffConversation; sta
         <p className="sw-note">Nobody has written here yet.</p>
       ) : (
         <ol className="sm-thread" ref={threadRef}>
-          {messages.length >= 50 ? <li className="sm-msg-day sm-latest">Latest 50 messages — open in Inbox for the same view</li> : null}
+          {older ? (
+            <li className="sm-older">
+              <button type="button" disabled={bringing} onClick={() => void showOlder()}>
+                {bringing ? "Loading older messages…" : "Show older messages"}
+              </button>
+              {olderError ? <span role="alert">Could not load older messages. {olderError}</span> : null}
+            </li>
+          ) : null}
           {messages.map((m, i) => {
             const day = new Date(m.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: TIME_ZONE });
             const prevDay =

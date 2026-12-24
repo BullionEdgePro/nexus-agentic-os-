@@ -51,6 +51,7 @@ import { actorOf } from "../lib/actor.js";
 import { countHelpInChat } from "../lib/helper-use.js";
 
 export const conversationsRoute = new Hono();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Why a WhatsApp reply was not sent (audit, 4 Nov 2026), in the words the person reads. */
 const OUTSIDE_THE_WINDOW =
@@ -163,13 +164,29 @@ async function buildTimeline(conversationId: string): Promise<TimelineItem[]> {
   return items.sort((a, b) => a.at.localeCompare(b.at));
 }
 
+/** The newest messages a chat opens with, and how many more each "older" brings. */
+const FIRST_PAGE = 50;
+const OLDER_PAGE = 100;
+
+/**
+ * A chat, newest page first; `?before=<message id>` gives the page before it
+ * (24 Dec 2026). `older` says whether there is more, so the screen never offers
+ * a page that is not there. One extra row is read to know it.
+ */
 conversationsRoute.get("/:id/messages", async (c) => {
   const conversationId = c.req.param("id");
+  const before = c.req.query("before") ?? null;
+  if (before !== null && !UUID.test(before)) return c.json({ error: "That is not a message." }, 400);
+  const page = before ? OLDER_PAGE : FIRST_PAGE;
   // In turn, not side by side: the timeline's reads are isolated, and a
   // savepoint cannot contain a query running beside it (3 Nov 2026).
-  const messages = await getMessagesForConversation(conversationId);
+  const read = await getMessagesForConversation(conversationId, page + 1, before);
+  const older = read.length > page;
+  const messages = older ? read.slice(1) : read;
+  // The timeline is the whole chat's, so it comes once, with the first page.
+  if (before) return c.json({ messages, older });
   const timeline = await buildTimeline(conversationId);
-  return c.json({ messages, timeline });
+  return c.json({ messages, timeline, older });
 });
 
 /**

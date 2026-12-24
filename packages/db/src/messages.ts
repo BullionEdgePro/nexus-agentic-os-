@@ -318,7 +318,9 @@ export async function importHistoryThread(
           outbound ? "human_agent" : "contact",
           message.messageType,
           message.body,
-          JSON.stringify(message.rawPayload),
+          // Always marked as history, whatever Meta sent: the marker is what keeps
+          // an old message from reopening its chat (migration 142).
+          JSON.stringify({ history_context: {}, ...(message.rawPayload as Record<string, unknown> | null) }),
           message.status,
           outbound ? input.employeeId : null,
           message.at,
@@ -515,9 +517,17 @@ export async function recordOutboundEcho(
   });
 }
 
+/**
+ * One page of a chat, oldest first: the latest `limit`, or, with `before`, the
+ * `limit` just before that message (24 Dec 2026). Until then the latest fifty
+ * were all a chat ever showed, and 3,813 of the 8,675 stored messages could not
+ * be reached. The page edge is the message itself, not its time: an import
+ * writes many messages in one second. A message of another chat gives nothing.
+ */
 export async function getMessagesForConversation(
   conversationId: string,
-  limit = 50
+  limit = 50,
+  before: string | null = null
 ): Promise<MessageDto[]> {
   // THE LATEST `limit`, shown oldest-first. This was `order by created_at asc
   // limit N` — the OLDEST N — so a thread past fifty messages stopped showing
@@ -544,13 +554,21 @@ export async function getMessagesForConversation(
          left join employees e on m.sender_type = 'human_agent' and e.id::text = m.sender_id
          left join admins a on m.sender_type = 'human_agent' and a.id::text = m.sender_id
         where m.conversation_id = $1
+          and ($3::uuid is null or exists (
+            select 1 from messages edge
+             where edge.id = $3::uuid and edge.conversation_id = $1
+               and (m.created_at < edge.created_at
+                    or (m.created_at = edge.created_at
+                        and ((m.direction <> 'outbound')::int, m.id) > ((edge.direction <> 'outbound')::int, edge.id)))))
         order by m.created_at desc
         , case when m.direction = 'outbound' then 0 else 1 end
+        , m.id
         limit $2
      ) latest
      order by created_at asc
-     , case when direction = 'inbound' then 0 else 1 end`,
-    [conversationId, limit]
+     , case when direction = 'inbound' then 0 else 1 end
+     , id desc`,
+    [conversationId, limit, before]
   );
   return rows.map((row) => ({
     id: row.id,

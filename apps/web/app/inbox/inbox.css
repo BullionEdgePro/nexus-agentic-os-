@@ -698,6 +698,20 @@
    box, never on its Send button — page.tsx measures the box as it grows. */
 body:has(.ibx.has-thread) .as-open { bottom: max(22px, var(--ibx-composer-space, 22px)); }
 
+/* What is above the first message, or below the last chat (24 Dec 2026). */
+.ibx-older { display: grid; justify-items: center; gap: 6px; padding: 10px 14px; font-size: 13px; color: var(--slate); text-align: center; }
+.ibx-older button {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 13.5px/1 var(--body);
+  cursor: pointer;
+}
+.ibx-older button:hover { border-color: var(--ink); }
+.ibx-older button:disabled { opacity: .7; cursor: default; }
 .ibx-thread-tags { padding: 6px 14px; background: var(--paper); border-bottom: 1px solid var(--hairline); }
 .ibx-thread-tags .ibx-tags { margin: 0; }
 

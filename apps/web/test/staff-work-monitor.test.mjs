@@ -72,10 +72,10 @@ test("review fixes: a failed refresh keeps what the admin is reading; a late ans
   assert.match(page, /if \(asked !== businessRef\.current\) return;/);
 });
 
-test("review fixes: the reader opens at the newest message and says when it shows only the latest 50", () => {
+test("review fixes: the reader opens at the newest message and offers the older ones", () => {
   const page = read("app/deck/activity/page.tsx");
   assert.match(page, /scrollTop = thread\.scrollHeight/);
-  assert.match(page, /Latest 50 messages/);
+  assert.match(page, /Show older messages/);
   // Arabic names and messages run in their own direction.
   assert.match(page, /className="sm-msg-body" dir="auto"/);
   // A person no longer on the team is said so, and the address is cleared.

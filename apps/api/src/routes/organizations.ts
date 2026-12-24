@@ -98,8 +98,13 @@ organizationsRoute.get("/:slug/conversations", async (c) => {
   // ~300 real ones (5 Dec 2026).
   const asked = c.req.query("with") ?? "";
   const include = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(asked) ? asked : null;
-  const conversations = await getConversationsForOrganization(organization.id, 500, reader, viewer, include);
-  return c.json({ conversations });
+  // More when asked (24 Dec 2026): a reconnected phone brings hundreds of old
+  // chats at once. One extra row is read to say whether there are others.
+  const wanted = Number(c.req.query("limit"));
+  const limit = Number.isInteger(wanted) ? Math.min(Math.max(wanted, 50), 5000) : 500;
+  const read = await getConversationsForOrganization(organization.id, limit + 1, reader, viewer, include);
+  const listed = read.filter((chat, i) => i < limit || chat.id === include);
+  return c.json({ conversations: listed, more: read.length > listed.length });
 });
 
 // ============================================================

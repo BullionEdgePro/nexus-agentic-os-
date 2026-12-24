@@ -342,12 +342,14 @@ export function deleteQuickReply(orgSlug: BusinessSlug, id: string): Promise<{ o
  */
 export function getConversations(
   orgSlug: BusinessSlug,
-  include?: string | null
-): Promise<{ conversations: ConversationSummary[] }> {
+  include?: string | null,
+  /** How many of the newest to list; `more` says whether the business has others. */
+  limit = 500
+): Promise<{ conversations: ConversationSummary[]; more?: boolean }> {
   // Both addresses written out whole, so the reachability check reads the path.
   return include
-    ? request(`/api/organizations/${orgSlug}/conversations?with=${encodeURIComponent(include)}`)
-    : request(`/api/organizations/${orgSlug}/conversations`);
+    ? request(`/api/organizations/${orgSlug}/conversations?with=${encodeURIComponent(include)}&limit=${limit}`)
+    : request(`/api/organizations/${orgSlug}/conversations?limit=${limit}`);
 }
 
 /** Where a messaging channel stands — mirrors the API's ChannelStatus. */
@@ -394,11 +396,15 @@ export function disconnectBusinessMailbox(business: string): Promise<{ ok: boole
 /**
  * A thread: its latest messages, plus what HAPPENED to it (assignments,
  * resolves, handoffs, logged calls) as one-line timeline items to merge in by time.
+ * With `before`, the page just before that message; `older` says there is more.
  */
 export function getMessages(
-  conversationId: string
-): Promise<{ messages: MessageDto[]; timeline?: TimelineItem[] }> {
-  return request(`/api/conversations/${conversationId}/messages`);
+  conversationId: string,
+  before?: string | null
+): Promise<{ messages: MessageDto[]; timeline?: TimelineItem[]; older?: boolean }> {
+  return before
+    ? request(`/api/conversations/${conversationId}/messages?before=${encodeURIComponent(before)}`)
+    : request(`/api/conversations/${conversationId}/messages`);
 }
 
 /** "I have seen this thread" — clears its unread count for the current person. */
