@@ -160,7 +160,10 @@ test("a status-only webhook has a stable identity", () => {
   // receipts in the same millisecond collided on one jobId and BullMQ dropped
   // the second, while Meta redelivering the SAME receipt produced a fresh id
   // and processed it twice. Neither mattered while statuses were being ignored.
-  assert.match(WEBHOOK, /value\?\.statuses\?\.\[0\]\?\.id/);
+  // Since 24 Dec 2026 it is the whole content: "sent", "delivered" and "read"
+  // share one id, and all but the first were dropped as repeats. The behaviour
+  // is driven in webhook-jobid.test.mjs.
+  assert.match(WEBHOOK, /const jobKey = value\?\.messages\?\.\[0\]\?\.id \?\? createHash\("sha256"\)\.update\(rawBody\)/);
 });
 
 test("the operator can see an absence, not only an error", () => {

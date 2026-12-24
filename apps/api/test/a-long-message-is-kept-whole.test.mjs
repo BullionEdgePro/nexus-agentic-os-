@@ -47,9 +47,9 @@ test("half an emoji from anywhere is made storable, and whole ones are untouched
   assert.deepEqual(JSON.parse(jsonForDb({ t: "\\ud83d" })), { t: "\\ud83d" });
 });
 
-test("both places that save a message payload use it", () => {
+test("all three places that save a message payload use it", () => {
   const src = read("packages/db/src/messages.ts");
-  assert.equal((src.match(/jsonForDb\(/g) ?? []).length, 2);
+  assert.equal((src.match(/jsonForDb\(/g) ?? []).length, 3);
   assert.doesNotMatch(src, /JSON\.stringify\((input\.rawPayload|\{ history_context)/);
 });
 

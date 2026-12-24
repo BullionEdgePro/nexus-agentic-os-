@@ -91,7 +91,7 @@ test("the pipeline no longer drops non-text messages", () => {
 test("staff can open the file, only through the chat it belongs to", () => {
   assert.match(ROUTE, /conversationsRoute\.get\("\/:id\/messages\/:messageId\/media"/);
   const ref = MESSAGES.slice(MESSAGES.indexOf("export async function getInboundMediaRef"));
-  assert.match(ref, /where m\.id = \$2 and m\.conversation_id = \$1 and m\.direction = 'inbound'/);
+  assert.match(ref, /where m\.id = \$2 and m\.conversation_id = \$1`/);
   assert.match(ROUTE, /"X-Content-Type-Options": "nosniff"/);
   assert.match(INBOX, /\{row\.message\.attachment \? <Attachment message=\{row\.message\} \/> : null\}/);
 });

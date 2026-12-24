@@ -32,6 +32,7 @@ export const SCHEDULED_JOBS = [
   "desk-followups",
   "juris-ai-desk",
   "juris-ai-desk-brief",
+  "whatsapp-files",
 ] as const;
 
 export type ScheduledJob = (typeof SCHEDULED_JOBS)[number];
@@ -93,6 +94,9 @@ export const JOB_STALE_AFTER_SECONDS: Record<ScheduledJob, number> = {
   "juris-ai-desk": 60 * MINUTE,
   // Its morning brief: once a day, at 08:00 Dubai.
   "juris-ai-desk-brief": 26 * HOUR,
+  // Nexus's own copy of WhatsApp files (24 Dec 2026): every five minutes. A dead
+  // sweep looks like nothing until a week later, when WhatsApp deletes the files.
+  "whatsapp-files": 60 * MINUTE,
 };
 
 /**

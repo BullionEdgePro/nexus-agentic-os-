@@ -59,13 +59,15 @@ const PROCESSORS = {
   "juris-ai-desk": read("apps", "api", "src", "queue", "juris-ai-desk-processor.ts"),
   // Its morning brief, daily.
   "juris-ai-desk-brief": read("apps", "api", "src", "queue", "juris-ai-desk-processor.ts"),
+  // Nexus's own copy of WhatsApp files, 24 Dec 2026: every five minutes.
+  "whatsapp-files": read("apps", "api", "src", "queue", "whatsapp-files-processor.ts"),
 };
 
 test("every scheduled job is watched, and the list is the one the worker schedules", () => {
   // A job added to the worker and forgotten here would be unwatched in exactly
   // the way this whole feature exists to prevent — so the assertion runs in
   // both directions rather than checking a hand-written count.
-  assert.equal(SCHEDULED_JOBS.length, 17);
+  assert.equal(SCHEDULED_JOBS.length, 18);
 
   for (const job of SCHEDULED_JOBS) {
     const source = PROCESSORS[job];
@@ -84,7 +86,7 @@ test("every scheduled job is watched, and the list is the one the worker schedul
   // And the worker really does schedule the same number of things, best-effort.
   // If that count changes, one of these two lists is now wrong.
   const scheduled = WORKER.match(/^schedule[A-Za-z]+\(\)$/gm) ?? [];
-  assert.equal(scheduled.length, 17, "the worker schedules a different number of jobs than are watched");
+  assert.equal(scheduled.length, 18, "the worker schedules a different number of jobs than are watched");
 });
 
 test("a job that started and never finished is a different fault from one that never started", () => {

@@ -43,6 +43,8 @@ import { JURIS_AI_DESK_QUEUE, scheduleJurisAiDesk, scheduleJurisAiDeskBrief } fr
 import { processJurisAiDeskJob } from "./queue/juris-ai-desk-processor.js";
 import { PF_SYNC_QUEUE, schedulePfSync } from "./queue/pf-sync-queue.js";
 import { processPfSyncJob } from "./queue/pf-sync-processor.js";
+import { WHATSAPP_FILES_QUEUE, scheduleWhatsAppFiles } from "./queue/whatsapp-files-queue.js";
+import { processWhatsAppFilesJob } from "./queue/whatsapp-files-processor.js";
 import { BAYUT_SYNC_QUEUE, scheduleBayutSync } from "./queue/bayut-sync-queue.js";
 import { passOnUntouchedLeads } from "@nexus/db";
 import { processBayutSyncJob } from "./queue/bayut-sync-processor.js";
@@ -240,6 +242,13 @@ schedulePfSync()
   .then(() => logger.info("Property Finder sync scheduled (every 10m)"))
   .catch((err) => logger.warn({ err }, "Could not schedule the Property Finder sync"));
 
+// Nexus's own copy of WhatsApp files (24 Dec 2026): WhatsApp deletes them after a week.
+const whatsAppFilesWorker = new Worker(WHATSAPP_FILES_QUEUE, processWhatsAppFilesJob, { connection: getRedisConnection(), concurrency: 1 });
+whatsAppFilesWorker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Keeping WhatsApp files failed"));
+scheduleWhatsAppFiles()
+  .then(() => logger.info("WhatsApp file copies scheduled (every 5m)"))
+  .catch((err) => logger.warn({ err }, "Could not schedule the WhatsApp file copies"));
+
 // Bayut and dubizzle (23 Nov 2026): the ten-minute cycle and each unit's own
 // run. One at a time, so the cycle and a unit's job never work on the same
 // unit at once (two creates would make two listings on Bayut), and the call
@@ -374,6 +383,7 @@ async function shutdown() {
     jurisAiDeskWorker.close(),
     scheduledMessagesWorker.close(),
     pfSyncWorker.close(),
+    whatsAppFilesWorker.close(),
     bayutSyncWorker.close(),
   ]);
   process.exit(0);

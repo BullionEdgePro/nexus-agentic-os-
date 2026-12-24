@@ -45,6 +45,7 @@ import type { ConversationEvent, TimelineItem } from "@nexus/shared";
 import { completeText } from "@nexus/agents";
 import { sendReplyOnChannel } from "../lib/reply-dispatch.js";
 import { downloadWhatsAppMedia } from "../lib/whatsapp-client.js";
+import { readKeptFile } from "../lib/whatsapp-files.js";
 import { publishInboxEvent } from "../lib/pubsub.js";
 import { logger } from "../lib/logger.js";
 import { actorOf } from "../lib/actor.js";
@@ -190,23 +191,27 @@ conversationsRoute.get("/:id/messages", async (c) => {
 });
 
 /**
- * The file a customer sent — a photo, video, voice note, document or sticker.
+ * A file in a chat — a photo, video, voice note, document or sticker, from the
+ * customer or from a staff member's phone.
  *
- * Fetched from Meta on demand rather than stored: the bytes stay on Meta's side
- * (about 30 days) and Nexus keeps only the id. Behind the same conversation
+ * Nexus's own copy first (24 Dec 2026), then WhatsApp's, which it deletes after
+ * about a week. Behind the same conversation
  * scope as the thread itself, and the message must belong to this conversation,
  * so a guessed id from another chat returns 404.
  */
 conversationsRoute.get("/:id/messages/:messageId/media", async (c) => {
   const ref = await getInboundMediaRef(c.req.param("id"), c.req.param("messageId"));
   if (!ref) return c.json({ error: "There is no file on that message." }, 404);
-  const file = await downloadWhatsAppMedia(ref.phoneNumberId, ref.mediaId).catch((err) => {
-    logger.warn({ err, messageId: c.req.param("messageId") }, "Attachment download failed");
-    return null;
-  });
+  const kept = await readKeptFile(ref.mediaId);
+  const file = kept
+    ? { bytes: new Uint8Array(kept), mimeType: "application/octet-stream" }
+    : await downloadWhatsAppMedia(ref.phoneNumberId, ref.mediaId).catch((err) => {
+        logger.warn({ err, messageId: c.req.param("messageId") }, "Attachment download failed");
+        return null;
+      });
   if (!file) {
     return c.json(
-      { error: "WhatsApp no longer has this file. Attachments expire about 30 days after they're sent." },
+      { error: "WhatsApp has deleted this file. It was sent before Nexus kept its own copies." },
       410
     );
   }

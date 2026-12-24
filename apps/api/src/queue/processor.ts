@@ -330,9 +330,17 @@ export async function processInboundWebhookJob(job: Job<InboundWebhookJob>): Pro
       // OWN WhatsApp Business app, mirrored here so the dashboard matches their
       // phone. Isolated per echo for the same reason as the message loop — one
       // malformed echo must not make BullMQ retry the whole batch.
+      //
+      // Every one is tried, and then one that could not be SAVED fails the job,
+      // so it is tried again (24 Dec 2026). It used to be logged and lost. A
+      // repeat is safe: each message is saved once, by its WhatsApp id.
       const echoes = change.value.message_echoes ?? [];
+      let unsaved: unknown;
       for (const echo of echoes) {
-        await processMessageEcho(phoneNumberId, echo);
+        await processMessageEcho(phoneNumberId, echo).catch((err) => {
+          logger.error({ err, phoneNumberId, messageId: echo.id }, "Could not save a message sent from a phone; it will be tried again");
+          unsaved ??= err;
+        });
       }
 
       // Coexistence app sync (28 Oct 2026): the chats and contact book a staff
@@ -344,6 +352,7 @@ export async function processInboundWebhookJob(job: Job<InboundWebhookJob>): Pro
       } catch (err) {
         logger.error({ err, phoneNumberId, field: change.field }, "Could not import WhatsApp app history");
       }
+      if (unsaved) throw unsaved;
     }
   }
 }
@@ -352,34 +361,39 @@ export async function processInboundWebhookJob(job: Job<InboundWebhookJob>): Pro
  * Mirror a staff member's phone-sent message into their Nexus conversation.
  *
  * Only ever acts on a number that resolves to a staff member — an echo is
- * meaningless on the shared line — and only on text, which is all the dashboard
- * renders. Best-effort throughout: an echo records something that already
- * happened, so a failure here costs the dashboard a line and must never fail the
- * webhook and have Meta redeliver the customer messages beside it.
+ * meaningless on the shared line. Photos, files, videos, voice notes, edits and
+ * deletions are kept as well as text (24 Dec 2026: 97 were dropped in eight days).
+ *
+ * A failed SAVE is thrown, so the job runs again; what follows the save is
+ * best-effort, because a repeat finds the message there and stops.
  */
 async function processMessageEcho(phoneNumberId: string, echo: WhatsAppTextMessage): Promise<void> {
   // To a customer with a username, Meta gives `to_user_id` and no `to` (6 Nov
   // 2026) — filed as one customer, like an inbound message (migration 109).
   const to = await customerFiledAs(given(echo.to), given(echo.to_user_id));
-  const body = echo.text?.body;
-  if (!to || !body) return;
+  const described = describeInboundMessage(echo);
+  if (!to || !described) return;
+
+  const employee = await findEmployeeByPhoneNumberId(phoneNumberId);
+  if (!employee) return;
+
+  const sentAt = new Date(Number(echo.timestamp) * 1000);
+  const result = await recordOutboundEcho({
+    organizationId: employee.organizationId,
+    contactWaId: to,
+    body: described.body,
+    messageType: echo.type,
+    rawPayload: echo,
+    sentAt: Number.isNaN(sentAt.getTime()) ? null : sentAt,
+    waMessageId: echo.id,
+    employeeId: employee.id,
+    onNumber: employee.whatsappPhoneNumberId,
+  });
+  // Null message means Meta redelivered an echo already recorded — the first
+  // delivery already mirrored it, so there is nothing to redo or re-publish.
+  if (!result.message) return;
 
   try {
-    const employee = await findEmployeeByPhoneNumberId(phoneNumberId);
-    if (!employee) return;
-
-    const result = await recordOutboundEcho({
-      organizationId: employee.organizationId,
-      contactWaId: to,
-      body,
-      waMessageId: echo.id,
-      employeeId: employee.id,
-      onNumber: employee.whatsappPhoneNumberId,
-    });
-    // Null message means Meta redelivered an echo already recorded — the first
-    // delivery already mirrored it, so there is nothing to redo or re-publish.
-    if (!result.message) return;
-
     await withTenant(employee.organizationId, async () => {
       if (employee.whatsappPhoneNumberId) {
         await setConversationPhoneNumber(result.conversationId, employee.whatsappPhoneNumberId);
@@ -408,7 +422,7 @@ async function processMessageEcho(phoneNumberId: string, echo: WhatsAppTextMessa
       "Mirrored a staff member's app-sent message into their Nexus conversation"
     );
   } catch (err) {
-    logger.error({ err, phoneNumberId }, "Failed to record a WhatsApp message echo");
+    logger.error({ err, phoneNumberId }, "Saved a message sent from a phone, but could not finish its chat");
   }
 }
 

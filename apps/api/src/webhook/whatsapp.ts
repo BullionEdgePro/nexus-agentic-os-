@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import type { WhatsAppWebhookPayload } from "@nexus/shared";
 import { env } from "../config/env.js";
@@ -110,10 +111,15 @@ whatsappWebhook.post("/", async (c) => {
   // identity. Two receipts arriving in the same millisecond collided on one
   // jobId and BullMQ dropped the second, and Meta redelivering the SAME receipt
   // produced a fresh id and processed it twice. Both stopped mattering the day
-  // statuses were actually read (migration 048), so the id now falls back to the
-  // first status's wamid: stable across Meta's retries, distinct between
-  // different receipts, and idempotent in the direction that matters.
-  const jobKey = value?.messages?.[0]?.id ?? value?.statuses?.[0]?.id ?? Date.now();
+  // statuses were actually read (migration 048).
+  //
+  // The first status's wamid, used until 24 Dec 2026, was no identity either:
+  // "sent", "delivered" and "read" carry the SAME wamid, so all but the first
+  // were dropped as repeats and no message ever showed as read. Everything that
+  // is not a customer's message (receipts, messages sent from a phone, history)
+  // is now keyed by its whole content: a repeat is the same bytes, and nothing
+  // else is ever taken for one.
+  const jobKey = value?.messages?.[0]?.id ?? createHash("sha256").update(rawBody).digest("hex");
 
   await getInboundWebhookQueue().add(
     "inbound",

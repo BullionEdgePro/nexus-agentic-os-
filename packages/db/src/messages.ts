@@ -1,4 +1,4 @@
-import { getPool, withTenant } from "./client.js";
+import { getPool, withAllTenants, withTenant } from "./client.js";
 import type {
   AttachmentKind,
   MessageAttachment,
@@ -461,6 +461,12 @@ export interface RecordOutboundEchoInput {
   /** The customer the staff member messaged (the echo's `to`). */
   contactWaId: string;
   body: string;
+  /** WhatsApp's own type ("image", "document"...), so the chat can offer the file. */
+  messageType?: string;
+  /** The echo as Meta sent it: where the file's id is. */
+  rawPayload?: unknown;
+  /** When it was sent from the phone. */
+  sentAt?: Date | null;
   /** Meta's id for the message, used to ignore a redelivered echo. */
   waMessageId: string;
   /** The staff member who sent it from their own WhatsApp Business app. */
@@ -488,14 +494,17 @@ export async function recordOutboundEcho(
 ): Promise<{ conversationId: string; contactId: string; message: MessageDto | null }> {
   return withTenant(input.organizationId, async () => {
     const db = getPool();
+    // One that reached Nexus late (a retry, an outage) keeps its own time. One
+    // that came at once keeps the server's, like every other message beside it.
+    const late = input.sentAt && Date.now() - input.sentAt.getTime() > LATE_MS ? input.sentAt.toISOString() : null;
 
     const contact = await db.query<{ id: string }>(
       `insert into contacts (organization_id, wa_id, last_message_at)
-       values ($1, $2, now())
+       values ($1, $2, coalesce($3::timestamptz, now()))
        on conflict (organization_id, wa_id)
-       do update set last_message_at = now()
+       do update set last_message_at = greatest(contacts.last_message_at, excluded.last_message_at)
        returning id`,
-      [input.organizationId, input.contactWaId]
+      [input.organizationId, input.contactWaId, late]
     );
     const contactId = contact.rows[0].id;
 
@@ -528,11 +537,21 @@ export async function recordOutboundEcho(
       // and received, not one we are asking Meta to send — there is no receipt to
       // wait on. Deduped on the wamid, so a redelivered echo returns no row.
       `insert into messages
-         (organization_id, conversation_id, contact_id, wa_message_id, direction, sender_type, message_type, body, status, employee_id)
-       values ($1, $2, $3, $4, 'outbound', 'human_agent', 'text', $5, 'delivered', $6)
+         (organization_id, conversation_id, contact_id, wa_message_id, direction, sender_type, message_type, body, status, employee_id, raw_payload, created_at)
+       values ($1, $2, $3, $4, 'outbound', 'human_agent', $7, $5, 'delivered', $6, $8, coalesce($9::timestamptz, now()))
        on conflict (wa_message_id) where wa_message_id is not null do nothing
        returning id, conversation_id, direction, sender_type, body, status, created_at`,
-      [input.organizationId, conversationId, contactId, input.waMessageId, input.body, input.employeeId]
+      [
+        input.organizationId,
+        conversationId,
+        contactId,
+        input.waMessageId,
+        input.body,
+        input.employeeId,
+        input.messageType ?? "text",
+        input.rawPayload === undefined ? null : jsonForDb(input.rawPayload),
+        late,
+      ]
     );
 
     const row = inserted.rows[0];
@@ -548,11 +567,18 @@ export async function recordOutboundEcho(
             body: row.body,
             status: row.status as MessageDto["status"],
             createdAt: row.created_at,
+            attachment: attachmentOf(
+              input.messageType ?? null,
+              (input.rawPayload as { document?: { filename?: string } } | undefined)?.document?.filename ?? null
+            ),
           }
         : null,
     };
   });
 }
+
+/** Later than this after it was sent, a phone message is filed at its own time. */
+const LATE_MS = 2 * 60_000;
 
 /**
  * One page of a chat, oldest first: the latest `limit`, or, with `before`, the
@@ -628,10 +654,10 @@ function attachmentOf(messageType: string | null, filename: string | null): Mess
 }
 
 /**
- * Where to fetch the file a customer sent: Meta's media id, and the number it
- * arrived on (whose token may download it). Scoped to the conversation, so a
- * message id from another chat returns nothing. Null for anything that is not
- * an inbound attachment.
+ * Where to fetch the file a customer sent, or a staff member sent from their
+ * phone: Meta's media id, and the number it passed through (whose token may
+ * download it). Scoped to the conversation, so a message id from another chat returns nothing. Null for anything that is not
+ * a message with a file.
  */
 export async function getInboundMediaRef(
   conversationId: string,
@@ -648,7 +674,7 @@ export async function getInboundMediaRef(
        from messages m
        join conversations c on c.id = m.conversation_id
        join organizations o on o.id = c.organization_id
-      where m.id = $2 and m.conversation_id = $1 and m.direction = 'inbound'`,
+      where m.id = $2 and m.conversation_id = $1`,
     [conversationId, messageId]
   );
   const r = rows[0];
@@ -661,6 +687,26 @@ export async function getInboundMediaRef(
     filename: r.media?.filename ?? null,
     phoneNumberId: r.phone_number_id,
   };
+}
+
+/** Every WhatsApp file of the last week, newest first: WhatsApp has deleted the older ones. */
+export async function listWhatsAppFilesToKeep(): Promise<Array<{ mediaId: string; phoneNumberId: string }>> {
+  return withAllTenants("keep a copy of WhatsApp files before WhatsApp deletes them", async () => {
+    const { rows } = await getPool().query<{ media_id: string; phone_number_id: string }>(
+      `select m.raw_payload -> m.message_type ->> 'id' as media_id,
+              coalesce(c.phone_number_id, o.whatsapp_phone_number_id) as phone_number_id
+         from messages m
+         join conversations c on c.id = m.conversation_id
+         join organizations o on o.id = c.organization_id
+        where m.created_at > now() - interval '8 days'
+          and m.message_type = any($1)
+          and m.raw_payload -> m.message_type ->> 'id' is not null
+          and coalesce(c.phone_number_id, o.whatsapp_phone_number_id) is not null
+        order by m.created_at desc`,
+      [[...ATTACHMENT_KINDS]]
+    );
+    return rows.map((row) => ({ mediaId: row.media_id, phoneNumberId: row.phone_number_id }));
+  });
 }
 
 /**

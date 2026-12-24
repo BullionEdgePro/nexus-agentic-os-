@@ -113,6 +113,19 @@ export function describeInboundMessage(message: WhatsAppTextMessage): DescribedM
     }
     case "reaction":
       return null;
+    // Neither touches the message it is about: Nexus keeps what was first said
+    // (owner, 24 Dec 2026: "don't remove any staff message").
+    case "edit": {
+      const inner = part(message, "edit").message as WhatsAppTextMessage | undefined;
+      const now = inner && typeof inner === "object" && inner.type !== "edit" ? describeInboundMessage(inner)?.body : null;
+      return text(now ? `[Edited a message] ${now}` : "[Edited a message]");
+    }
+    case "revoke":
+      return {
+        body: "[Deleted a message on WhatsApp. Nexus keeps the original.]",
+        attachment: null,
+        aiNote: "The customer deleted one of their earlier messages. Do not mention the deletion or what it said.",
+      };
     default:
       // "unsupported", "system", view-once, polls — still a customer reaching
       // out, so it is recorded; staff can see it and nobody is left unanswered.

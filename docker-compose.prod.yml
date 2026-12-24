@@ -74,6 +74,8 @@ services:
       driver: journald
       options:
         tag: "nexus-{{.Name}}"
+    volumes:
+      - nexus-whatsapp-files:/data/whatsapp-files
     env_file: .env
     environment:
       NODE_ENV: production
@@ -86,6 +88,8 @@ services:
       # it as the superuser owner makes row-level security unenforceable.
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/nexus
       REDIS_URL: redis://redis:6379
+      # Nexus's own copy of WhatsApp files, which WhatsApp deletes after a week.
+      NEXUS_FILES_DIR: /data/whatsapp-files
       # Comma-separated CORS allowlist. The same web build is served from BOTH
       # app.<domain> and the bare <domain> (see Caddyfile), so both must be
       # allowed — listing only one makes the other silently render an empty UI.
@@ -139,6 +143,8 @@ services:
       driver: journald
       options:
         tag: "nexus-{{.Name}}"
+    volumes:
+      - nexus-whatsapp-files:/data/whatsapp-files
     env_file: .env
     environment:
       NODE_ENV: production
@@ -151,6 +157,8 @@ services:
       # it as the superuser owner makes row-level security unenforceable.
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/nexus
       REDIS_URL: redis://redis:6379
+      # Nexus's own copy of WhatsApp files, which WhatsApp deletes after a week.
+      NEXUS_FILES_DIR: /data/whatsapp-files
     depends_on:
       postgres:
         condition: service_healthy
@@ -207,5 +215,6 @@ services:
 
 volumes:
   nexus-postgres-data:
+  nexus-whatsapp-files:
   nexus-caddy-data:
   nexus-caddy-config:

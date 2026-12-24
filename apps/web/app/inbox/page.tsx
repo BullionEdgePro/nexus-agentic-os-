@@ -2170,11 +2170,12 @@ function EmptyArt() {
 }
 
 /**
- * The file a customer sent, inside their bubble: a photo or sticker shown, a
+ * The file a customer or staff member sent, inside its bubble: a photo or sticker shown, a
  * voice note or video playable, a document one click away. The label above the
  * text ("[Photo]", "[Voice note]") stays — it is what the AI and the chat list
- * read — and this is the thing itself. WhatsApp keeps files for about 30 days;
- * an older one fails to load and says so instead of showing a broken image.
+ * read — and this is the thing itself. Nexus keeps its own copy since 24 Dec
+ * 2026; an older file, which WhatsApp has deleted, says so instead of showing a
+ * broken image.
  */
 function Attachment({ message }: { message: MessageDto }) {
   const [failed, setFailed] = useState(false);
@@ -2182,12 +2183,12 @@ function Attachment({ message }: { message: MessageDto }) {
   if (!a) return null;
   const src = attachmentUrl(message.conversationId, message.id);
   if (failed) {
-    return <div className="ibx-att ibx-att-gone">This file has expired on WhatsApp (they keep files about 30 days).</div>;
+    return <div className="ibx-att ibx-att-gone">This file could not be opened. WhatsApp deletes files after about a week, and Nexus keeps its own copy only since 24 December 2026.</div>;
   }
   if (a.kind === "image" || a.kind === "sticker") {
     return (
       <a className={`ibx-att ibx-att-img${a.kind === "sticker" ? " sticker" : ""}`} href={src} target="_blank" rel="noreferrer">
-        <img src={src} alt={a.kind === "sticker" ? "Sticker from the customer" : "Photo from the customer"} loading="lazy" onError={() => setFailed(true)} />
+        <img src={src} alt={a.kind === "sticker" ? "Sticker" : message.direction === "outbound" ? "Photo sent to the customer" : "Photo from the customer"} loading="lazy" onError={() => setFailed(true)} />
       </a>
     );
   }

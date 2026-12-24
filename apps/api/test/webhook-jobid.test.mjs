@@ -190,3 +190,32 @@ test("an unsigned social delivery is refused before any queue", async () => {
   assert.equal(res.status, 401, "a bad signature must be refused");
   assert.equal(socialCalls.add.length, 0);
 });
+
+// 24 Dec 2026: "sent", "delivered" and "read" carry the SAME message id. Under
+// that id alone the second was taken for a repeat and dropped, so of 132
+// messages with a receipt not one ever moved past its first.
+test("every receipt of one message gets through, and a repeat of one does not", async () => {
+  const ids = async (value, field = "messages") => {
+    calls.add.length = 0;
+    await signedPost({
+      object: "whatsapp_business_account",
+      entry: [{ id: "entry-1", changes: [{ field, value: { messaging_product: "whatsapp", metadata: { display_phone_number: "1", phone_number_id: "9" }, ...value } }] }],
+    });
+    assert.ok(!calls.add[0].opts.jobId.includes(":"));
+    return calls.add[0].opts.jobId;
+  };
+  const receipt = (status) => ids({ statuses: [{ id: "wamid.R1", status, timestamp: "1", recipient_id: "9" }] });
+  assert.equal(new Set([await receipt("sent"), await receipt("delivered"), await receipt("read")]).size, 3);
+  assert.equal(await receipt("read"), await receipt("read"));
+  // Meta may put several receipts in one delivery; the second is nobody's repeat.
+  const two = await ids({ statuses: [{ id: "wamid.R1", status: "read", timestamp: "1", recipient_id: "9" }, { id: "wamid.R2", status: "read", timestamp: "1", recipient_id: "9" }] });
+  assert.notEqual(two, await receipt("read"));
+  // What staff send from their phone used to be keyed by the clock: two in one
+  // millisecond lost one, and a repeat ran twice.
+  const phone = (id) => ids({ message_echoes: [{ id, type: "text", text: { body: "x" } }] }, "smb_message_echoes");
+  assert.equal(await phone("wamid.E1"), await phone("wamid.E1"));
+  assert.notEqual(await phone("wamid.E1"), await phone("wamid.E2"));
+  const contacts = (n) => ids({ state_sync: [{ type: "contact", contact: { phone_number: n } }] }, "smb_app_state_sync");
+  assert.equal(await contacts("1"), await contacts("1"));
+  assert.notEqual(await contacts("1"), await contacts("2"));
+});

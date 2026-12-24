@@ -18,6 +18,7 @@ import { LEAD_SEQUENCE_QUEUE } from "./lead-sequence-queue.js";
 import { DESK_FOLLOWUP_QUEUE } from "./desk-followup-queue.js";
 import { JURIS_AI_DESK_QUEUE } from "./juris-ai-desk-queue.js";
 import { PF_SYNC_QUEUE } from "./pf-sync-queue.js";
+import { WHATSAPP_FILES_QUEUE } from "./whatsapp-files-queue.js";
 import { BAYUT_SYNC_QUEUE } from "./bayut-sync-queue.js";
 
 /**
@@ -78,6 +79,7 @@ const QUEUES = [
   JURIS_AI_DESK_QUEUE,
   PF_SYNC_QUEUE,
   BAYUT_SYNC_QUEUE,
+  WHATSAPP_FILES_QUEUE,
 ] as const;
 
 /**
