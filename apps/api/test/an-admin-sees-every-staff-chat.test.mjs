@@ -194,7 +194,9 @@ test("the inbox route passes the chat a link asks for, and loads 500", () => {
   const handler = orgs.slice(orgs.indexOf('organizationsRoute.get("/:slug/conversations"'));
   const body = handler.slice(0, handler.indexOf("\n});"));
   assert.match(body, /c\.req\.query\("with"\)/);
-  assert.match(body, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
+  // 500 unless the page asks for more (24 Dec 2026); one extra row says whether there are others.
+  assert.match(body, /getConversationsForOrganization\(organization\.id, limit \+ 1, reader, viewer, include\)/);
+  assert.match(body, /Math\.min\(Math\.max\(wanted, 50\), 5000\) : 500;/);
 });
 
 test("an inbound WhatsApp message's ad referral is kept on its chat, on a business line and a staff member's own", () => {

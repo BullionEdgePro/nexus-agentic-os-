@@ -21,6 +21,7 @@ import { activeHref, menuScope, readPins, railSections, sectionStartsOpen, sideD
 import { NEXUS_VERSION } from "@/lib/whats-new";
 import { HeaderSearch, WorkMenu, NotificationsMenu, AccountMenu } from "./header-menus";
 import { AiTeamTab } from "./ai-team-tab";
+import { StaffTab } from "./staff-tab";
 import { fontVariables } from "@/lib/fonts";
 import { getMe, viewingAs, type Me } from "@/lib/api";
 import { railFootLabel } from "@/lib/business-admin";
@@ -530,7 +531,11 @@ export function ConsoleShell({
             {/* The admin's search across customers and conversations — wider
                 than the dock's ⌘K palette, which finds screens. */}
             <HeaderSearch />
-            <AiTeamTab />
+            {/* The admin account's own two pages (24 Dec 2026): what the AI did, and what the staff did. */}
+            <nav className="shell-tabs" aria-label="AI team and staff">
+              <AiTeamTab />
+              <StaffTab />
+            </nav>
             <div className="shell-top-tools">
               <WorkMenu />
               <NotificationsMenu />

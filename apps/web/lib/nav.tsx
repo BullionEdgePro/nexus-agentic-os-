@@ -101,6 +101,21 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    // Everything every member of staff did (24 Dec 2026), for the admin account:
+    // the tab beside the AI team's (app/staff-tab.tsx). One person's chats are
+    // still read on Staff work.
+    href: "/deck/staff-activity",
+    label: "Staff activity",
+    operatorOnly: true,
+    inHeader: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M2.5 13.5h4l2-6.5 3.4 11 2.6-7.5 1.4 3h2.6" />
+        <circle cx="20.4" cy="13.5" r="1.4" />
+      </svg>
+    ),
+  },
+  {
     href: "/inbox",
     label: "Inbox",
     // Focus workspace (24 Oct 2026): for staff, the inbox is their queue, named

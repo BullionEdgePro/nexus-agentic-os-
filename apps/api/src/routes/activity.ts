@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { STAFF_ACT_GROUPS, STAFF_RANGES, type StaffActGroup, type StaffRange } from "@nexus/shared";
 import {
   getEmployeeActivity,
   getRecentActivity,
@@ -7,9 +8,14 @@ import {
   getInboxSettings,
   staffWorkOverview,
   staffMemberWork,
+  staffActs,
+  staffNow,
+  staffPulse,
 } from "@nexus/db";
 // The same rule the customer-waiting operator uses to tell a pitch from a customer.
 import { looksLikeAnInboundPitch } from "../services/operators.js";
+import { staffAccounts } from "../services/staff-accounts.js";
+import type { SessionScope } from "../lib/session.js";
 
 /**
  * Employee activity, for the people who run the platform.
@@ -91,4 +97,52 @@ activityRoute.get("/staff-work/:employeeId", async (c) => {
   const work = await staffMemberWork(c.req.param("employeeId"), looksLikeAnInboundPitch);
   if (!work) return c.json({ error: "Staff member not found" }, 404);
   return c.json(work);
+});
+
+/**
+ * STAFF ACTIVITY (24 Dec 2026): everything every member of staff did. The
+ * owner: "only full admin can see that tab". The mount refuses everybody but an
+ * admin account already; asked again here, so that no change there opens it.
+ * Spec: docs/superpowers/specs/2026-12-24-staff-activity-design.md
+ */
+async function staffScope(c: Context): Promise<{ refused: Response } | { organizationId: string | null }> {
+  const scope = c.get("scope") as SessionScope | undefined;
+  if (!scope || scope.role !== "operator") return { refused: c.json({ error: "Staff activity is for the admin account only." }, 403) };
+  c.header("cache-control", "no-store");
+  const slug = c.req.query("business");
+  if (!slug) return { organizationId: null };
+  const organization = await findOrganizationBySlug(slug);
+  return organization ? { organizationId: organization.id } : { refused: c.json({ error: "Organization not found" }, 404) };
+}
+
+activityRoute.get("/pulse", async (c) => {
+  const asked = await staffScope(c);
+  if ("refused" in asked) return asked.refused;
+  const range = c.req.query("range") ?? "week";
+  if (!Object.hasOwn(STAFF_RANGES, range)) return c.json({ error: "Choose day, week or month." }, 400);
+  return c.json(await staffPulse(asked.organizationId, range as StaffRange, looksLikeAnInboundPitch));
+});
+
+activityRoute.get("/now", async (c) => {
+  const asked = await staffScope(c);
+  if ("refused" in asked) return asked.refused;
+  return c.json(await staffNow(asked.organizationId));
+});
+
+activityRoute.get("/accounts", async (c) => {
+  const asked = await staffScope(c);
+  if ("refused" in asked) return asked.refused;
+  return c.json(await staffAccounts(asked.organizationId));
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+activityRoute.get("/acts", async (c) => {
+  const asked = await staffScope(c);
+  if ("refused" in asked) return asked.refused;
+  const [person, group, before] = [c.req.query("person"), c.req.query("group"), c.req.query("before")];
+  if (person && !UUID.test(person)) return c.json({ error: "Staff member not found" }, 404);
+  if (group && !(STAFF_ACT_GROUPS as readonly string[]).includes(group)) return c.json({ error: "Choose whatsapp, chats or nexus." }, 400);
+  if (before && Number.isNaN(Date.parse(before.split("|")[0]!))) return c.json({ error: "That is not a day." }, 400);
+  return c.json(await staffActs(asked.organizationId, { person: person || null, group: (group || null) as StaffActGroup | null, before: before || null }));
 });

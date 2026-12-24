@@ -18,11 +18,14 @@ let mailbox;
 let failTo = null;
 mock.module(new URL("../src/services/campaign-mailbox.ts", import.meta.url).href, {
   exports: {
+    OWN_REPORT: { "X-Nexus-Mail": "report" },
     resolveCampaignMailbox: async (org, employeeId) => {
       assert.equal(employeeId, null, "the brief leaves from the business mailbox, never a person's");
       return mailbox;
     },
     sendFromMailbox: async (org, box, message) => {
+      // Marked as Nexus's own, so the mailbox reader never files it as a customer's chat.
+      assert.equal(message.headers?.["X-Nexus-Mail"], "report");
       if (message.to === failTo) throw new Error("550 mailbox unavailable");
       sent.push({ org, ...message });
       return "id-1";

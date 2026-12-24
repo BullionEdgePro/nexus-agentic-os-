@@ -45,6 +45,9 @@ const TAB_API = {
   // The AI team (24 Dec 2026): /api/organizations/:slug/ai-team, one business's
   // agents and their work, for an admin account only.
   "/deck/ai-team": "/api/organizations/",
+  // Staff activity (24 Dec 2026): what every member of staff did. Admins only,
+  // guarded by operatorOnly on the whole /api/activity prefix.
+  "/deck/staff-activity": "/api/activity",
   "/inbox": "/api/organizations/",
   "/deck/operators": "/api/operators",
   // Business HQ: every business's website, socials and vault. Admins only,

@@ -90,6 +90,7 @@ const TAB_API = {
   // should be described here rather than exempted somewhere else.
   "/": { operator: "/api/metrics/overview", staff: "/api/my/day" },
   "/deck/ai-team": "/api/organizations",
+  "/deck/staff-activity": "/api/activity",
   "/inbox": "/api/organizations",
   "/deck/operators": "/api/operators",
   "/deck/team-chat": "/api/team-chat",

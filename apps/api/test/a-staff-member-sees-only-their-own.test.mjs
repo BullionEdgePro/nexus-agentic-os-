@@ -68,7 +68,9 @@ test("the business inbox list is filtered to the staff member on the server", ()
   const body = handler.slice(0, handler.indexOf("\n});"));
   assert.match(body, /role === "employee"/);
   // 500, and the chat a link asks for, since 5 Dec 2026; the viewer rule is unchanged.
-  assert.match(body, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
+  // 500 unless the page asks for more (24 Dec 2026); one extra row says whether there are others.
+  assert.match(body, /getConversationsForOrganization\(organization\.id, limit \+ 1, reader, viewer, include\)/);
+  assert.match(body, /Math\.min\(Math\.max\(wanted, 50\), 5000\) : 500;/);
   const fn = CONVERSATIONS.slice(CONVERSATIONS.indexOf("export async function getConversationsForOrganization("));
   // 12000: the source columns (5 Dec 2026) moved the where clause further down.
   assert.match(fn.slice(0, 12000), /c\.employee_id = \$\d+[\s\S]{0,80}collaborator_ids/);

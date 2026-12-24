@@ -28,3 +28,4 @@ export * from "./portals/bayut-leads.js";
 export * from "./chat-dashboard.js";
 export * from "./ai-team.js";
 export * from "./business-day.js";
+export * from "./staff-activity.js";

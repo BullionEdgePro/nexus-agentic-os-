@@ -66,7 +66,7 @@ test("every screen is filed in exactly one nav section", () => {
   // A door the header draws as a tab of its own (inHeader, 24 Dec 2026) is
   // filed there and nowhere else: in a section too, it would be drawn twice.
   const headerHrefs = [...DECK.matchAll(/href: "([^"]+)"(?:(?!href: ")[\s\S])*?inHeader: true/g)].map((m) => m[1]);
-  assert.ok(headerHrefs.includes("/deck/ai-team"), "the AI team is a header tab");
+  assert.deepEqual(headerHrefs, ["/deck/ai-team", "/deck/staff-activity"], "the AI team and Staff activity are header tabs");
 
   for (const href of groupHrefs) {
     assert.ok(navHrefs.includes(href), `a section lists a screen the nav does not have: ${href}`);
@@ -750,7 +750,8 @@ test("every header control has a destination or an action", () => {
   // ThemeToggle (2026-09-28) answers itself: pressing it switches the console
   // between light and dark and remembers the choice (app/theme-toggle.tsx).
   // AiTeamTab (24 Dec 2026) is a link to the AI team page (app/ai-team-tab.tsx).
-  const KNOWN = new Set(["HeaderSearch", "AiTeamTab", "WorkMenu", "NotificationsMenu", "AccountMenu", "BrandMark", "ThemeToggle"]);
+  // StaffTab, beside it, to Staff activity (app/staff-tab.tsx).
+  const KNOWN = new Set(["HeaderSearch", "AiTeamTab", "StaffTab", "WorkMenu", "NotificationsMenu", "AccountMenu", "BrandMark", "ThemeToggle"]);
   const rendered = new Set();
   for (const m of topbar.matchAll(/<([A-Z][A-Za-z0-9]*)/g)) rendered.add(m[1]);
   assert.ok(rendered.size >= 4, `only ${rendered.size} components found in the topbar — the slice is wrong`);

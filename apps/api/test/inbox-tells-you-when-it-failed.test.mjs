@@ -33,7 +33,8 @@ test("both loads record why they failed instead of rejecting into nothing", () =
   // The open chat records its own failure (threadError) so one chat failing
   // never hides the list (audit 19 Dec 2026, A2).
   for (const [fn, field] of [["loadConversations", "loadError"], ["loadMessages", "threadError"]]) {
-    const body = STORE.slice(STORE.indexOf(`${fn}: async`), STORE.indexOf(`${fn}: async`) + 1200);
+    const at = STORE.indexOf(`${fn}: async`);
+    const body = STORE.slice(at, STORE.indexOf("} finally {", at));
     assert.match(body, /catch \(err\) \{/, `${fn} still has no catch`);
     assert.match(body, new RegExp(`set\\(\\{ ${field}:`), `${fn} does not record the failure`);
   }

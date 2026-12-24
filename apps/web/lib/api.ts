@@ -4799,6 +4799,31 @@ export function getChatDashboard(slug: BusinessSlug, days: number): Promise<{ da
 export function getAiTeam(slug: BusinessSlug): Promise<{ team: import("@nexus/shared").AiTeam }> {
   return request(`/api/organizations/${slug}/ai-team`);
 }
+/**
+ * Staff activity (24 Dec 2026): everything every member of staff did, for the
+ * admin account only. No business: all of them.
+ */
+type StaffAsk = Record<string, string | null | undefined>;
+const staffQuery = (ask: StaffAsk): string => {
+  const set = Object.entries(ask).filter((e): e is [string, string] => Boolean(e[1]));
+  return set.length ? `?${new URLSearchParams(set)}` : "";
+};
+export function getStaffPulse(business: BusinessSlug | "", range: import("@nexus/shared").StaffRange): Promise<import("@nexus/shared").StaffPulse> {
+  const q = staffQuery({ business, range });
+  return request(`/api/activity/pulse${q}`);
+}
+export function getStaffNow(business: string | null): Promise<import("@nexus/shared").StaffNow> {
+  const q = staffQuery({ business });
+  return request(`/api/activity/now${q}`);
+}
+export function getStaffAccounts(business: BusinessSlug | ""): Promise<import("@nexus/shared").StaffAccounts> {
+  const q = staffQuery({ business });
+  return request(`/api/activity/accounts${q}`);
+}
+export function getStaffActs(ask: { business?: string; person?: string | null; group?: string | null; before?: string | null }): Promise<import("@nexus/shared").StaffActsPage> {
+  const q = staffQuery(ask);
+  return request(`/api/activity/acts${q}`);
+}
 export function saveLeadGoals(slug: BusinessSlug, goals: { newLeads: string | number | null; closedLeads: string | number | null; dealValueAed: string | number | null }): Promise<{ goals: import("@nexus/shared").LeadGoals }> {
   return request(`/api/organizations/${slug}/lead-goals`, { method: "PUT", body: JSON.stringify(goals) });
 }

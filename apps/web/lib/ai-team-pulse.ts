@@ -1,4 +1,5 @@
 import type { AiTeam, AiTeamAgent } from "@nexus/shared";
+import { keptFigures } from "./kept-figures";
 
 /**
  * What the AI team's tab in the header shows (24 Dec 2026): one business's
@@ -46,38 +47,10 @@ const isPulse = (p: unknown): p is AiTeamPulse => {
   );
 };
 
-/** The kept figures by business, read defensively: storage may hold anything. */
-export function readPulses(raw: string | null): Record<string, AiTeamPulse> {
-  try {
-    const kept: unknown = JSON.parse(raw || "{}");
-    if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return {};
-    return Object.fromEntries(Object.entries(kept).filter((entry): entry is [string, AiTeamPulse] => isPulse(entry[1])));
-  } catch {
-    return {};
-  }
-}
-
-function change(slug: string, pulse: AiTeamPulse | null): void {
-  try {
-    const kept = readPulses(window.sessionStorage.getItem(PULSE_KEY));
-    if (pulse) kept[slug] = pulse;
-    else delete kept[slug];
-    window.sessionStorage.setItem(PULSE_KEY, JSON.stringify(kept));
-  } catch {
-    /* blocked storage: the tab shows its name alone */
-  }
-  window.dispatchEvent(new CustomEvent(PULSE_EVENT, { detail: slug }));
-}
-
+const kept = keptFigures(PULSE_KEY, PULSE_EVENT, isPulse);
+export const readPulses = kept.read;
 /** Keep a business's newest figure, and tell the tab. */
-export const keepPulse = (pulse: AiTeamPulse): void => change(pulse.slug, pulse);
+export const keepPulse = (pulse: AiTeamPulse): void => kept.keep(pulse.slug, pulse);
 /** Forget one that could not be read again. */
-export const dropPulse = (slug: string): void => change(slug, null);
-
-export function storedPulse(slug: string): AiTeamPulse | null {
-  try {
-    return readPulses(window.sessionStorage.getItem(PULSE_KEY))[slug] ?? null;
-  } catch {
-    return null;
-  }
-}
+export const dropPulse = kept.drop;
+export const storedPulse = kept.stored;

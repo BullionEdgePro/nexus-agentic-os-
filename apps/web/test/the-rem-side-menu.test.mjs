@@ -27,7 +27,7 @@ test("the sections read like REM's, top to bottom", () => {
 
 test("every door sits in exactly one section, and every section's door exists", () => {
   // The AI team stands in the header instead (24 Dec 2026, the-ai-team-tab.test.mjs).
-  assert.deepEqual(NAV.filter((i) => i.inHeader).map((i) => i.href), ["/deck/ai-team"]);
+  assert.deepEqual(NAV.filter((i) => i.inHeader).map((i) => i.href), ["/deck/ai-team", "/deck/staff-activity"]);
   for (const item of nav.sideDoors(NAV)) {
     const homes = NAV_GROUPS.filter((g) => g.hrefs.includes(item.href)).map((g) => g.title);
     assert.equal(homes.length, 1, `${item.href} is in ${homes.length} sections`);

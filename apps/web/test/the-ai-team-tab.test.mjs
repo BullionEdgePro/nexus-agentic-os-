@@ -14,7 +14,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as nav from "@/lib/nav";
 import { TENANTS } from "@/lib/tenants";
-import { AiTeamTabView, neckFits } from "@/app/ai-team-tab";
+import { AiTeamTabView } from "@/app/ai-team-tab";
+import { neckFits } from "@/app/header-tab";
 import { dropPulse, keepPulse, pulseOf, pulseWords, PULSE_EVENT, PULSE_FRESH_MS, PULSE_KEY, readPulses, storedPulse } from "@/lib/ai-team-pulse";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -53,7 +54,7 @@ test("it stands in the header, right after the search", () => {
   const S = read("app/console-shell.tsx");
   const bar = /role === "operator" && !pathname\.startsWith\("\/inbox"\) \? \(\s*<header className="shell-top">([\s\S]*?)<\/header>/.exec(S);
   assert.ok(bar, "the admin's header");
-  assert.match(bar[1], /<HeaderSearch \/>\s*<AiTeamTab \/>/);
+  assert.match(bar[1], /<HeaderSearch \/>[\s\S]*<nav className="shell-tabs"[^>]*>\s*<AiTeamTab \/>\s*<StaffTab \/>\s*<\/nav>/, "with Staff activity beside it");
   assert.equal(S.split("<AiTeamTab").length, 2, "once, and only in the admin's header");
 });
 

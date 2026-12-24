@@ -58,7 +58,7 @@ test("resolving is recorded once, from the update's own output", () => {
 test("a thread shows its LATEST messages, oldest-first", () => {
   // It used to be `order by created_at asc limit N` — the OLDEST N — so a long
   // thread stopped showing anything new and Suggest-reply read the wrong end.
-  assert.match(MESSAGES_DB, /order by m\.created_at desc\s*\n[^\n]*\n\s*limit \$2\s*\n\s*\) latest\s*\n\s*order by created_at asc/);
+  assert.match(MESSAGES_DB, /order by m\.created_at desc\s*\n[^\n]*\n\s*, m\.id\s*\n\s*limit \$2\s*\n\s*\) latest\s*\n\s*order by created_at asc/);
 });
 
 test("a reply sharing its question's timestamp counts as the later message", () => {
@@ -88,7 +88,9 @@ test("unread is per person and counts from their last look", () => {
   assert.match(INBOX_DB, /coalesce\(routed_organization_id, organization_id\), now\(\)/);
   // `viewer` since 22 Oct 2026: a staff member's list is filtered to their own.
   // 500, and the chat a link asks for (`include`), since 5 Dec 2026.
-  assert.match(ORG_ROUTE, /getConversationsForOrganization\(organization\.id, 500, reader, viewer, include\)/);
+  // 500 unless the page asks for more (24 Dec 2026); one extra row says whether there are others.
+  assert.match(ORG_ROUTE, /getConversationsForOrganization\(organization\.id, limit \+ 1, reader, viewer, include\)/);
+  assert.match(ORG_ROUTE, /Math\.min\(Math\.max\(wanted, 50\), 5000\) : 500;/);
 });
 
 test("only the owner changes the inbox settings, within bounds", () => {

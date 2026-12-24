@@ -1,0 +1,211 @@
+/*
+ * Staff activity (24 Dec 2026): it stands in the AI team's room (../ai-team/ai-team.css)
+ * and brings its own wall of heartbeats, list and accounts.
+ * Spec: docs/superpowers/specs/2026-12-24-staff-activity-design.md
+ *
+ * Three lights, checked against each other for colour-blind eyes and against
+ * every room's dark: WhatsApp, the other channels, work in Nexus. Letters are
+ * never in them; a drawing or a word always goes with a colour.
+ */
+.stf, .stf-panel { --wa: #00a888; --ch: #338ced; --nx: #e76624; }
+.stf .g-whatsapp, .stf-panel .g-whatsapp { --c: var(--wa); }
+.stf .g-chats, .stf-panel .g-chats { --c: var(--ch); }
+.stf .g-nexus, .stf-panel .g-nexus { --c: var(--nx); }
+.stf .ait-hero-head h2 { max-width: 34ch; }
+.stf .ait-totals li { max-width: 116px; }
+
+/* ---- the wall ------------------------------------------------------------------------ */
+.stf-wall-box { margin-top: 34px; }
+.stf-wall-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin-bottom: 14px; }
+.stf-wall-head h2, .stf-feed > h2, .stf-accounts > h2 { font: 700 21px/1.25 var(--font-display), Inter, sans-serif; letter-spacing: -.015em; }
+.stf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 auto 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-soft); }
+.stf-key li { display: inline-flex; align-items: center; gap: 8px; }
+.stf-key i, .stf-note i { flex: none; width: 4px; height: 15px; border-radius: 2px; background: var(--c); }
+
+.stf-range { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--edge); border-radius: 14px; background: var(--glass); }
+.stf-range button {
+  min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: var(--ink-soft);
+  font: 600 14px/1.2 var(--font-body), Inter, sans-serif; cursor: pointer;
+}
+.stf-range button:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.stf-range button[aria-pressed="true"] { background: var(--light); color: #10131C; }
+
+.stf-wall { position: relative; padding: 0 0 4px; }
+.stf-row {
+  display: grid; grid-template-columns: 232px minmax(0, 1fr) 118px; align-items: center; gap: 0 18px; width: 100%;
+  padding: 0 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left;
+}
+.stf-lines { margin: 0; padding: 0; list-style: none; }
+.stf-lines li { border-top: 1px solid rgba(255, 255, 255, .07); }
+.stf-lines .stf-row { min-height: 60px; cursor: pointer; border-radius: 12px; }
+.stf-lines .stf-row:hover { background: linear-gradient(90deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .02)); }
+.stf-plot { display: block; min-width: 0; }
+.stf-plot svg { display: block; overflow: visible; }
+
+.stf-who { display: flex; align-items: center; gap: 12px; min-width: 0; font-family: var(--font-body), Inter, sans-serif; }
+.stf-who-text { display: grid; gap: 2px; min-width: 0; }
+.stf-who-text strong { font-size: 15px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stf-who-text small, .stf-did small { font-size: 13px; line-height: 1.25; color: var(--slate); }
+.stf-all .stf-who-text strong { font: 700 19px/1.2 var(--font-display), Inter, sans-serif; }
+.stf-all .stf-who-text small { font-size: 14px; }
+.stf-face {
+  position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--light) 60%, var(--ground)); background: color-mix(in srgb, var(--light) 14%, var(--ground));
+  font: 700 13px/1 var(--font-body), Inter, sans-serif; color: var(--ink);
+}
+.stf-face.huge { width: 60px; height: 60px; font-size: 20px; }
+.stf-face[data-live]::after { content: ""; position: absolute; right: -2px; top: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--ground); }
+.stf-face .dash-logo { position: absolute; right: -6px; bottom: -5px; width: 18px; height: 18px; padding: 1px; border-radius: 5px; background: #fff; object-fit: contain; }
+.stf-did { display: grid; gap: 2px; justify-items: end; text-align: right; font-family: var(--font-body), Inter, sans-serif; }
+.stf-did strong { font: 700 21px/1 var(--font-display), Inter, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.stf-all .stf-did strong { font-size: 34px; }
+.stf-did .is-waiting { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+
+/* The clock behind every line. */
+.stf-grid line { stroke: rgba(255, 255, 255, .06); stroke-width: 1; }
+.stf-grid line[data-midnight] { stroke: rgba(255, 255, 255, .13); }
+.stf-times { position: relative; height: 26px; font-size: 13px; color: var(--slate); }
+.stf-times span { position: absolute; top: 5px; padding-left: 5px; white-space: nowrap; }
+.stf-times .is-now { padding: 0; translate: -50% 0; font-weight: 700; color: var(--ink); }
+
+.stf-flat { fill: none; stroke: rgba(255, 255, 255, .3); stroke-width: 1.4; }
+/* No account connected: what they do on their phone cannot be seen. */
+.stf-flat[data-unseen] { stroke-dasharray: 3 5; }
+.stf-beat { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.stf-now { fill: var(--slate); }
+.stf-now[data-live] { fill: #FFFFFF; filter: drop-shadow(0 0 5px var(--light)); }
+.stf-trace path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.stf-trace .glow { stroke: var(--light); stroke-width: 6; opacity: .22; filter: blur(4px); }
+.stf-trace .line { stroke: var(--light); stroke-width: 2; }
+.stf-trace .run { display: none; stroke: #FFFFFF; stroke-width: 2.6; stroke-dasharray: 5 105; stroke-dashoffset: 5; filter: drop-shadow(0 0 5px var(--hot)); }
+
+.stf-cross { position: absolute; top: 0; bottom: 30px; width: 1px; background: var(--hot); opacity: .7; pointer-events: none; }
+.stf-note {
+  position: absolute; z-index: 3; top: 6px; margin-left: 12px; display: grid; gap: 4px; padding: 11px 14px; border-radius: 12px;
+  border: 1px solid var(--hairline); background: color-mix(in srgb, var(--ground) 94%, #fff); box-shadow: 0 14px 34px -12px #020409;
+  font-size: 13.5px; line-height: 1.35; color: var(--ink-soft); white-space: nowrap; pointer-events: none;
+}
+.stf-note[data-flip] { translate: calc(-100% - 24px) 0; }
+.stf-note strong { font-size: 14.5px; color: var(--ink); }
+.stf-note [class^="g-"] { display: flex; align-items: center; gap: 7px; }
+.stf-note b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.stf-quiet { margin-top: 16px; padding: 16px 14px 0; border-top: 1px solid var(--edge); }
+.stf-quiet h3 { font: 600 15px/1.4 var(--font-body), Inter, sans-serif; color: var(--ink-soft); }
+.stf-quiet ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.stf-quiet button {
+  min-height: 40px; padding: 6px 15px; border: 1px dashed rgba(255, 255, 255, .24); border-radius: 14px; background: none;
+  color: var(--slate); font: 500 13.5px/1.35 var(--font-body), Inter, sans-serif; text-align: left; cursor: pointer;
+}
+.stf-quiet button strong { font-weight: 600; color: var(--ink); }
+.stf-quiet button:hover { border-style: solid; background: rgba(255, 255, 255, .06); }
+
+/* ---- the list, and the accounts beside it --------------------------------------------- */
+.stf-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 372px); gap: 44px; align-items: start; margin-top: 48px; }
+.stf-body > * { min-width: 0; }
+.stf-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin: 14px 0 6px; }
+.stf-filters label { display: grid; gap: 5px; font-size: 13.5px; color: var(--slate); }
+.stf-filters :is(select, input) {
+  height: 44px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: 12px; background: color-mix(in srgb, var(--ground) 90%, #fff); color: var(--ink);
+  font: 500 15px/1 var(--font-body), Inter, sans-serif;
+}
+.stf-filters :is(select, input):focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+
+.stf-days h3 { margin: 26px 0 4px; font: 700 16px/1.3 var(--font-display), Inter, sans-serif; }
+.stf-days ol { margin: 0; padding: 0; list-style: none; }
+.stf-act { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 4px 14px; padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, .07); }
+.stf-act:first-child { border-top: 0; }
+.stf-act p { font-size: 15px; line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
+.stf-act strong { font-weight: 600; color: var(--ink); }
+.stf-act .stf-quote { margin-top: 3px; padding-left: 11px; border-left: 2px solid rgba(255, 255, 255, .2); font-size: 14.5px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.stf-act .stf-steps { margin-top: 2px; font-size: 14.5px; color: var(--slate); }
+.stf-act .stf-old { margin-top: 2px; font-size: 13.5px; color: var(--slate); }
+.stf-act .stf-when { display: grid; justify-items: end; gap: 3px; font-size: 13.5px; }
+.stf-act a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .35); text-underline-offset: 3px; white-space: nowrap; }
+.stf-act a:hover { text-decoration-color: currentColor; }
+.stf-more {
+  display: block; width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--glass);
+  color: var(--ink); font: 600 15px/1 var(--font-body), Inter, sans-serif; cursor: pointer;
+}
+.stf-more:hover { background: rgba(255, 255, 255, .1); }
+.stf .stf-end { margin-top: 18px; text-align: center; }
+
+.stf-accounts ul { display: grid; gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; }
+.stf-panel .stf-accounts ul { margin: 0; }
+.stf-account { display: grid; gap: 9px; padding: 16px 16px 15px; border: 1px solid var(--edge); border-radius: 18px; background: var(--glass); }
+.stf-account.is-bad { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.stf-account.is-warn { border-color: color-mix(in srgb, var(--warn-light) 45%, transparent); }
+.stf-account header { display: flex; align-items: center; gap: 12px; padding: 0; }
+.stf-account header > div { flex: 1; min-width: 0; }
+.stf-account h3 { font: 700 15.5px/1.3 var(--font-display), Inter, sans-serif; }
+.stf-account header p { font-size: 13.5px; line-height: 1.35; color: var(--slate); overflow-wrap: anywhere; }
+.stf-account > p { font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.stf-account > .stf-fix { font-weight: 600; color: var(--ink); }
+.stf-account > .is-missing { color: var(--slate); }
+.stf-account .dash-logo { width: 22px; height: 22px; padding: 2px; border-radius: 6px; background: #fff; object-fit: contain; }
+.stf-state { display: flex; align-items: center; gap: 7px; }
+.stf-account .stf-state { font-size: 14.5px; color: var(--ink); }
+.stf-account dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; font-size: 13.5px; line-height: 1.4; }
+.stf-account dt { color: var(--slate); }
+.stf-account dd { margin: 0; font-weight: 600; color: var(--ink); }
+.stf-mark { flex: none; fill: none; stroke: var(--slate); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.stf-mark.is-good { stroke: var(--good); }
+.stf-mark.is-warn { stroke: var(--warn-light); }
+.stf-mark.is-bad { stroke: var(--bad); }
+
+/* The last 180 days: lit from the oldest message Nexus has; the notch is the day it was connected. */
+.stf-reach .track { position: relative; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .1); }
+.stf-reach .track i { position: absolute; right: 0; top: 0; bottom: 0; min-width: 4px; border-radius: 4px; background: linear-gradient(90deg, color-mix(in srgb, var(--light) 55%, var(--ground)), var(--light)); }
+.stf-reach .track b { position: absolute; top: -3px; width: 3px; height: 14px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--ground); }
+.stf-reach p { display: flex; justify-content: space-between; margin-top: 5px; font-size: 13px; line-height: 1.3; color: var(--slate); }
+.stf-without { margin-top: 20px; }
+.stf-without h3 { display: flex; align-items: center; gap: 8px; font: 700 15.5px/1.3 var(--font-display), Inter, sans-serif; }
+.stf-without p { margin-top: 5px; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+
+/* ---- one person up close ---- */
+.stf-panel .ait-list { gap: 13px; }
+.stf-panel .stf-account > p, .stf-panel .stf-account header p { font-size: 14px; }
+.stf-panel .stf-days section { display: block; }
+.stf-panel .stf-days h3 { margin-top: 14px; }
+
+/* ---- smaller screens -------------------------------------------------------------------- */
+@media (max-width: 1240px) {
+  .stf-row { grid-template-columns: 200px minmax(0, 1fr) 104px; gap: 0 14px; padding: 0 8px; }
+  .stf-body { grid-template-columns: minmax(0, 1fr); }
+  /* What needs somebody stands before a list that goes on. */
+  .stf-body > div { order: -1; }
+  .stf-body > div .stf-accounts ul { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); align-items: start; }
+}
+@media (max-width: 760px) {
+  /* A person's name and figures, and their line under both. */
+  .stf-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0 0; }
+  .stf-row > .stf-plot { grid-column: 1 / -1; grid-row: 2; }
+  .stf-row > .stf-did { grid-column: 2; grid-row: 1; }
+  .stf-clock { padding-top: 0; }
+  .stf-clock > :not(.stf-times) { display: none; }
+  .stf-clock > .stf-times { grid-column: 1 / -1; }
+  .stf-times .is-now { translate: -100% 0; }
+  .stf-key { margin-right: 0; }
+  .stf-range { width: 100%; }
+  .stf-range button { flex: 1 1 auto; min-height: 42px; padding: 0 10px; }
+  .stf-filters label { flex: 1 1 140px; }
+  .stf-filters :is(select, input) { width: 100%; font-size: 16px; }
+  .stf-quiet { padding-inline: 0; }
+  .stf-act { grid-template-columns: 32px minmax(0, 1fr); }
+  .stf-act .stf-when { grid-column: 2; display: flex; align-items: center; justify-content: flex-start; gap: 16px; }
+  .stf-act a { display: inline-flex; align-items: center; min-height: 30px; }
+}
+
+/* ---- motion: only when welcome ------------------------------------------------------------ */
+@media (prefers-reduced-motion: no-preference) {
+  /* The beats rise out of the line as the wall opens. */
+  .stf-beat { transform-origin: 0 42px; animation: stf-rise .7s cubic-bezier(.16, .84, .3, 1) both; animation-delay: calc(var(--i) * 45ms); }
+  @keyframes stf-rise { from { transform: scaleY(0); } }
+  /* A light runs along everybody's line, up to now, again and again. */
+  .stf-trace .run { display: inline; animation: stf-run 6.5s linear infinite; }
+  @keyframes stf-run { 82%, 100% { stroke-dashoffset: -100; } }
+  .stf-now[data-live] { animation: stf-live 1.6s ease-in-out infinite alternate; }
+  @keyframes stf-live { from { opacity: .45; } }
+  .stf-wall { transition: opacity .2s; }
+}
+.stf-wall[data-loading] { opacity: .55; }
