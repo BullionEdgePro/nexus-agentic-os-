@@ -14,10 +14,14 @@ export const TILT = 0.34;
 export const BADGE = 32;
 export const ROW = 42;
 export const HEAD = 26;
+/** Left clear over the highest thing on the stage. */
+const AIR = 8;
 /** Between two crews in one column. */
 const GAP = 14;
 /** How far an icon floats over its light, or over the floor when there is no light. */
 const FLOAT = 24;
+/** How far over the middle of the floor the scenery can be seen, in floor radii; above that it has faded out. */
+export const SCENERY = 0.93;
 /** The width that leaves room for names beside the picture. */
 const WIDE = 900;
 
@@ -80,7 +84,7 @@ export function layoutStage(agents: Pick<AiTeamAgent, "key" | "crew" | "recent">
   const crew = (name: AiAgentCrew) => agents.filter((a) => a.crew === name);
   const column = (names: AiAgentCrew[]) =>
     names.reduce((sum, name) => (crew(name).length ? sum + HEAD + crew(name).length * ROW + (sum ? GAP : 0) : sum), 0);
-  const names = columns ? Math.max(column(["customers", "staff"]), column(["work", "watch"])) + 12 : 0;
+  const names = columns ? Math.max(column(["customers", "staff"]), column(["work", "watch"])) + 2 * AIR : 0;
   const cx = w / 2;
 
   const most = Math.max(0, ...agents.map((a) => a.recent ?? 0));
@@ -107,7 +111,7 @@ export function layoutStage(agents: Pick<AiTeamAgent, "key" | "crew" | "recent">
   // Room over the back row for the tallest light and its icon, and under the front row for the floor's edge.
   const highest = Math.min(-ry - tallest - FLOAT, ...nodes.map((n) => n.top));
   const under = ry * 0.28 + 22;
-  const h = Math.round(Math.max(-highest + BADGE / 2 + 6 + ry + under, names));
+  const h = Math.round(Math.max(-highest + BADGE / 2 + AIR + ry + under, names));
   const cy = h - under - ry;
   for (const n of nodes) {
     n.y += cy;
@@ -132,5 +136,15 @@ export function layoutStage(agents: Pick<AiTeamAgent, "key" | "crew" | "recent">
       }
     }
   }
-  return { w, h, cx, cy, r, side, columns, badges, nodes, rows, heads };
+
+  // The picture starts right over the highest thing on it, so a short screen shows more of it.
+  const first = Math.min(
+    cy - SCENERY * r,
+    ...nodes.map((n) => (badges ? n.top - BADGE / 2 : n.y - n.rise)),
+    ...heads.map((d) => d.y - HEAD / 2)
+  );
+  const spare = Math.max(0, Math.floor(first) - AIR);
+  for (const thing of [...nodes, ...rows, ...heads]) thing.y -= spare;
+  for (const n of nodes) n.top -= spare;
+  return { w, h: h - spare, cx, cy: cy - spare, r, side, columns, badges, nodes, rows, heads };
 }

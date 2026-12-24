@@ -8,7 +8,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BADGE, HEAD, layoutStage, ROW, riseOf } from "@/app/deck/ai-team/stage-layout";
+import { BADGE, HEAD, layoutStage, ROW, riseOf, SCENERY } from "@/app/deck/ai-team/stage-layout";
 
 const agent = (key, crew, recent, kind = "ai") => ({ key, crew, kind, recent });
 /** The agents each business really has, with the work each had done on 24 Dec 2026. */
@@ -46,7 +46,9 @@ for (const [who, team] of Object.entries(TEAMS)) {
       const s = layoutStage(team, w);
       assert.equal(s.nodes.length, team.length);
       for (const n of s.nodes) {
-        assert.ok(n.x > 0 && n.x < w && n.y > 0 && n.y < s.h && n.top > 0, `${w}: ${n.key} left the stage`);
+        // A phone draws no icons: there the tip of the light is the highest thing.
+        const tip = s.badges ? n.top - BADGE / 2 : n.y - n.rise;
+        assert.ok(n.x > 0 && n.x < w && n.y > 0 && n.y < s.h && tip > 0, `${w}: ${n.key} left the stage`);
       }
       if (!s.badges) continue;
       for (const [i, a] of s.nodes.entries()) {
@@ -76,6 +78,20 @@ for (const [who, team] of Object.entries(TEAMS)) {
     }
   });
 }
+
+test("the picture starts right under the headline: no empty band over it, on a short screen most of all", () => {
+  for (const [who, team] of Object.entries(TEAMS)) {
+    for (const w of WIDTHS) {
+      const s = layoutStage(team, w);
+      const highest = Math.min(
+        s.cy - SCENERY * s.r,
+        ...s.nodes.map((n) => (s.badges ? n.top - BADGE / 2 : n.y - n.rise)),
+        ...s.heads.map((d) => d.y - HEAD / 2)
+      );
+      assert.ok(highest >= 7 && highest <= 9, `${who} at ${w}: ${highest.toFixed(1)} px of nothing over the picture`);
+    }
+  }
+});
 
 test("below 900 px the picture stands alone: the names are the cards under it", () => {
   const s = layoutStage(TEAMS.sfs, 720);
