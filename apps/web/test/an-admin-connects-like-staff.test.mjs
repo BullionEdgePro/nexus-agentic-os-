@@ -11,7 +11,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 
 import { connectionsPath, setConnectionsBusiness } from "@/lib/api";
-import { BusinessPicker } from "@/app/deck/my-clients/connections";
+import { INSTRUCTIONS } from "@/app/deck/team/whatsapp-readiness";
+import { BusinessPicker, connectingFor } from "@/app/deck/my-clients/connections";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -54,11 +55,7 @@ test("the picker is a labelled choice of every business", () => {
 test("only an admin sees the picker, and an unchosen business shows no cards", () => {
   const panel = read("app/deck/my-clients/connections.tsx");
   assert.match(panel, /businesses \? \(\s*<BusinessPicker/);
-  assert.match(panel, /"nexus-connections-business"/);
   assert.match(panel, /Choose a business to connect your accounts for\./);
-  // Storage can throw (private mode): both the write and the read are wrapped.
-  assert.match(panel, /try \{\s*if \(slug\) localStorage\.setItem\(BUSINESS_KEY, slug\);/);
-  assert.match(panel, /try \{\s*saved = localStorage\.getItem\(BUSINESS_KEY\);/);
 });
 
 // Found in the browser check: on a computer an admin had used, a staff member's
@@ -67,8 +64,8 @@ test("only an admin sees the picker, and an unchosen business shows no cards", (
 test("a remembered business is applied only once the server says this is an admin", () => {
   const panel = read("app/deck/my-clients/connections.tsx");
   assert.match(panel, /if \(!data\.businesses\) setConnectionsBusiness\(null\);/);
-  assert.match(panel, /if \(data\?\.businesses && !data\.business\) \{/);
-  assert.match(panel, /saved && data\.businesses\.some\(\(b\) => b\.slug === saved\)/);
+  // The menu's business is read only after that answer (25 Dec 2026).
+  assert.match(panel, /if \(!known\) return;\s*const slug = connectingFor\(focus, known\);/);
   assert.doesNotMatch(panel, /setConnectionsBusiness\(localStorage\.getItem/);
 });
 
@@ -86,4 +83,38 @@ test("switching business never shows the last one's figures", () => {
   assert.match(panel, /if \(ticket !== loadTicket\.current\) return null;/);
   // The cards start over for each business (the WhatsApp history card reads once).
   assert.match(panel, /<Fragment key=\{business \?\? "mine"\}>/);
+});
+
+// Found on live, 25 Dec 2026: the side menu said Zipicka and the address said
+// ?business=zipicka, but the page connected for Juris Prime, the business this
+// browser had remembered from an earlier visit. A WhatsApp number connected then
+// would have landed in the wrong business's inbox.
+test("Connections connects for the business the side menu is on, never an older choice", () => {
+  const all = [{ slug: "juris-prime" }, { slug: "sfs-international" }, { slug: "zipicka" }];
+  assert.equal(connectingFor("zipicka", all), "zipicka");
+  // All businesses: the admin chooses. Nothing is remembered on the side.
+  assert.equal(connectingFor(null, all), null);
+  // A business this admin is not offered is never connected for.
+  assert.equal(connectingFor("sfs-international", [{ slug: "zipicka" }]), null);
+  const panel = read("app/deck/my-clients/connections.tsx");
+  assert.doesNotMatch(panel, /nexus-connections-business/);
+  // A switch in the side menu while the page is open is followed.
+  assert.match(panel, /\}, \[focus\]\);/);
+});
+
+test("the picker on Connections moves the side menu too, so the two never disagree", () => {
+  const panel = read("app/deck/my-clients/connections.tsx");
+  const choose = panel.slice(panel.indexOf("const choose = "), panel.indexOf("useEffect(", panel.indexOf("const choose = ")));
+  assert.match(choose, /url\.searchParams\.set\("business", slug\)/);
+  assert.match(choose, /url\.searchParams\.delete\("business"\)/);
+  assert.match(choose, /setFocusBusiness\(slug\)/);
+});
+
+// 25 Dec 2026: the message the owner pastes to staff left out the two things
+// that decide whether their messages arrive, and WhatsApp asks for old chats once.
+test("the message for staff says which app, to share old chats, and what never arrives", () => {
+  const text = INSTRUCTIONS;
+  assert.match(text, /green WhatsApp Business app/);
+  assert.match(text, /Share chat history ON/);
+  assert.match(text, /WhatsApp for Windows: those messages do not reach Nexus/);
 });

@@ -12,12 +12,13 @@ import { getCampaignReadiness, getChannels, type ChannelStatus } from "@/lib/api
  * setting but a roll call — who is connected, who is not — and a message the
  * owner can paste to the ones who are not, instead of explaining it six times.
  */
-const INSTRUCTIONS = [
+export const INSTRUCTIONS = [
   "Connect your WhatsApp Business number to Nexus:",
-  "1. Open https://app.nexusagenticos.com and sign in with your staff access code.",
-  "2. Open Connections (under Settings), then WhatsApp → Connect WhatsApp.",
-  "3. Log in with Facebook, pick your WhatsApp Business account and number, and enter the code WhatsApp sends to your phone.",
-  "Keep using the WhatsApp Business app on your phone as normal. Your chats also appear in Nexus, and every customer who messages your number is yours.",
+  "1. Use the green WhatsApp Business app on your phone (not personal WhatsApp).",
+  "2. On a computer, open https://app.nexusagenticos.com and sign in with your staff access code.",
+  "3. Open Connections, then press Connect WhatsApp and follow the steps. Scan the code with that phone.",
+  "4. When WhatsApp asks, leave Share chat history ON, so your old chats come in too.",
+  "Keep answering on your phone as normal, or in WhatsApp Web. Do not answer from WhatsApp for Windows: those messages do not reach Nexus.",
 ].join("\n");
 
 interface Member {

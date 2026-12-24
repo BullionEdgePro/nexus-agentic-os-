@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { launchWhatsAppSignup, SignupStopped } from "@/lib/whatsapp-signup";
 import { broughtInSaid, pastChatsSaid } from "@/lib/old-chats";
 import { UnheldNumbers } from "./unheld-numbers";
-import { useFocusBusiness } from "@/lib/focus-business";
+import { setFocusBusiness, useFocusBusiness } from "@/lib/focus-business";
 import {
   getConnections,
   getWhatsAppHistory,
@@ -28,8 +28,17 @@ import {
   setConnectionsBusiness,
 } from "@/lib/api";
 
-/** Where an admin's chosen business is remembered in this browser. */
-const BUSINESS_KEY = "nexus-connections-business";
+/**
+ * The business an admin is connecting for: the one the side menu is on, if it is
+ * one of theirs; none on All businesses, where they choose (25 Dec 2026).
+ *
+ * This page used to remember a business of its own. With the menu and the
+ * address both on Zipicka it still opened on Juris Prime, so a WhatsApp number
+ * connected there would have gone to the wrong business's inbox.
+ */
+export function connectingFor(focus: string | null, businesses: ReadonlyArray<{ slug: string }>): string | null {
+  return focus && businesses.some((b) => b.slug === focus) ? focus : null;
+}
 
 /**
  * Which business an admin is connecting for (3 Nov 2026). Their connections
@@ -86,8 +95,9 @@ export function ConnectionsPanel() {
   // for. Null for staff, who have exactly one.
   const [businesses, setBusinesses] = useState<Array<{ slug: string; name: string }> | null>(null);
   const [business, setBusiness] = useState<string | null>(null);
-  // The business the side menu is on (20 Dec 2026). The unheld-numbers warning is
-  // about numbers no business holds, so it shows on All businesses only.
+  // The business the side menu is on (20 Dec 2026): the one an admin connects for.
+  // The unheld-numbers warning is about numbers no business holds, so it shows on
+  // All businesses only.
   const focus = useFocusBusiness(true);
   const loadTicket = useRef(0);
 
@@ -128,37 +138,33 @@ export function ConnectionsPanel() {
     await load();
   };
 
-  /** An admin picks the business; remembered per browser, so a sign-in round trip lands back on it. */
+  /**
+   * An admin picks the business here: the side menu and the address follow, so
+   * the two never disagree, and a sign-in round trip lands back on it. The page
+   * then loads it, as for any switch in the menu (below).
+   */
   const choose = (slug: string | null) => {
-    try {
-      if (slug) localStorage.setItem(BUSINESS_KEY, slug);
-      else localStorage.removeItem(BUSINESS_KEY);
-    } catch {
-      // Storage blocked: the choice still holds for this visit.
-    }
-    setConnectionsBusiness(slug);
-    setMail(null);
-    void load();
+    const url = new URL(window.location.href);
+    if (slug) url.searchParams.set("business", slug);
+    else url.searchParams.delete("business");
+    window.history.replaceState(null, "", url);
+    setFocusBusiness(slug);
   };
 
+  // On opening, and on every switch of the business.
   useEffect(() => {
     void (async () => {
-      const data = await load();
-      // An admin's remembered business — applied only once the server has said
-      // this is an admin, and only if that business still exists.
-      if (data?.businesses && !data.business) {
-        let saved: string | null = null;
-        try {
-          saved = localStorage.getItem(BUSINESS_KEY);
-        } catch {
-          // Storage blocked: the admin chooses again.
-        }
-        if (saved && data.businesses.some((b) => b.slug === saved)) {
-          setConnectionsBusiness(saved);
-          await load();
-        }
-      }
+      const known = businesses ?? (await load())?.businesses;
+      // Only the server says this is an admin; staff have the one business.
+      if (!known) return;
+      const slug = connectingFor(focus, known);
+      setConnectionsBusiness(slug);
+      setMail(null);
+      await load();
     })();
+  }, [focus]);
+
+  useEffect(() => {
     // A returning OAuth redirect carries its outcome in the URL. Read once,
     // then stripped, so a refresh does not repeat a stale "connected" banner.
     const params = new URLSearchParams(window.location.search);
