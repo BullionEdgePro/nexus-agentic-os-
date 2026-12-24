@@ -1,6 +1,6 @@
 import { completeText } from "@nexus/agents";
 import type { BusinessVoice } from "@nexus/db";
-import { staffTemplateBody } from "@nexus/shared";
+import { forWhatsApp, staffTemplateBody } from "@nexus/shared";
 
 /**
  * Bulk messaging's AI writer (30 Oct 2026).
@@ -99,9 +99,7 @@ export function rewriteRequest(kind: WriterKind, text: string, change: RewriteCh
 const LEADING_LABEL = /^\*{0,2}\s*(?:draft\s*\d+\s*[:.)\-]?|\d+\s*[.)])\s*\*{0,2}\s*/i;
 
 function cleanDraft(raw: string): string {
-  return raw
-    .trim()
-    .replace(LEADING_LABEL, "")
+  return forWhatsApp(raw.trim().replace(LEADING_LABEL, ""))
     .replace(/^["“”]+|["“”]+$/g, "")
     .trim();
 }

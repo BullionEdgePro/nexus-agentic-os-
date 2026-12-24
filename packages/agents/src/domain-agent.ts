@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { AgentConfig, BusinessSlug, InboundMessageEvent } from "@nexus/shared";
+import { forWhatsApp, type AgentConfig, type BusinessSlug, type InboundMessageEvent } from "@nexus/shared";
 import { isolated } from "@nexus/db";
 import type { AgentReplyResult, ConversationTurn, DomainAgent, ToolContext } from "./types.js";
 import { defaultToolRegistry } from "./tools/registry.js";
@@ -88,7 +88,7 @@ export class AnthropicDomainAgent implements DomainAgent {
           .filter((block): block is Anthropic.TextBlock => block.type === "text")
           .map((block) => block.text)
           .join("\n");
-        return { text, toolCalls, usage };
+        return { text: forWhatsApp(text), toolCalls, usage };
       }
 
       messages.push({ role: "assistant", content: response.content });

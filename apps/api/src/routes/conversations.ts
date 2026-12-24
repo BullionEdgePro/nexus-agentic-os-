@@ -41,7 +41,7 @@ import {
   wakeConversation,
   isolated,
 } from "@nexus/db";
-import type { ConversationEvent, TimelineItem } from "@nexus/shared";
+import { forWhatsApp, withoutMarks, type ConversationEvent, type TimelineItem } from "@nexus/shared";
 import { completeText } from "@nexus/agents";
 import { sendReplyOnChannel } from "../lib/reply-dispatch.js";
 import { downloadWhatsAppMedia } from "../lib/whatsapp-client.js";
@@ -683,7 +683,7 @@ conversationsRoute.post("/:id/suggest", async (c) => {
     return c.json({ error: "The assistant is not available right now — write the reply yourself." }, 503);
   }
   await countHelpInChat(conversationId);
-  return c.json({ suggestion });
+  return c.json({ suggestion: forWhatsApp(suggestion) });
 });
 
 /**
@@ -759,7 +759,7 @@ conversationsRoute.post("/:id/summary", async (c) => {
     return c.json({ error: "The assistant is not available right now — read the thread instead." }, 503);
   }
   await countHelpInChat(conversationId);
-  return c.json({ summary, messageCount: messages.length });
+  return c.json({ summary: withoutMarks(summary), messageCount: messages.length });
 });
 
 /**

@@ -1,5 +1,5 @@
 import { completeText } from "./anthropic-text.js";
-import { cutText } from "@nexus/shared";
+import { cutText, withoutMarks } from "@nexus/shared";
 import { getContactMemory, upsertContactMemory } from "@nexus/db";
 import { loadRecentHistory } from "./switchboard.js";
 
@@ -57,7 +57,7 @@ export async function rememberContact(input: {
                 `conversation, prefer the latest. No preamble.`,
       maxTokens: 300,
     });
-    const summary = cutText((summary_ ?? "").trim(), MAX_MEMORY_CHARS);
+    const summary = cutText(withoutMarks((summary_ ?? "").trim()), MAX_MEMORY_CHARS);
     if (!summary) return { written: false, reason: "empty summary" };
 
     await upsertContactMemory({

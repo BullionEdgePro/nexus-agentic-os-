@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
-import { workflowFor, type CustomerRow } from "@nexus/shared";
+import { withoutMarks, workflowFor, type CustomerRow } from "@nexus/shared";
 import {
   downloadExport,
   forgetContactMemory,
@@ -338,7 +338,7 @@ export default function CustomersPage() {
                 <dl className="kit-rows">
                   <dt>In its words</dt>
                   <dd className="cu-mem-text" dir="auto">
-                    {memory.summary}
+                    {withoutMarks(memory.summary)}
                   </dd>
                   <dt>Worked out from</dt>
                   <dd>

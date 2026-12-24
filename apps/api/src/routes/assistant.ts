@@ -14,6 +14,7 @@ import {
   type HelpTurn,
   type Attachment,
 } from "@nexus/agents";
+import { withoutMarks } from "@nexus/shared";
 import type { SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 import { countHelperUse } from "../lib/helper-use.js";
@@ -186,7 +187,7 @@ assistantRoute.post("/", async (c) => {
   );
   // The admin's own questions are about Nexus as a whole, so no business is given them.
   await countHelperUse(scope.role === "employee" ? scope.organizationId : null, "guide");
-  return c.json({ answer: result.text });
+  return c.json({ answer: withoutMarks(result.text) });
 });
 
 /**
@@ -227,17 +228,13 @@ async function describeCaller(scope: SessionScope) {
           ? `Their WhatsApp number IS on file, so customers can be handed to them.`
           : `They have NO WhatsApp number on file, so customers who come through their link cannot be handed to them. Tell them to set it on My clients → Your link.`
       );
-      facts.push(
-        employee.canBroadcast
-          ? `Campaigns are switched ON for them.`
-          : `Campaigns are switched OFF for them; only the owner can turn that back on.`
-      );
     }
 
     return {
       role: "employee" as const,
       fullName: employee?.fullName ?? null,
       businessName: organization?.name ?? null,
+      businessSlug: organization?.slug ?? null,
       facts,
     };
   } catch (err) {

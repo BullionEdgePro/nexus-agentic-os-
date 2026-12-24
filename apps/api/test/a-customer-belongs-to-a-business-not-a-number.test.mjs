@@ -135,7 +135,8 @@ test("what the platform remembers is shown in its own words", () => {
   // gets an answer nobody can check -- and somebody deciding whether to erase
   // it cannot decide without reading it.
   assert.ok(ROUTE.includes("summary: memory.summary"), "the remembered text is not returned");
-  assert.ok(PAGE.includes("{memory.summary}"), "the screen does not show the remembered text");
+  // Every word as written; only markdown's stars are taken off (25 Dec 2026).
+  assert.ok(PAGE.includes("{withoutMarks(memory.summary)}"), "the screen does not show the remembered text");
 });
 
 test("erasing is reachable from a screen, which is the entire point", () => {

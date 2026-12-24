@@ -136,7 +136,7 @@ export function Assistant() {
                 "How do I add a client?",
                 "Where do I put my WhatsApp number?",
                 "Why can I only see one business?",
-                "How do I send a campaign?",
+                "How do I message many clients at once?",
                 "Draft a polite reply to an angry customer.",
                 "Can I connect the WhatsApp on my phone?",
               ].map((q) => (

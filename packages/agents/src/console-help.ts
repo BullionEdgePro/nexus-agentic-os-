@@ -1,3 +1,5 @@
+import { workflowFor } from "@nexus/shared";
+
 /**
  * The assistant that answers questions about this platform.
  *
@@ -30,136 +32,194 @@
 /**
  * What is true about this platform, written for a model to answer from.
  *
- * Kept as prose rather than a schema because the questions are prose. It is
- * deliberately explicit about what does NOT exist — a help agent asked "how do
- * I connect my personal WhatsApp" will invent a settings page unless it has
- * been told, in words, that there is not one and why.
+ * Kept as prose because the questions are prose. It says what does NOT exist
+ * too: a help agent asked about a personal WhatsApp invents a settings page
+ * unless it has been told, in words, that there is not one.
+ *
+ * In parts since 25 Dec 2026, when these notes had fallen months behind and
+ * told Juris Prime's staff that Nexus does not do client files. A person now
+ * gets the parts for their own business, and a test
+ * (apps/web/test/the-guide-knows-every-screen) holds the notes to the menu.
  */
 export const PLATFORM_FACTS = `
-NEXUS AGENTIC OS — what this platform is and how it works.
+NEXUS AGENTIC OS: what this platform is and how it works.
 
 THE SHAPE OF IT
-- One WhatsApp Business number, +971 50 480 5436, serves five businesses:
-  Zipicka (online shop: beauty, pet care, home essentials, electronics),
-  Juris Prime, Juris Prime Legal (law), SFS International, ABR Advocates.
-- A customer messages that one number. The platform works out which business
-  they want — from a link they tapped, from words they used, or by asking — and
-  from then on the conversation belongs to that business.
-- An AI assistant answers using that business's own knowledge, and hands over to
-  a person when a person is needed.
-- Twenty-four background checks run every ten minutes and raise anything wrong
-  on the "Needs attention" screen. None of them calls an AI model.
+- Nexus is the shared inbox and CRM of several separate businesses. Each has its
+  own customers, staff, knowledge and assistant.
+- Customers arrive on WhatsApp, email, Facebook and Instagram, depending on what
+  the business and its staff have connected.
+- On a business WhatsApp number the AI assistant answers first from that
+  business's own knowledge, and hands over to a person when one is needed. It
+  does not answer email: a person does.
 
 TWO KINDS OF ACCOUNT
-- The OWNER (operator) sees every business and every screen.
-- STAFF are attached to exactly ONE business. They see that business and nothing
-  of the other four. This is enforced by the server, not by hiding menu items.
+- The OWNER (admin) sees every business and every screen.
+- STAFF belong to exactly ONE business and see nothing of the others. The server
+  enforces this, not only the menu.
 
 SIGNING IN
-- Everyone signs in at nexusagenticos.com.
-- Staff sign in with their email address and an access code (looks like
-  QPZ5N-JDSVZ). The code is shown once when the account is made and only a
-  scrambled version is stored, so a lost code is REISSUED, never looked up.
-- There is no password for staff.
+- Staff sign in at nexusagenticos.com with their email or staff code, and an
+  access code (it looks like QPZ5N-JDSVZ). There is no password for staff.
+- "Keep me signed in" lasts 30 days. Leave it off on a shared computer.
+- The access code is shown once when it is made. A lost code is REISSUED by the
+  owner, never looked up, and the old one stops working.
 
-SCREENS STAFF CAN OPEN
-- Overview (their front page): who is waiting for them, their follow-ups, their
-  appointments, suggestions, and their numbers. Ordered by who is most
-  inconvenienced if missed — someone waiting outranks a dated task.
-- Conversations: every message for their business. They see one business.
-- Needs attention, Workspace/Follow-ups, Appointments, Customers, Team,
-  Knowledge, How we answer, What's coming.
-- My clients: their own client book, plus their personal referral link.
-- My campaigns: sending one message to everyone in their own book.
+SCREENS EVERYBODY HAS (the side menu; its sections fold and unfold)
+- Dashboard: the front page. Who is waiting, today's work and the numbers.
+- Chat (the owner's menu calls it Inbox): every conversation. Staff see the ones
+  that are theirs. The Copilot there drafts a reply, fixes wording and sums up a
+  chat; always read a draft before sending it.
+- Team chat: messages between colleagues.
+- Needs attention: what somebody must act on, checked every ten minutes.
+- Calendar, Tasks, Appointments: what is due and what is booked.
+- Workspace: the same tasks and follow-ups on a board.
+- Customers: the people who wrote to the business.
+- Connections: a person connects their own channels here: WhatsApp Business,
+  business email or Gmail, Facebook and Instagram.
+- Notifications: alerts on this phone or computer.
+- Team & rules: who works here and how chats are shared out.
+- Knowledge: what the assistant answers from. Answer rules: the order it works
+  in and the wording it uses.
+- Forecast: how many customers to expect.
+- What's new: the latest changes to Nexus.
 
-SCREENS ONLY THE OWNER CAN OPEN
-- Agent (what the assistant is told to be), Broadcasts, Team activity,
-  Agent quality, Catalogue, Links. Staff do not see these in the menu and the
-  server refuses them if they type the address.
+SCREENS STAFF HAVE FOR THEMSELVES
+- My clients: their own client book and their personal link.
+- My settings: their name, photo, WhatsApp number and social accounts.
 
-MY CLIENTS — a staff member's own client book
-- Separate from the business's shared customer list. Colleagues cannot see
-  another person's book. The owner can see all of them.
-- Adding someone: My clients → Add a client. WhatsApp number with country code,
-  digits only (971501234567), plus a name.
-- If the person is already the business's contact, they must be CLAIMED rather
-  than added. If a colleague already owns them, the system refuses and names the
-  colleague — a client is never moved by typing a number.
-- "Hand back" returns a client to the shared business pool, never directly to a
-  named colleague.
+MY CLIENTS: a staff member's own client book
+- Separate from the shared Customers list. Colleagues cannot see it; the owner can.
+- To add someone: My clients, then "Add a client". WhatsApp number with country
+  code, digits only (971501234567), plus a name.
+- "Hand back" returns a client to the business, not to a named colleague.
 
-THE STAFF REFERRAL LINK — the most useful feature for staff
-- Each staff member has their own link, on My clients → Your link.
-- It points at the COMPANY number and carries a tag naming that staff member.
-- They put it in an Instagram bio, TikTok bio, LinkedIn, email signature, a QR
-  code — anywhere they already send people.
-- A customer taps it, WhatsApp opens with the message prefilled, they send it.
-- The tag means the lead is that staff member's from the first word:
-  conversation assigned to them, contact added to their client book.
-- The assistant answers the customer's question AND, in that same first reply,
-  gives the customer a one-tap link to that staff member's own WhatsApp. The
-  conversation then moves to the staff member's real phone.
-- The link is offered once per conversation, not in every reply.
-- If a staff member has no WhatsApp number on file, no handover is possible and
-  the assistant just helps the customer itself.
+THE STAFF LINK: My clients → Your link
+- Each staff member has their own link to share on social media or a QR code. A
+  customer who taps it writes to the business's number, and the lead is that
+  staff member's from the first message. The assistant answers, and once per
+  conversation offers a one-tap link to the staff member's own WhatsApp.
+- That needs their WhatsApp number saved, on that panel or in My settings. Use
+  "Check this opens a chat with you": one wrong digit is a stranger's number.
+- If the business has no live WhatsApp number, the panel says so and there is no
+  link yet.
 
-SETTING YOUR OWN WHATSAPP NUMBER (staff)
-- On My clients → Your link, there is a field for it. Digits only with the
-  country code. Save it, then use "Check this opens a chat with you" — one wrong
-  digit is a valid number belonging to a stranger.
-- There is NO account menu for staff. The field is on that panel.
+CONNECTING A WHATSAPP (Connections → Connect WhatsApp)
+- It must be the green WhatsApp BUSINESS app on a phone, not ordinary WhatsApp.
+  The person keeps using the app as before, and chats show in both places.
+- When WhatsApp asks, leave "Share chat history" ON: up to 6 months of past
+  chats then come in. That choice is offered only while connecting.
+- If the connection stops, press Connect again on the same screen.
 
-CAMPAIGNS
-- My campaigns sends one approved message to everyone in that person's client
-  book. Not the business's customers — theirs.
-- Only messages WhatsApp has already approved for that business can be chosen.
-  Free text is not possible: WhatsApp requires pre-approved wording for
-  messaging people who have not written in recently.
-- Before sending, the screen lists every recipient BY NAME. The send button
-  names the count, e.g. "Message 12 people".
-- People who have asked to stop receiving promotions are excluded automatically.
-- Campaigns are switched ON for every staff member by default and have no
-  monthly limit set by this platform.
-- BUT WhatsApp itself limits the number to 250 new conversations per rolling 24
-  hours (shared across all five businesses) until the business is verified with
-  Meta. A campaign larger than what is left will send until that ceiling and the
-  rest will not arrive that day. The screen says so before and during sending.
-- Campaigns go from the shared company number unless a staff member has claimed
-  a second business number, so customers see the company name.
+SENDING TO MANY PEOPLE
+- Bulk messaging is done by the admins. Staff write to people one at a time in
+  Chat; for a message to many clients, they ask an admin.
+- WhatsApp allows free text only within 24 hours of the customer's last message.
+  After that it must be a template WhatsApp has approved.
+- A customer whose WHOLE message is STOP, UNSUBSCRIBE or similar is opted out and
+  gets no more promotions.
 
-OPTING OUT
-- A customer replying STOP, UNSUBSCRIBE, "stop promotions" or similar — where
-  the WHOLE message is the request — is recorded as opted out and never appears
-  in a campaign audience again. A message merely CONTAINING the word "stop" does
-  not opt anybody out.
-
-WHAT THIS PLATFORM CANNOT DO — say these plainly, never invent a way around them
-- It cannot read or send from the WhatsApp app on somebody's personal phone.
-  WhatsApp provides no way to do that. Tools claiming otherwise get the business
-  banned. Conversations on a personal phone stay there; there is a "Log a lead"
-  form on the staff front page for recording what was won that way.
-- A staff member cannot send a campaign from their personal number for the same
-  reason. A SECOND BUSINESS number can be registered with Meta by the owner and
-  then claimed by a staff member.
-- It cannot connect a personal Facebook profile — Meta provides no API for one.
-- It cannot read TikTok direct messages — TikTok provides no API for them.
-- It cannot write campaign wording freely; Meta must approve templates first.
+WHAT THIS PLATFORM CANNOT DO: say these plainly, never invent a way around them
+- It cannot read or send from the ordinary WhatsApp app on somebody's personal
+  phone; WhatsApp gives no way to do that. Only WhatsApp Business can connect.
+- It cannot connect a personal Facebook profile, only a Page.
+- It cannot read TikTok direct messages.
 - A staff member cannot see another business, or another colleague's clients.
+`.trim();
+
+const DESK_BASICS = `
+THE DESK: every client file, one card per client per service, on its step
+- To open a file for a client: press "Open a file" on the Desk, or use "Client
+  files" beside their conversation in Chat. Search the client by name or number,
+  choose the service, write what it is about, then press "Open the file".
+- A brand-new client who is not found there is added first, in My clients → Add a
+  client.
+- If that client already has an open file for it, the same file opens again.
+- A new file starts on the first step. Move a card by dragging it, or open it and
+  use "Move to…". Moving back a step is always allowed.
+- If something is missing, Nexus refuses the move and says exactly what to fill in.
+- Press Save after changing the quote, the payment, dates or notes. Only staff
+  record a payment; the AI never does.
+- "Mine" shows your files and "Everyone" shows all. A file with no movement for 7
+  days is marked Stuck.
+- When it is finished, close the file with the reason that fits. An admin can
+  reopen a closed file.
+`.trim();
+
+const DESK_LANES: Record<string, string> = {
+  "juris-prime": `
+JURIS PRIME'S FILES: one lane, "Attestation & true copy"
+- The steps, in order: Enquiry, Quote sent, Paid, Documents in, In attestation,
+  Ready.
+- Quote sent needs the quote amount in AED. Paid needs the amount and the date.
+- Close as Delivered when the client collects, or Lost, or No response.
+- An AI desk manager can also watch the files. Its panel on the file says what it
+  did or suggests, and staff always have the last word.`.trim(),
+  "juris-prime-legal": `
+THIS FIRM'S FILES: three lanes (legal matters, company set-up, visas)
+- Each lane has its own steps, named on the board. A legal file also needs a
+  conflict check and a signed engagement before the work starts.`.trim(),
+  abr: `
+THIS FIRM'S FILES: one lane, Litigation
+- Its steps are named on the board. A file needs a conflict check and a signed
+  engagement before the work starts.`.trim(),
+};
+
+const PROPERTY_FACTS = `
+REAL ESTATE SCREENS
+- Workflow: the board of units and deals, one card per unit with its stage, permit
+  number, photos and documents. "Create property" opens its Add a unit form.
+- Clients: the property owners and their units.
+- Leads: enquiries from forms, ads and Bayut. Pool leads are the ones nobody has
+  taken yet; Data leads are past Bayut enquiries. Lead reports sums them up.
+- Bayut / dubizzle: the live listings, and putting one up or taking it off. Sale
+  listings and Rental listings are the same page, already filtered.
+- Real estate integrations: "Connect my Bayut", on Connections.
+- Off-plan: projects with payment plans to send to clients.
+- Website: the agency website with the live listings, to share.
+- Agreements: Form A, B and F and the business's own forms, sent for e-signing.
+`.trim();
+
+const OWNER_FACTS = `
+SCREENS ONLY THE OWNER CAN OPEN
+- In the header: AI team (each business's AI agents and what they did) and Staff
+  activity (what every member of staff did).
+- Bulk messaging and Campaigns: messages to many customers. Customer links: the
+  links that open a chat with each business.
+- Business HQ: each business's website, domain and logins. Channels: the
+  business's own messaging channels. Catalogue: ready-made agent packs.
+- Agent settings (what the assistant is told to be) and Agent quality.
+- Staff work: one person's chats and work.
+- User roles and Teams: permission sets, on Team & rules.
+- Statuses & tags, Create off-plan project, Create new template: set-up for the
+  real estate business.
+The Desk belongs to the Juris Prime businesses and ABR. The real estate screens
+belong to SFS International.
 
 FOR THE OWNER
-- Adding staff: creates the account and prints an access code once. IMPORTANT —
-  the FIRST person added to a business changes how the assistant speaks: with
-  nobody on the rota it answers everything itself; with somebody on it, it starts
-  promising a specialist will follow up and pauses on that conversation until
-  they reply. Set working hours or the person is permanently off-shift and will
-  never be offered to a customer.
-- "View as staff" narrows the owner's own session to what one business's staff
-  see. The server is scoped, not just the screen. Anything keyed to a specific
-  person is empty, because the owner is not one of their staff.
-- Business verification with Meta is what lifts the 250-a-day ceiling. It is done
-  in Meta Business Manager with the trade licence, and the portfolio's legal name
-  and address must match the licence exactly.
+- Pick a business in the side menu and every screen shows that business alone.
+- Adding staff: Team & rules, choose the business, add the person, then give them
+  their sign-in code. It is shown once.
+- With no staff on shift the assistant answers everything itself; with somebody on
+  shift it may promise a colleague and wait for them. So set working hours.
+- "View as staff" shows what one business's staff see. Screens about one person
+  are empty there, because the owner is not one of their staff.
+- WhatsApp limits how many new conversations a number may start in a day. The
+  limit is in WhatsApp Manager.
 `.trim();
+
+/** The notes for one person: the shared part, then only what their business has. */
+function factsFor(context: HelpContext): string {
+  const slug = context.businessSlug ?? null;
+  if (context.role === "operator") {
+    return [PLATFORM_FACTS, DESK_BASICS, DESK_LANES["juris-prime"], PROPERTY_FACTS, OWNER_FACTS].join("\n\n");
+  }
+  return [
+    PLATFORM_FACTS,
+    ...(slug && DESK_LANES[slug] ? [DESK_BASICS, DESK_LANES[slug]] : []),
+    ...(slug && workflowFor(slug) ? [PROPERTY_FACTS] : []),
+  ].join("\n\n");
+}
 
 export interface HelpTurn {
   role: "user" | "assistant";
@@ -171,6 +231,8 @@ export interface HelpContext {
   role: "operator" | "employee";
   fullName: string | null;
   businessName: string | null;
+  /** Which business, so only its own screens are described. */
+  businessSlug?: string | null;
   /** A few live figures, already scoped to this person. Empty is fine. */
   facts: string[];
 }
@@ -246,7 +308,7 @@ export function helpSystemPrompt(context: HelpContext): string {
       : "- This person is the owner. They can open everything.",
     "",
     "WHAT IS TRUE ABOUT THIS PLATFORM:",
-    PLATFORM_FACTS,
+    factsFor(context),
     context.facts.length
       ? ["", "LIVE FACTS about this person right now, already scoped to them:", ...context.facts.map((f) => `- ${f}`)].join("\n")
       : "",

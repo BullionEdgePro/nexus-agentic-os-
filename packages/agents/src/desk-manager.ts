@@ -6,7 +6,7 @@
  * Anything but the exact shape asked for is null, never a guess: the caller
  * hands the file to a person.
  */
-import { dubaiDay, isLawyerLane, LANES, WORK_STEPS, type AiAction, type AiDecision, type AiFileFacts, type LaneId } from "@nexus/shared";
+import { dubaiDay, forWhatsApp, isLawyerLane, LANES, WORK_STEPS, type AiAction, type AiDecision, type AiFileFacts, type LaneId } from "@nexus/shared";
 import { completeText } from "./anthropic-text.js";
 
 type Options = { model?: string; complete?: typeof completeText; now?: Date };
@@ -224,7 +224,8 @@ export async function decideNextAction(
   const prompt = `Today in Dubai is ${dubaiDay(now)} and the time there is ${time}.\nThe file:\n${JSON.stringify(promptFacts(facts))}`;
   const { answer, model } = await ask(systemPrompt(facts), prompt, opts);
   const decision = answer && parseDecision(answer);
-  return decision ? { decision, model } : null;
+  if (!decision) return null;
+  return { decision: decision.message ? { ...decision, message: forWhatsApp(decision.message) } : decision, model };
 }
 
 const CONFLICT_SYSTEM = [

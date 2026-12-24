@@ -30,3 +30,4 @@ export * from "./ai-team.js";
 export * from "./business-day.js";
 export * from "./staff-activity.js";
 export * from "./text.js";
+export * from "./whatsapp-text.js";

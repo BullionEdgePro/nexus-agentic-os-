@@ -1,6 +1,6 @@
 import { GoogleGenAI, createPartFromFunctionResponse } from "@google/genai";
 import type { Content } from "@google/genai";
-import type { AgentConfig, BusinessSlug, InboundMessageEvent } from "@nexus/shared";
+import { forWhatsApp, type AgentConfig, type BusinessSlug, type InboundMessageEvent } from "@nexus/shared";
 import type { AgentReplyResult, ConversationTurn, DomainAgent, ToolContext } from "./types.js";
 import { defaultToolRegistry } from "./tools/registry.js";
 
@@ -84,7 +84,7 @@ export class GeminiDomainAgent implements DomainAgent {
       const functionCalls = response.functionCalls ?? [];
 
       if (functionCalls.length === 0) {
-        return { text: response.text ?? "", toolCalls, usage };
+        return { text: forWhatsApp(response.text ?? ""), toolCalls, usage };
       }
 
       const modelTurn = response.candidates?.[0]?.content;

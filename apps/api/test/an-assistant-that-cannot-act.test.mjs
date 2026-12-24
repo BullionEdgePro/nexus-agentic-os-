@@ -75,10 +75,10 @@ test("refusing to invent is the first rule, not the last", () => {
 test("the facts describe what does NOT exist, not only what does", () => {
   // A help agent asked "how do I connect my personal WhatsApp" invents a
   // settings page unless it has been told in words that there is not one.
-  assert.match(PLATFORM_FACTS, /cannot read or send from the WhatsApp app on somebody's personal phone/i);
+  assert.match(PLATFORM_FACTS, /cannot read or send from the ordinary WhatsApp app on somebody's personal\s+phone/i);
   assert.match(PLATFORM_FACTS, /cannot connect a personal Facebook profile/i);
   assert.match(PLATFORM_FACTS, /cannot read TikTok direct messages/i);
-  assert.match(PLATFORM_FACTS, /There is NO account menu for staff/);
+  assert.match(PLATFORM_FACTS, /There is no password for staff/);
 });
 
 test("the facts match the platform as it actually is today", () => {
@@ -88,9 +88,12 @@ test("the facts match the platform as it actually is today", () => {
   const facts = PLATFORM_FACTS.replace(/\s+/g, " ");
   // Each of these was true when written and each has been wrong at some point
   // during this build, which is why they are pinned rather than trusted.
-  assert.match(facts, /Campaigns are switched ON for every staff member by default/);
-  assert.match(facts, /no monthly limit set by this platform/);
-  assert.match(facts, /250 new conversations per rolling 24/);
+  // Bulk messaging moved to the admins on 30 Oct 2026, and one shared number
+  // became a number for each person; the menu half is held by the web suite's
+  // the-guide-knows-every-screen.
+  assert.match(facts, /Bulk messaging is done by the admins/);
+  assert.match(facts, /green WhatsApp BUSINESS app/);
+  assert.match(facts, /leave "Share chat history" ON/);
   assert.match(facts, /My clients → Your link/);
   assert.match(facts, /access code/);
 });
