@@ -43,3 +43,8 @@ test("a door staff do not have is not described to them as theirs", () => {
   assert.doesNotMatch(text, /one WhatsApp Business number/i);
   assert.match(text, /Bulk messaging is done by the admins/i);
 });
+
+test("the owner is told which menu Bulk messaging is in", () => {
+  // Asked on live on 25 Dec 2026, the guide put it in the header.
+  assert.match(owner, /side menu, under Marketing: Bulk messaging and Campaigns/);
+});

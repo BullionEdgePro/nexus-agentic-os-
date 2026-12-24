@@ -182,10 +182,10 @@ REAL ESTATE SCREENS
 
 const OWNER_FACTS = `
 SCREENS ONLY THE OWNER CAN OPEN
-- In the header: AI team (each business's AI agents and what they did) and Staff
+- In the header, only these two: AI team (each business's AI agents and what they did) and Staff
   activity (what every member of staff did).
-- Bulk messaging and Campaigns: messages to many customers. Customer links: the
-  links that open a chat with each business.
+- In the side menu, under Marketing: Bulk messaging and Campaigns (messages to
+  many customers) and Customer links (the links that open a chat with each business).
 - Business HQ: each business's website, domain and logins. Channels: the
   business's own messaging channels. Catalogue: ready-made agent packs.
 - Agent settings (what the assistant is told to be) and Agent quality.
