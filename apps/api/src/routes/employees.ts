@@ -31,6 +31,9 @@ import {
   recordAssignmentEvent,
   withSavepoint,
   isolated,
+  withTenant,
+  listEveryConnection,
+  pastChatsByNumber,
 } from "@nexus/db";
 import { randomInt } from "node:crypto";
 import { campaignReadiness } from "../services/campaign-readiness.js";
@@ -44,7 +47,7 @@ import {
 } from "../lib/whatsapp-client.js";
 import { getMainBusiness, setMainBusiness } from "../lib/main-business.js";
 import { readPaymentRefusal } from "../lib/payment-refusal.js";
-import { readHistoryStatus } from "../lib/whatsapp-history.js";
+import { pastChats, readHistoryStatus } from "../lib/whatsapp-history.js";
 import { whatsappCoexistenceConfigured, whatsappEmbeddedConfig } from "../lib/whatsapp-onboarding.js";
 import { connectWhatsAppNumber, sharedLineRefusal } from "../services/whatsapp-connect.js";
 import {
@@ -379,6 +382,7 @@ employeesRoute.get("/:slug/whatsapp-setup", async (c) => {
   if (!organization) return c.json({ error: "Organization not found" }, 404);
 
   const [employees, main] = await Promise.all([listEmployees(organization.id), getMainBusiness()]);
+  const held = await withTenant(organization.id, () => pastChatsByNumber(organization.id));
   const people = await Promise.all(
     employees.map(async (employee) => {
       const number = employee.whatsappPhoneNumberId ?? null;
@@ -400,11 +404,15 @@ employeesRoute.get("/:slug/whatsapp-setup", async (c) => {
         canSend: health?.canSend ?? null,
         problem: health?.problem?.description ?? null,
         paymentRefusedAt: refused?.at ?? null,
-        history: history ? { state: history.state, imported: history.imported } : null,
+        history: number ? pastChats(history, held.get(number)) : null,
         onMainBusiness: main && health?.businessId ? health.businessId === main.id : null,
       };
     })
   );
+  // Read last: asking Meta just now is what may have found a key it no longer takes.
+  const lines = await withTenant(organization.id, () => listEveryConnection(organization.id));
+  const lineProblem = (employeeId: string) =>
+    lines.find((l) => l.provider === "whatsapp" && l.employeeId === employeeId)?.lastError ?? null;
 
   // The portfolio most connected numbers already sit in: the likely main one,
   // offered when the owner has not chosen yet.
@@ -418,7 +426,7 @@ employeesRoute.get("/:slug/whatsapp-setup", async (c) => {
     main,
     suggestedBusinessId,
     businesses: [...counts.keys()],
-    people,
+    people: people.map((person) => ({ ...person, lineProblem: lineProblem(person.employeeId) })),
     signup: whatsappEmbeddedConfig(),
   });
 });

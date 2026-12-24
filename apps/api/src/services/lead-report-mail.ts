@@ -1,7 +1,7 @@
 import { leadReport, markReportSent, reportSchedule, reportSchedulesOn } from "@nexus/db";
 import { renderLeadReportEmail, reportDue } from "@nexus/shared";
 import { appBaseUrl } from "../lib/public-urls.js";
-import { resolveCampaignMailbox, sendFromMailbox } from "./campaign-mailbox.js";
+import { OWN_REPORT, resolveCampaignMailbox, sendFromMailbox } from "./campaign-mailbox.js";
 
 /**
  * REM's scheduled email report (16 Dec 2026). Every hour the job asks which
@@ -27,7 +27,7 @@ async function sendTo(
   const failures: string[] = [];
   for (const to of recipients) {
     try {
-      await sendFromMailbox(org.id, mailbox, { to, subject: mail.subject, text: mail.text, html: mail.html, headers: {} });
+      await sendFromMailbox(org.id, mailbox, { to, subject: mail.subject, text: mail.text, html: mail.html, headers: OWN_REPORT });
       sentTo.push(to);
     } catch (err) {
       failures.push(`${to}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200));

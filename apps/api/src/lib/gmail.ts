@@ -10,16 +10,17 @@
  * arguments — and the token this stores can read all of it, because Gmail has
  * no scope for "only mail from these people".
  *
- * So the platform draws a line the API does not: it NEVER lists the mailbox. It
- * only ever queries for mail involving addresses already in that person's own
- * client book, and if the book is empty it fetches nothing at all. The console
- * cannot show an inbox because the server never asks for one.
+ * So the platform draws a line the API does not. What a person wrote to them
+ * since it was connected comes in, as WhatsApp messages do (the owner's decision,
+ * 30 September 2026). Their older mail and what they sent come in only when it is
+ * with somebody already on file (24 December 2026): who wrote each mail is read
+ * first, and the text of any other never leaves Google. Newsletters and no-reply
+ * mail never come in. lib/mailbox-walk.ts reads, services/email-sync.ts decides.
  *
  * That is a product decision rather than a security boundary, and it is worth
  * being honest about which: somebody with the database and the key could read
- * anything the token permits. What it prevents is the ordinary failure — a
- * colleague glancing at a screen, a screenshot in a support thread, a feature
- * added later that lists "recent mail" because the data was right there.
+ * anything the token permits. Connections says, before anybody connects, that the
+ * admin can read what comes in.
  *
  * ============================================================
  * WHY THE CONSENT SCREEN MATTERS MORE THAN THE CODE
@@ -36,6 +37,7 @@
  */
 
 import { apiBaseUrl } from "./public-urls.js";
+import { AUTOMATION_HEADERS } from "./mail-filter.js";
 
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
@@ -185,7 +187,7 @@ async function gmailGet(path: string, accessToken: string): Promise<Record<strin
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const error = (payload.error ?? {}) as Record<string, unknown>;
-    throw new Error(String(error.message ?? `HTTP ${response.status}`));
+    throw Object.assign(new Error(String(error.message ?? `HTTP ${response.status}`)), { status: response.status });
   }
   return payload;
 }
@@ -524,55 +526,61 @@ export async function sendGmail(
 }
 
 /**
- * Every recent message in the Primary inbox — the Gmail twin of
- * fetchRecentMailImap. Gmail's own categories already sort promotions, social,
- * updates and forums away from Primary, which is most of the filtering; the
- * caller applies lib/mail-filter.ts on top for the no-reply senders that land
- * in Primary anyway.
+ * The ids a Gmail search finds, newest first, one page at a time.
+ *
+ * Never without words: an empty search means EVERY MESSAGE to Gmail.
  */
-/** A Primary-inbox message plus the headers that mark mail no person wrote. */
-export interface InboxMailMessage extends MailMessage {
-  listUnsubscribe: string | null;
-  precedence: string | null;
-  autoSubmitted: string | null;
+export async function listGmail(
+  accessToken: string,
+  query: string,
+  page: string | null,
+  max: number
+): Promise<{ ids: string[]; nextPage: string | null }> {
+  if (!query.trim()) throw new Error("A Gmail search needs words.");
+  const ask = new URLSearchParams({ maxResults: String(max), q: query, ...(page ? { pageToken: page } : {}) });
+  const list = await gmailGet(`/messages?${ask}`, accessToken);
+  const found = Array.isArray(list.messages) ? (list.messages as Array<Record<string, unknown>>) : [];
+  return {
+    ids: found.flatMap((m) => (m.id ? [String(m.id)] : [])),
+    nextPage: typeof list.nextPageToken === "string" ? list.nextPageToken : null,
+  };
 }
 
-export async function fetchRecentInboxMailFull(accessToken: string, limit = 40): Promise<InboxMailMessage[]> {
-  const query = "in:inbox category:primary newer_than:3d";
-  const list = await gmailGet(
-    `/messages?maxResults=${Math.min(limit, 50)}&q=${encodeURIComponent(query)}`,
-    accessToken
-  );
-  const ids = Array.isArray(list.messages) ? list.messages : [];
-  if (ids.length === 0) return [];
-  const messages = await Promise.all(
-    ids.slice(0, limit).map(async (raw) => {
-      const id = String((raw as Record<string, unknown>).id ?? "");
-      if (!id) return null;
-      try {
-        const message = await gmailGet(`/messages/${id}?format=full`, accessToken);
-        const payload = (message.payload ?? {}) as Record<string, unknown>;
-        const headers = Array.isArray(payload.headers) ? (payload.headers as Array<Record<string, unknown>>) : [];
-        const labels = Array.isArray(message.labelIds) ? (message.labelIds as string[]) : [];
-        const internal = message.internalDate;
-        return {
-          id,
-          threadId: String(message.threadId ?? ""),
-          from: header(headers, "from"),
-          to: header(headers, "to"),
-          subject: header(headers, "subject"),
-          snippet: typeof message.snippet === "string" ? message.snippet : null,
-          receivedAt: typeof internal === "string" && internal ? new Date(Number(internal)).toISOString() : null,
-          unread: labels.includes("UNREAD"),
-          body: extractPlainBody(payload).slice(0, 20_000),
-          listUnsubscribe: header(headers, "list-unsubscribe"),
-          precedence: header(headers, "precedence"),
-          autoSubmitted: header(headers, "auto-submitted"),
-        };
-      } catch {
-        return null;
-      }
-    })
-  );
-  return messages.filter((m): m is NonNullable<typeof m> => m !== null);
+/** A message plus the headers that mark mail no person wrote (lib/mail-filter.ts). */
+export interface GmailMail extends MailMessage {
+  tells: Record<string, string>;
+}
+
+/**
+ * One message: who wrote it, to whom and when, and its text only when asked for.
+ *
+ * Null when it has been deleted since it was listed. Any other failure is
+ * thrown: a mail passed over because Google was busy would never be read again.
+ */
+export async function readGmail(accessToken: string, id: string, { text }: { text: boolean }): Promise<GmailMail | null> {
+  const wanted = ["From", "To", "Subject", ...AUTOMATION_HEADERS.map((h) => h.replace(/(^|-)[a-z]/g, (c) => c.toUpperCase()))];
+  const how = text ? "format=full" : `format=metadata&${wanted.map((h) => `metadataHeaders=${h}`).join("&")}`;
+  let message: Record<string, unknown>;
+  try {
+    message = await gmailGet(`/messages/${id}?${how}`, accessToken);
+  } catch (err) {
+    if ((err as { status?: number }).status === 404) return null;
+    throw err;
+  }
+  const payload = (message.payload ?? {}) as Record<string, unknown>;
+  const headers = Array.isArray(payload.headers) ? (payload.headers as Array<Record<string, unknown>>) : [];
+  const labels = Array.isArray(message.labelIds) ? (message.labelIds as string[]) : [];
+  const internal = message.internalDate;
+  return {
+    id,
+    threadId: String(message.threadId ?? ""),
+    from: header(headers, "from"),
+    to: header(headers, "to"),
+    subject: header(headers, "subject"),
+    snippet: typeof message.snippet === "string" ? message.snippet : null,
+    receivedAt: typeof internal === "string" && internal ? new Date(Number(internal)).toISOString() : null,
+    unread: labels.includes("UNREAD"),
+    body: text ? extractPlainBody(payload).slice(0, 20_000) : "",
+    tells: Object.fromEntries(AUTOMATION_HEADERS.flatMap((name) => { const v = header(headers, name); return v ? [[name, v]] : []; })),
+  };
 }

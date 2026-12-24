@@ -1,4 +1,5 @@
 import { syncAllMailboxes } from "../services/email-sync.js";
+import { checkLines } from "../services/line-checks.js";
 import { logger } from "../lib/logger.js";
 import { withJobHeartbeat } from "@nexus/db";
 
@@ -20,6 +21,14 @@ async function processEmailSyncJobBody(): Promise<void> {
       result,
       "Some mailboxes could not be synced — their owners' last known mail still stands; the reason is on each connection"
     );
+  }
+
+  // The rest of what people connected, in the same sweep. On its own: a mailbox
+  // that was read must not be read again because WhatsApp did not answer.
+  try {
+    await checkLines();
+  } catch (err) {
+    logger.error({ err }, "The staff WhatsApp numbers could not be checked");
   }
 }
 

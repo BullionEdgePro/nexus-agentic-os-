@@ -136,7 +136,7 @@ test("every caught database call on a request path is contained", () => {
     "routes/tasks.ts": [/isolated\(\(\) => getConversationRouting\(conversationId\)\)\.catch/],
     "routes/connections.ts": [
       /isolated\(\(\) =>\s*withTenant\(owner\.organizationId, \(\) =>\s*recordSync\(owner\.organizationId, owner\.employeeId, "tiktok", null\)/,
-      /withRecovery\(\(\) => runEmailSync\(owner, token\.accessToken\)\)/,
+      /withRecovery\(\(\) => runEmailSync\(owner, token\.accessToken, \{[^}]*\}\)\)/,
     ],
     "services/email-sync.ts": [/isolated\(\(\) =>\s*withTenant\(owner\.organizationId, \(\) =>\s*refreshStoredAccessToken\(/],
     "services/quality-rollup.ts": [
@@ -167,7 +167,7 @@ test("every caught database call on a request path is contained", () => {
   for (const read of ["listConversationEvents", "listCustody", "listCallLogs", "resolveActorNames"]) {
     assert.match(timeline, new RegExp(`isolated\\(\\(\\) => ${read}\\(`), read);
   }
-  assert.match(conversations, /const messages = await getMessagesForConversation\(conversationId\);\s*const timeline = await buildTimeline\(conversationId\);/);
+  assert.match(conversations, /const read = await getMessagesForConversation\(conversationId, [^;]*;[\s\S]{0,400}const timeline = await buildTimeline\(conversationId\);/);
   const hq = src("routes", "hq.ts");
   assert.doesNotMatch(hq.slice(hq.indexOf("await Promise.all(["), hq.indexOf("]);", hq.indexOf("await Promise.all(["))), /listConnections/);
   const handover = source("packages", "agents", "src", "handover.ts");

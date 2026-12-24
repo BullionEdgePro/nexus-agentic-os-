@@ -28,17 +28,17 @@
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
 import { simpleParser } from "mailparser";
-import { isAutomatedMail, emailsIn } from "./mail-filter.js";
+import { AUTOMATION_HEADERS } from "./mail-filter.js";
 
 /** imapflow types internalDate loosely (string | Date); mailparser gives a Date. */
-function toIso(value: string | Date | null | undefined): string | null {
+export function toIso(value: string | Date | null | undefined): string | null {
   if (!value) return null;
   const d = value instanceof Date ? value : new Date(value);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 /** A Google-hosted mailbox: a gmail.com address. (Workspace domains use the env hosts.) */
-const isGoogle = (email: string) => /@(gmail|googlemail)\.com$/i.test(email.trim());
+export const isGoogle = (email: string) => /@(gmail|googlemail)\.com$/i.test(email.trim());
 
 const imapHost = (email = "") => (isGoogle(email) ? "imap.gmail.com" : process.env.IMAP_HOST || "imap.hostinger.com");
 const imapPort = () => Number(process.env.IMAP_PORT || 993);
@@ -58,7 +58,7 @@ const smtpPort = () => Number(process.env.SMTP_PORT || 465);
 export function automationHeaders(parsedHeaders: Map<string, unknown>): Record<string, string> {
   const headers: Record<string, string> = {};
   const asText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-  for (const name of ["list-unsubscribe", "list-id", "precedence", "auto-submitted", "x-autoreply", "x-autorespond"]) {
+  for (const name of AUTOMATION_HEADERS) {
     const v = parsedHeaders.get(name);
     if (v != null) headers[name] = asText(v);
   }
@@ -228,61 +228,4 @@ export async function sendEmailImap(
     references: input.inReplyTo || undefined,
   });
   return info.messageId || "";
-}
-
-/** One recent INBOX message, with whether a person wrote it. */
-export interface RecentMailMessage extends ImapMailMessage {
-  fromAddress: string;
-  fromName: string | null;
-  automated: boolean;
-}
-
-/**
- * Every message that reached INBOX in the last `sinceDays` days, newest first,
- * capped at `limit` so one sweep of a busy mailbox stays cheap. Automated mail
- * is returned flagged rather than dropped here, so the caller decides and the
- * count of what was skipped can be reported.
- */
-export async function fetchRecentMailImap(
-  email: string,
-  password: string,
-  { sinceDays = 3, limit = 40 }: { sinceDays?: number; limit?: number } = {}
-): Promise<RecentMailMessage[]> {
-  const client = imapClient(email, password);
-  const out: RecentMailMessage[] = [];
-  await client.connect();
-  try {
-    const lock = await client.getMailboxLock("INBOX");
-    try {
-      const since = new Date(Date.now() - sinceDays * 86_400_000);
-      const found = (await client.search({ since }, { uid: true }).catch(() => [])) as number[];
-      const uids = [...found].sort((a, b) => b - a).slice(0, limit);
-      if (uids.length) {
-        for await (const msg of client.fetch(uids, { uid: true, source: true, internalDate: true }, { uid: true })) {
-          if (!msg.source) continue;
-          const parsed = await simpleParser(msg.source as Buffer);
-          const fromAddress = (parsed.from?.value?.[0]?.address ?? emailsIn(parsed.from?.text)[0] ?? "").toLowerCase();
-          const fromName = parsed.from?.value?.[0]?.name?.trim() || null;
-          const headers = automationHeaders(parsed.headers);
-          const toText = Array.isArray(parsed.to) ? parsed.to.map((t) => t.text).join(", ") : parsed.to?.text ?? null;
-          out.push({
-            id: parsed.messageId || `imap-${msg.uid}@${imapHost(email)}`,
-            from: parsed.from?.text ?? null,
-            to: toText,
-            subject: parsed.subject ?? null,
-            body: (parsed.text || "").slice(0, 20_000),
-            receivedAt: toIso(parsed.date ?? msg.internalDate),
-            fromAddress,
-            fromName,
-            automated: isAutomatedMail({ from: fromAddress, headers }),
-          });
-        }
-      }
-    } finally {
-      lock.release();
-    }
-  } finally {
-    await client.logout().catch(() => undefined);
-  }
-  return out;
 }

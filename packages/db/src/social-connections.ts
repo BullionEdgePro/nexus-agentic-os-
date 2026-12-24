@@ -28,6 +28,11 @@ export interface SocialConnection {
   connectedAt: string;
   lastSyncedAt: string | null;
   lastError: string | null;
+  /**
+   * What was brought in from before it was connected (24 Dec 2026): how many
+   * messages, how far back, and whether that is all of it. Null until read.
+   */
+  broughtIn: { messages: number; oldest: string | null; done: boolean } | null;
   /** Whose it is. NULL means the business's own account. */
   employeeId: string | null;
   /** Whether the stored credential is still readable — see openToken. */
@@ -46,7 +51,17 @@ interface Row {
   last_error: string | null;
   employee_id: string | null;
   has_token: boolean;
+  history: ReadingHistory | null;
 }
+
+/** Kept in social_connections.history (migration 142): where the reading stands, and what it brought. */
+export interface ReadingHistory {
+  brought?: { messages: number; oldest: string | null };
+  done?: boolean;
+}
+
+const broughtIn = (history: ReadingHistory | null): SocialConnection["broughtIn"] =>
+  history?.brought ? { ...history.brought, done: Boolean(history.done) } : null;
 
 const toConnection = (row: Row): SocialConnection => ({
   id: row.id,
@@ -58,6 +73,7 @@ const toConnection = (row: Row): SocialConnection => ({
   connectedAt: row.connected_at,
   lastSyncedAt: row.last_synced_at,
   lastError: row.last_error,
+  broughtIn: broughtIn(row.history),
   employeeId: row.employee_id,
   usable: row.has_token,
 });
@@ -75,7 +91,7 @@ export async function listConnections(
 ): Promise<SocialConnection[]> {
   const { rows } = await getPool().query<Row>(
     `select id, provider, external_id, display_name, avatar_url, scopes,
-            connected_at, last_synced_at, last_error, employee_id,
+            connected_at, last_synced_at, last_error, employee_id, history,
             -- Presence only. The ciphertext itself is never selected here.
             (access_token_enc is not null) as has_token
        from social_connections
@@ -83,6 +99,20 @@ export async function listConnections(
         and employee_id is not distinct from $2
       order by provider`,
     [organizationId, employeeId]
+  );
+  return rows.map(toConnection);
+}
+
+/** Every account connected in a business, each person's and its own. For the admin's screens only. */
+export async function listEveryConnection(organizationId: string): Promise<SocialConnection[]> {
+  const { rows } = await getPool().query<Row>(
+    `select id, provider, external_id, display_name, avatar_url, scopes,
+            connected_at, last_synced_at, last_error, employee_id, history,
+            (access_token_enc is not null) as has_token
+       from social_connections
+      where organization_id = $1
+      order by provider, connected_at`,
+    [organizationId]
   );
   return rows.map(toConnection);
 }
@@ -125,6 +155,10 @@ export async function saveConnection(input: SaveConnectionInput): Promise<void> 
        expires_at        = excluded.expires_at,
        scopes            = excluded.scopes,
        connected_at      = now(),
+       -- Another account in the same place was never read: it starts from its own
+       -- beginning. The same one again carries on where it stopped.
+       last_synced_at    = case when social_connections.external_id is distinct from excluded.external_id then null else social_connections.last_synced_at end,
+       history           = case when social_connections.external_id is distinct from excluded.external_id then null else social_connections.history end,
        -- Cleared on reconnect. A stale error beside a working connection is a
        -- worse lie than no error at all.
        last_error        = null,
@@ -350,6 +384,37 @@ export async function listImapConnectionsForSync(): Promise<
   }));
 }
 
+/**
+ * The staff WhatsApp numbers to ask Meta about now: one that answered within the
+ * hour is left alone, one with a problem is asked again each time (24 Dec 2026).
+ * Somebody who has left is not asked about.
+ */
+export async function linesToCheck(): Promise<string[]> {
+  const { rows } = await getPool().query<{ external_id: string }>(
+    `select s.external_id
+       from social_connections s join employees e on e.id = s.employee_id
+      where s.provider = 'whatsapp' and e.is_active
+        and (s.last_error is not null or s.last_synced_at is null or s.last_synced_at < now() - interval '1 hour')
+      order by s.last_synced_at nulls first`
+  );
+  return rows.map((r) => r.external_id);
+}
+
+/**
+ * What Meta said about one connected number: a problem, or null when it works.
+ * Found by the number alone, as whatsappSendTokenForNumber finds its key.
+ */
+export async function recordLineCheck(phoneNumberId: string, problem: string | null): Promise<void> {
+  await withAllTenants("a connected WhatsApp number: what Meta said about it", () =>
+    getPool().query(
+      `update social_connections
+          set last_error = $2, last_synced_at = case when $2::text is null then now() else last_synced_at end, updated_at = now()
+        where provider = 'whatsapp' and external_id = $1`,
+      [phoneNumberId, problem]
+    )
+  );
+}
+
 /** Forget a connection entirely, token included. */
 export async function removeConnection(
   organizationId: string,
@@ -389,6 +454,41 @@ export async function recordSync(
         and provider = $3`,
     [organizationId, employeeId, provider, error]
   );
+}
+
+/** Where the reading of one account stands (migration 142). Null when it is not connected. */
+export async function connectionReading<T extends ReadingHistory>(
+  organizationId: string,
+  employeeId: string | null,
+  provider: string
+): Promise<{ externalId: string; connectedAt: Date; lastSyncedAt: Date | null; history: T | null } | null> {
+  const { rows } = await getPool().query<{ external_id: string; connected_at: Date; last_synced_at: Date | null; history: T | null }>(
+    `select external_id, connected_at, last_synced_at, history from social_connections
+      where organization_id = $1 and employee_id is not distinct from $2 and provider = $3`,
+    [organizationId, employeeId, provider]
+  );
+  const row = rows[0];
+  return row ? { externalId: row.external_id, connectedAt: row.connected_at, lastSyncedAt: row.last_synced_at, history: row.history } : null;
+}
+
+/**
+ * Save where the reading of one account stands, in the same transaction as what
+ * was read. False when that account is no longer the one connected here: whoever
+ * is reading it must stop.
+ */
+export async function saveConnectionReading(
+  organizationId: string,
+  employeeId: string | null,
+  provider: string,
+  externalId: string,
+  history: ReadingHistory
+): Promise<boolean> {
+  const { rowCount } = await getPool().query(
+    `update social_connections set history = $5, updated_at = now()
+      where organization_id = $1 and employee_id is not distinct from $2 and provider = $3 and external_id = $4`,
+    [organizationId, employeeId, provider, externalId, JSON.stringify(history)]
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /**
@@ -445,7 +545,14 @@ export async function connectionExpiry(
  * Never selects the credential.
  */
 export async function listBusinessMailboxes(): Promise<
-  Array<{ business: string; email: string; lastSyncedAt: string | null; lastError: string | null; connectedAt: string }>
+  Array<{
+    business: string;
+    email: string;
+    lastSyncedAt: string | null;
+    lastError: string | null;
+    connectedAt: string;
+    broughtIn: SocialConnection["broughtIn"];
+  }>
 > {
   const { rows } = await getPool().query<{
     slug: string;
@@ -453,8 +560,9 @@ export async function listBusinessMailboxes(): Promise<
     last_synced_at: string | null;
     last_error: string | null;
     connected_at: string;
+    history: ReadingHistory | null;
   }>(
-    `select o.slug, c.external_id, c.last_synced_at, c.last_error, c.connected_at
+    `select o.slug, c.external_id, c.last_synced_at, c.last_error, c.connected_at, c.history
        from social_connections c
        join organizations o on o.id = c.organization_id
       where c.provider = 'imap' and c.employee_id is null
@@ -466,5 +574,6 @@ export async function listBusinessMailboxes(): Promise<
     lastSyncedAt: r.last_synced_at,
     lastError: r.last_error,
     connectedAt: r.connected_at,
+    broughtIn: broughtIn(r.history),
   }));
 }

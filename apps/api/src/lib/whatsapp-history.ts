@@ -68,6 +68,45 @@ export async function readHistoryStatus(phoneNumberId: string): Promise<HistoryS
   }
 }
 
+export type PastChats = HistoryStatus & {
+  /** The oldest message that came in. */
+  oldest: string | null;
+  /** Asked for, or half in, and then nothing for a day: it is not on its way. */
+  stalled: boolean;
+};
+
+const A_DAY = 24 * 60 * 60_000;
+
+/**
+ * What to say about a number's past chats (24 Dec 2026). The note says how the
+ * import went; the chats themselves say how many there are, and they are still
+ * there when the note, kept 60 days, is not. Null: never asked, and none here.
+ */
+export function pastChats(
+  note: HistoryStatus | null,
+  held: { messages: number; chats: number; oldest: string } | undefined,
+  now = new Date()
+): PastChats | null {
+  if (!note && !held) return null;
+  const status: HistoryStatus = note ?? {
+    state: "done",
+    requestedAt: null,
+    progress: 100,
+    imported: 0,
+    chats: 0,
+    error: null,
+    updatedAt: now.toISOString(),
+  };
+  const unfinished = status.state === "requested" || status.state === "importing";
+  return {
+    ...status,
+    imported: held?.messages ?? 0,
+    chats: held?.chats ?? 0,
+    oldest: held?.oldest ?? null,
+    stalled: unfinished && now.getTime() - Date.parse(status.updatedAt) > A_DAY,
+  };
+}
+
 async function writeHistoryStatus(phoneNumberId: string, status: HistoryStatus): Promise<void> {
   await getRedisConnection().set(KEY(phoneNumberId), JSON.stringify(status), "EX", TTL_SECONDS);
 }

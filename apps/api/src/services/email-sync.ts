@@ -21,9 +21,24 @@
  * that connection's row — where the staff member who owns it reads it — and the
  * loop moves on. The read is idempotent (dedup on the Gmail message id), so a
  * cycle that overlaps a manual sync, or the next cycle, stores nothing twice.
+ *
+ * ============================================================
+ * WHAT COMES IN (24 Dec 2026)
+ * ============================================================
+ *
+ * lib/mailbox-walk.ts reads INBOX and Sent once, all the way back 180 days, and
+ * after that only what is new. What it brings is one of three things:
+ *
+ *   - mail since the mailbox was last read: ordinary traffic, however late it
+ *     is read. A customer who wrote while a sign-in was broken is waiting;
+ *   - what somebody answered in the mailbox itself: their answer;
+ *   - older mail: history. It has its own time, its chat is finished, and it
+ *     tells nobody anything happened today.
  */
 import {
+  addressesOnFile,
   connectionExpiry,
+  connectionReading,
   connectionSecret,
   emailReplyContext,
   findOrCreateEmailConversation,
@@ -34,6 +49,8 @@ import {
   listImapConnectionsForSync,
   recordSync,
   refreshStoredAccessToken,
+  saveConnectionReading,
+  type ReadingHistory,
   withAllTenants,
   withTenant,
   markNotACustomer,
@@ -47,14 +64,24 @@ import {
 import { looksLikeAnOptOut } from "@nexus/agents";
 import { bounceAddresses } from "../lib/campaign-email.js";
 import {
-  fetchRecentInboxMailFull,
   fetchGmailProfile,
   fetchMessageThreadingHeaders,
   refreshGoogleToken,
   sendGmail,
 } from "../lib/gmail.js";
-import { fetchRecentMailImap, sendEmailImap } from "../lib/imap-email.js";
-import { emailsIn, freshPartOfEmail, isAutomatedMail, senderName } from "../lib/mail-filter.js";
+import { isGoogle, sendEmailImap } from "../lib/imap-email.js";
+import { emailsIn, freshPartOfEmail, isAutomatedMail, nameBeside, senderName } from "../lib/mail-filter.js";
+import {
+  mailboxProblem,
+  readToTheEnd,
+  startMark,
+  walkGmail,
+  walkImap,
+  type MailboxMark,
+  type MailHead,
+  type MailRules,
+  type WalkOptions,
+} from "../lib/mailbox-walk.js";
 import { scoreLead, recordLeadAssessment } from "@nexus/leads";
 import { logger } from "../lib/logger.js";
 import { isPlatformSender } from "../lib/platform-senders.js";
@@ -121,7 +148,7 @@ export async function gmailToken(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await withTenant(owner.organizationId, () =>
-      recordSync(owner.organizationId, owner.employeeId, "gmail", message.slice(0, 200))
+      recordSync(owner.organizationId, owner.employeeId, "gmail", mailboxProblem(err))
     );
     return {
       error: message.startsWith("GMAIL_RECONNECT")
@@ -145,6 +172,8 @@ interface FetchedMail {
   receivedAt: string | null;
   /** True when no person wrote it: lists, bulk, no-reply, auto-replies. */
   automated: boolean;
+  /** From before the mailbox was connected: history, not something to do. */
+  old: boolean;
 }
 
 /**
@@ -165,8 +194,8 @@ async function storeInboxMail(
   owner: MailboxOwner,
   ownerAddress: string,
   messages: FetchedMail[]
-): Promise<{ newMessages: number; threads: number; skippedAutomated: number }> {
-  if (messages.length === 0) return { newMessages: 0, threads: 0, skippedAutomated: 0 };
+): Promise<{ newMessages: number; conversations: string[]; skippedAutomated: number }> {
+  if (messages.length === 0) return { newMessages: 0, conversations: [], skippedAutomated: 0 };
 
   return withTenant(owner.organizationId, async () => {
     let newMessages = 0;
@@ -180,7 +209,7 @@ async function storeInboxMail(
       // marks that person failed and the address is never tried again. Matched
       // against what was actually sent, so an address merely quoted changes
       // nothing. Best effort: a bounce that cannot be read is still just mail.
-      for (const address of bounceAddresses({ from: m.from, subject: m.subject ?? null, body: m.body || m.snippet || "" })) {
+      for (const address of m.old ? [] : bounceAddresses({ from: m.from, subject: m.subject ?? null, body: m.body || m.snippet || "" })) {
         try {
           // Its own savepoint, as are the opt-out and the lead score below (3 Nov
           // 2026): "non-fatal" was not true while one failing aborted the
@@ -205,9 +234,15 @@ async function storeInboxMail(
         owner.organizationId,
         fromEmail,
         senderName(m.from),
-        owner.employeeId
+        owner.employeeId,
+        m.receivedAt
       );
-      const conversationId = await findOrCreateEmailConversation(owner.organizationId, contactId, owner.employeeId);
+      const conversationId = await findOrCreateEmailConversation(
+        owner.organizationId,
+        contactId,
+        owner.employeeId,
+        m.old ? m.receivedAt : null
+      );
       touched.add(conversationId);
       const inserted = await insertSyncedEmailMessage({
         organizationId: owner.organizationId,
@@ -218,6 +253,7 @@ async function storeInboxMail(
         emailMessageId: m.id,
         emailThreadId: m.threadId || null,
         receivedAt: m.receivedAt,
+        old: m.old,
       });
       if (inserted) newMessages += 1;
       // "Unsubscribe" or "stop" in reply to a campaign email: no more campaign
@@ -239,7 +275,7 @@ async function storeInboxMail(
       // "Wants to buy" or "Complaint" for email too. Only the part they wrote
       // this time — not the history quoted under it. Best effort: a scoring
       // failure never loses the mail.
-      if (inserted && !isPlatformSender(fromEmail)) {
+      if (inserted && !m.old && !isPlatformSender(fromEmail)) {
         const fresh = freshPartOfEmail(m.body || m.snippet || "");
         if (fresh) {
           try {
@@ -253,38 +289,144 @@ async function storeInboxMail(
         }
       }
     }
-    return { newMessages, threads: touched.size, skippedAutomated };
+    return { newMessages, conversations: [...touched], skippedAutomated };
   });
 }
 
-/** A Gmail mailbox connected with Google sign-in: its recent Primary inbox. */
-export async function runEmailSync(
+/**
+ * What was sent from the mailbox itself, filed as the answer it was.
+ *
+ * It opens no finished chat and hands nobody anything: whoever wrote it knows.
+ * One sent from Nexus is already stored under the same id, and is passed over.
+ */
+async function storeSentMail(
   owner: MailboxOwner,
-  accessToken: string
-): Promise<{ newMessages: number; threads: number; skippedAutomated: number }> {
-  const profile = await fetchGmailProfile(accessToken);
-  const ownerAddress = profile.emailAddress.trim().toLowerCase();
-  const messages = await fetchRecentInboxMailFull(accessToken, 40);
-  return storeInboxMail(
-    owner,
-    ownerAddress,
-    messages.map((m) => ({
-      id: m.id,
-      from: m.from,
-      body: m.body,
-      snippet: m.snippet,
-      subject: m.subject,
-      threadId: m.threadId,
+  messages: Array<FetchedMail & { to: string; toName: string | null }>
+): Promise<{ newMessages: number; conversations: string[] }> {
+  let newMessages = 0;
+  const conversations: string[] = [];
+  for (const m of messages) {
+    const contactId = await findOrCreateEmailContact(owner.organizationId, m.to, m.toName, owner.employeeId, m.receivedAt);
+    const conversationId = await findOrCreateEmailConversation(
+      owner.organizationId,
+      contactId,
+      owner.employeeId,
+      m.old ? m.receivedAt : null
+    );
+    conversations.push(conversationId);
+    const inserted = await insertSyncedEmailMessage({
+      organizationId: owner.organizationId,
+      conversationId,
+      contactId,
+      direction: "outbound",
+      body: (m.body || m.snippet || "").slice(0, 20_000),
+      emailMessageId: m.id,
+      emailThreadId: m.threadId || null,
       receivedAt: m.receivedAt,
-      automated: isAutomatedMail({
-        from: emailsIn(m.from)[0] ?? "",
-        headers: {
-          "list-unsubscribe": m.listUnsubscribe ?? undefined,
-          precedence: m.precedence ?? undefined,
-          "auto-submitted": m.autoSubmitted ?? undefined,
-        },
-      }),
-    }))
+      employeeId: owner.employeeId,
+      old: m.old,
+    });
+    if (inserted) newMessages += 1;
+  }
+  return { newMessages, conversations };
+}
+
+/** What is kept with a mailbox: its bookmarks, and what they brought in. */
+type MailboxHistory = MailboxMark & ReadingHistory;
+
+export interface MailRead {
+  newMessages: number;
+  threads: number;
+  skippedAutomated: number;
+}
+
+/**
+ * Read one mailbox: what is new, then on through what is old.
+ *
+ * WHOSE MAIL IS READ IN FULL is settled here, before any text is fetched:
+ *
+ *   - recent INBOX mail: all of it, as since 30 September. Every person who
+ *     writes arrives, and a bounce is recognised by its text;
+ *   - older mail and Sent: what a person wrote to a person, never newsletters,
+ *     no-reply addresses, colleagues or Nexus's own reports. A business mailbox
+ *     (IMAP) brings in everyone; a person's own Gmail only customers on file.
+ *     A private mail's text never leaves Google.
+ */
+async function readMailbox(
+  owner: MailboxOwner,
+  provider: "gmail" | "imap",
+  address: string,
+  walk: (start: MailboxMark, rules: MailRules) => Promise<MailboxMark>
+): Promise<MailRead> {
+  const { organizationId, employeeId } = owner;
+  const at = await withTenant(organizationId, () => connectionReading<MailboxHistory>(organizationId, employeeId, provider));
+  const total: MailRead = { newMessages: 0, threads: 0, skippedAutomated: 0 };
+  if (!at) return total;
+
+  const everyone = provider === "imap";
+  // At a company's own domain, the same domain is a colleague. At Gmail it is anybody.
+  const domain = address.slice(address.indexOf("@"));
+  const colleague = (a: string) => a === address || (!isGoogle(address) && a.endsWith(domain));
+  const isOld = (m: MailHead, mark: MailboxMark) => m.at !== null && m.at < mark.liveSince;
+
+  /** Who each sent mail is filed under, settled when it was picked. */
+  const sentTo = new Map<string, string>();
+  const threads = new Set<string>();
+  let brought = at.history?.brought ?? { messages: 0, oldest: null };
+
+  const pick: MailRules["pick"] = async (heads, mark) => {
+    const onFile = await withTenant(organizationId, () =>
+      addressesOnFile(organizationId, heads.flatMap((h) => (h.folder === "sent" ? h.to : [h.from])))
+    );
+    return heads.filter((h) => {
+      if (h.folder === "inbox") {
+        if (!isOld(h, mark)) return true;
+        return !h.automated && !colleague(h.from) && (everyone || onFile.has(h.from));
+      }
+      if (h.automated) return false;
+      const others = h.to.filter((a) => a !== address);
+      const to =
+        others.find((a) => onFile.has(a)) ??
+        (everyone ? others.find((a) => !colleague(a) && !isAutomatedMail({ from: a })) : undefined);
+      if (to) sentTo.set(h.id, to);
+      return to !== undefined;
+    });
+  };
+
+  const file: MailRules["file"] = async (mails, mark) =>
+    withTenant(organizationId, async () => {
+      // In the order they were written, so a chat starts where it started.
+      const inOrder = [...mails].sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+      const asFetched = inOrder.map((m) => ({ ...m, from: m.fromText, receivedAt: m.at, old: isOld(m, mark) }));
+      const inbox = await storeInboxMail(owner, address, asFetched.filter((m) => m.folder === "inbox"));
+      const sent = await storeSentMail(
+        owner,
+        asFetched.flatMap((m) => {
+          const to = sentTo.get(m.id);
+          return m.folder === "sent" && to ? [{ ...m, to, toName: nameBeside(m.toText, to) }] : [];
+        })
+      );
+      total.newMessages += inbox.newMessages + sent.newMessages;
+      total.skippedAutomated += inbox.skippedAutomated;
+      for (const id of [...inbox.conversations, ...sent.conversations]) threads.add(id);
+
+      const old = asFetched.filter((m) => m.old && !m.automated);
+      brought = { messages: brought.messages + old.length, oldest: [brought.oldest, old[0]?.at].filter(Boolean).sort()[0] ?? null };
+      const history: MailboxHistory = { ...mark, brought, done: readToTheEnd(mark) };
+      if (!(await saveConnectionReading(organizationId, employeeId, provider, at.externalId, history))) {
+        throw new Error("This mailbox was disconnected while it was being read.");
+      }
+    });
+
+  await walk(at.history?.liveSince ? at.history : startMark(at.connectedAt, at.lastSyncedAt), { pick, file });
+  return { ...total, threads: threads.size };
+}
+
+/** A Gmail mailbox connected with Google sign-in. */
+export async function runEmailSync(owner: MailboxOwner, accessToken: string, options: WalkOptions = {}): Promise<MailRead> {
+  const profile = await fetchGmailProfile(accessToken);
+  return readMailbox(owner, "gmail", profile.emailAddress.trim().toLowerCase(), (start, rules) =>
+    walkGmail(accessToken, start, rules, options)
   );
 }
 
@@ -294,11 +436,12 @@ export async function runEmailSync(
  */
 export async function runImapEmailSync(
   owner: MailboxOwner,
-  credential: { email: string; password: string }
-): Promise<{ newMessages: number; threads: number; skippedAutomated: number }> {
-  const ownerAddress = credential.email.trim().toLowerCase();
-  const messages = await fetchRecentMailImap(credential.email, credential.password, { sinceDays: 3, limit: 40 });
-  return storeInboxMail(owner, ownerAddress, messages);
+  credential: { email: string; password: string },
+  options: WalkOptions = {}
+): Promise<MailRead> {
+  return readMailbox(owner, "imap", credential.email.trim().toLowerCase(), (start, rules) =>
+    walkImap(credential.email, credential.password, start, rules, options)
+  );
 }
 
 export interface EmailSyncResult {
@@ -340,6 +483,10 @@ export async function syncAllMailboxes(): Promise<EmailSyncResult> {
   );
 
   const result: EmailSyncResult = { synced: 0, failed: 0, newMessages: 0 };
+  // Old mail is brought in a stretch per sweep, and never at the cost of the next
+  // sweep's new mail: five minutes between all of them.
+  const oldMailUntil = Date.now() + 5 * 60_000;
+  const time = (): WalkOptions => ({ oldMailMs: Math.min(45_000, oldMailUntil - Date.now()) });
 
   for (const owner of owners) {
     try {
@@ -353,7 +500,7 @@ export async function syncAllMailboxes(): Promise<EmailSyncResult> {
         continue;
       }
 
-      const { newMessages } = await runEmailSync(owner, token.accessToken);
+      const { newMessages } = await runEmailSync(owner, token.accessToken, time());
       await withTenant(owner.organizationId, () =>
         recordSync(owner.organizationId, owner.employeeId, "gmail", null)
       );
@@ -361,12 +508,11 @@ export async function syncAllMailboxes(): Promise<EmailSyncResult> {
       result.newMessages += newMessages;
     } catch (err) {
       result.failed++;
-      const message = err instanceof Error ? err.message.slice(0, 200) : String(err);
       await withTenant(owner.organizationId, () =>
-        recordSync(owner.organizationId, owner.employeeId, "gmail", message)
+        recordSync(owner.organizationId, owner.employeeId, "gmail", mailboxProblem(err))
       ).catch(() => undefined);
       logger.warn(
-        { organizationId: owner.organizationId, employeeId: owner.employeeId, message },
+        { err, organizationId: owner.organizationId, employeeId: owner.employeeId },
         "A mailbox could not be synced — its last state still stands"
       );
     }
@@ -389,7 +535,8 @@ export async function syncAllMailboxes(): Promise<EmailSyncResult> {
       }
       const { newMessages } = await runImapEmailSync(
         { organizationId: owner.organizationId, employeeId: owner.employeeId },
-        { email: owner.email, password: secret.accessToken }
+        { email: owner.email, password: secret.accessToken },
+        time()
       );
       await withTenant(owner.organizationId, () =>
         recordSync(owner.organizationId, owner.employeeId, "imap", null)
@@ -398,12 +545,11 @@ export async function syncAllMailboxes(): Promise<EmailSyncResult> {
       result.newMessages += newMessages;
     } catch (err) {
       result.failed++;
-      const message = err instanceof Error ? err.message.slice(0, 200) : String(err);
       await withTenant(owner.organizationId, () =>
-        recordSync(owner.organizationId, owner.employeeId, "imap", message)
+        recordSync(owner.organizationId, owner.employeeId, "imap", mailboxProblem(err))
       ).catch(() => undefined);
       logger.warn(
-        { organizationId: owner.organizationId, employeeId: owner.employeeId, message },
+        { err, organizationId: owner.organizationId, employeeId: owner.employeeId },
         "A business mailbox could not be synced — its last state still stands"
       );
     }

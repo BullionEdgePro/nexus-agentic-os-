@@ -1,4 +1,4 @@
-import { getPool, withAllTenants } from "./client.js";
+import { getPool, withAllTenants, withContactOwner } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import { contactOwnedBy } from "./client-book.js";
 
@@ -124,6 +124,20 @@ export async function emailReplyContext(conversationId: string): Promise<EmailRe
   );
 }
 
+/** Which of these addresses belong to somebody already on file with this business. */
+export async function addressesOnFile(organizationId: string, addresses: string[]): Promise<Set<string>> {
+  const asked = [...new Set(addresses.map((a) => a.trim().toLowerCase()).filter(Boolean))];
+  if (asked.length === 0) return new Set();
+  const { rows } = await getPool().query<{ email: string }>(
+    `select distinct lower(ct.attributes->>'email') as email
+       from contacts ct
+      where ${contactServedBy("$1")}
+        and lower(ct.attributes->>'email') = any($2::text[])`,
+    [organizationId, asked]
+  );
+  return new Set(rows.map((r) => r.email));
+}
+
 /**
  * The one email conversation for a contact, created if it does not exist yet.
  *
@@ -144,7 +158,13 @@ export async function findOrCreateEmailConversation(
    * colleague may have been handed it, or it may have been handed back on
    * purpose, and a sync that ran every few minutes would silently undo either.
    */
-  mailboxOwnerId: string | null = null
+  mailboxOwnerId: string | null = null,
+  /**
+   * Set when an OLD mail starts it (24 Dec 2026): the time of that mail. Such a
+   * chat is finished, and nobody was handed anything today. A new mail from the
+   * customer opens it, as it would any finished chat.
+   */
+  oldSince: string | null = null
 ): Promise<string> {
   const existing = await getPool().query<{ id: string }>(
     `select id from conversations
@@ -158,8 +178,9 @@ export async function findOrCreateEmailConversation(
   // one statement, so there is never an assigned thread with no record of why.
   const inserted = await getPool().query<{ id: string }>(
     `with created as (
-       insert into conversations (organization_id, contact_id, channel, status, employee_id)
-       values ($1, $2, 'email', 'open', $3::uuid)
+       insert into conversations (organization_id, contact_id, channel, status, employee_id, opened_at)
+       values ($1, $2, 'email', case when $4::timestamptz is null then 'open' else 'resolved' end, $3::uuid,
+               coalesce($4::timestamptz, now()))
        returning id, organization_id
      ), noted as (
        insert into conversation_events
@@ -167,9 +188,10 @@ export async function findOrCreateEmailConversation(
        select created.organization_id, created.id, 'assigned', 'email-sync', 'Email sync', e.full_name
          from created
          join employees e on e.id = $3::uuid
+        where $4::timestamptz is null
      )
      select id from created`,
-    [organizationId, contactId, mailboxOwnerId]
+    [organizationId, contactId, mailboxOwnerId, oldSince]
   );
   return inserted.rows[0].id;
 }
@@ -183,6 +205,10 @@ export interface SyncedEmail {
   emailMessageId: string;
   emailThreadId: string | null;
   receivedAt: string | null;
+  /** Who wrote an outbound one, when it left from their own mailbox. */
+  employeeId?: string | null;
+  /** From before the mailbox was connected: marked as history (migration 142). */
+  old?: boolean;
 }
 
 /**
@@ -201,8 +227,8 @@ export async function insertSyncedEmailMessage(email: SyncedEmail): Promise<bool
   const { rowCount } = await getPool().query(
     `insert into messages
        (organization_id, conversation_id, contact_id, direction, sender_type,
-        message_type, body, status, email_message_id, email_thread_id, created_at)
-     values ($1, $2, $3, $4, $5, 'email', $6, 'delivered', $7, $8, coalesce($9::timestamptz, now()))
+        message_type, body, status, email_message_id, email_thread_id, created_at, employee_id, raw_payload)
+     values ($1, $2, $3, $4, $5, 'email', $6, 'delivered', $7, $8, coalesce($9::timestamptz, now()), $10::uuid, $11::jsonb)
      on conflict (email_message_id) where email_message_id is not null do nothing`,
     [
       email.organizationId,
@@ -214,6 +240,8 @@ export async function insertSyncedEmailMessage(email: SyncedEmail): Promise<bool
       email.emailMessageId,
       email.emailThreadId,
       email.receivedAt,
+      email.employeeId ?? null,
+      email.old ? '{"history_context": {}}' : null,
     ]
   );
   return (rowCount ?? 0) > 0;
@@ -236,7 +264,9 @@ export async function findOrCreateEmailContact(
   organizationId: string,
   email: string,
   displayName: string | null,
-  ownerEmployeeId: string | null
+  ownerEmployeeId: string | null,
+  /** When they wrote. An old mail must not make them look like a customer of today. */
+  wroteAt: string | null = null
 ): Promise<string> {
   const address = email.trim().toLowerCase();
   const onFile = await getPool().query<{ id: string }>(
@@ -247,19 +277,32 @@ export async function findOrCreateEmailContact(
       limit 1`,
     [organizationId, address]
   );
-  if (onFile.rows[0]) return onFile.rows[0].id;
+  if (onFile.rows[0]) {
+    const known = onFile.rows[0].id;
+    // Their last contact moves on with their mail, as it does with WhatsApp. It
+    // stood at the first email for ever until 24 Dec 2026.
+    if (wroteAt) {
+      await withContactOwner(known, () =>
+        getPool().query(
+          `update contacts set last_message_at = $2 where id = $1 and (last_message_at is null or last_message_at < $2::timestamptz)`,
+          [known, wroteAt]
+        )
+      );
+    }
+    return known;
+  }
 
   const created = await getPool().query<{ id: string }>(
     `insert into contacts (organization_id, channel, external_id, display_name, attributes, owner_employee_id, last_message_at)
-     values ($1, 'email', $2, $3, jsonb_build_object('email', $2::text), $4::uuid, now())
+     values ($1, 'email', $2, $3, jsonb_build_object('email', $2::text), $4::uuid, coalesce($5::timestamptz, now()))
      on conflict (organization_id, channel, external_id) where external_id is not null
      do update set
        display_name = coalesce(contacts.display_name, excluded.display_name),
        attributes = contacts.attributes || jsonb_build_object('email', $2::text),
-       last_message_at = now(),
+       last_message_at = greatest(contacts.last_message_at, excluded.last_message_at),
        updated_at = now()
      returning id`,
-    [organizationId, address, displayName?.trim() || null, ownerEmployeeId]
+    [organizationId, address, displayName?.trim() || null, ownerEmployeeId, wroteAt]
   );
   return created.rows[0].id;
 }

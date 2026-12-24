@@ -57,14 +57,18 @@ test("the full fetch queries by client address, exactly like the metadata one", 
 // THE RULE CHANGED ON 2026-09-30, BY THE OWNER'S DECISION: a business mailbox
 // now brings in every email a PERSON sends it, not only mail from customers
 // already on file — that rule let nothing in, because no customer had an email
-// saved. What still holds is that the read is BOUNDED: recent Primary-inbox
-// mail only, capped per sweep, never the mailbox's history.
-test("the sync reads recent Primary-inbox mail, bounded, never the whole mailbox", () => {
-  const fn = EMAIL_SYNC_SERVICE.slice(EMAIL_SYNC_SERVICE.indexOf("async function runEmailSync"));
-  assert.match(fn, /fetchRecentInboxMailFull\(accessToken, 40\)/);
-  const fetch = GMAIL.slice(GMAIL.indexOf("export async function fetchRecentInboxMailFull"));
-  assert.match(fetch, /"in:inbox category:primary newer_than:3d"/);
-  assert.match(fetch, /maxResults=\$\{Math\.min\(limit, 50\)\}/);
+// saved. AND AGAIN ON 2026-12-24: the owner asked for the old correspondence
+// too. What still holds is that the read is BOUNDED: Primary inbox and Sent, 180
+// days, and of a person's own Gmail only customers on file (behaviour:
+// a-mailbox-is-read-all-the-way and old-mail-comes-in-as-history).
+test("the sync reads Primary inbox and Sent, bounded in time, never the whole mailbox", () => {
+  const walk = read("apps", "api", "src", "lib", "mailbox-walk.ts");
+  assert.match(walk, /inbox: "in:inbox category:primary", sent: "in:sent"/);
+  assert.match(walk, /OLD_MAIL_DAYS = 180;/);
+  const searches = walk.match(/`\$\{GMAIL_FOLDER\[folder\]\}[^`]*`/g) ?? [];
+  assert.equal(searches.length, 2);
+  assert.ok(searches.every((q) => / after:\$\{/.test(q)), "every search says from when");
+  assert.equal((walk.match(/listGmail\(/g) ?? []).length, 2, "and there is no other search");
 });
 
 test("a synced email cannot be stored twice", () => {

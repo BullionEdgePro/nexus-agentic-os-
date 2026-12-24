@@ -588,6 +588,10 @@
 .deck-root .cnx-history p {
   margin: 0;
 }
+/* Connecting once more, step by step (24 Dec 2026). */
+.deck-root .cnx-again { display: grid; gap: 10px; justify-items: start; margin-top: 10px; }
+.deck-root .cnx-again ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 70ch; }
+.deck-root .cnx-again li { font-size: 13px; line-height: 1.5; color: var(--ink); }
 
 /* My clients on a phone (26 Nov 2026, staff-first piece 5): the table was 471px
    wide in a 331px column, so half of every row was off screen. Each client is a

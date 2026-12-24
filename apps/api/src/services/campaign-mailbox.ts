@@ -62,6 +62,9 @@ export async function mailboxFromStamp(
   return { address: match.externalId.toLowerCase(), provider: match.provider as "imap" | "gmail", employeeId };
 }
 
+/** On what Nexus writes to its own people: its copy in Sent is not a chat with a customer (lib/mail-filter.ts). */
+export const OWN_REPORT = { "X-Nexus-Mail": "report" };
+
 /** Send one rendered email from this mailbox. Returns the id the transport gives back. */
 export async function sendFromMailbox(
   organizationId: string,

@@ -1,7 +1,7 @@
 import { getAiDeskMode, getPool, morningBrief, reportSchedule, withTenant, type MorningBrief } from "@nexus/db";
 import { STUCK_DAYS } from "@nexus/shared";
 import { logger } from "../lib/logger.js";
-import { resolveCampaignMailbox, sendFromMailbox } from "./campaign-mailbox.js";
+import { OWN_REPORT, resolveCampaignMailbox, sendFromMailbox } from "./campaign-mailbox.js";
 
 /**
  * The AI desk manager's morning brief (23 Dec 2026), the JurisPrime family
@@ -92,7 +92,7 @@ export async function sendMorningBrief(organizationId: string, now: Date = new D
     const failures: string[] = [];
     for (const to of recipients) {
       try {
-        await sendFromMailbox(organizationId, mailbox, { to, ...mail, headers: {} });
+        await sendFromMailbox(organizationId, mailbox, { to, ...mail, headers: OWN_REPORT });
         sentTo.push(to);
       } catch (err) {
         failures.push(`${to}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200));

@@ -22,11 +22,13 @@ import {
   withTenant,
   isolated,
   withRecovery,
+  pastChatsByNumber,
   findEmployeeByPhoneNumberId,
   findFormerEmployeeByPhoneNumberId,
   findOrganizationByPhoneNumberId,
 } from "@nexus/db";
-import { readHistoryStatus, requestChatHistory } from "../lib/whatsapp-history.js";
+import { pastChats, readHistoryStatus, requestChatHistory, type HistoryStatus } from "../lib/whatsapp-history.js";
+import { mailboxProblem } from "../lib/mailbox-walk.js";
 import { unheldNumbersNow } from "../lib/unheld-numbers.js";
 import { connectWhatsAppNumber } from "../services/whatsapp-connect.js";
 import { getMainBusiness } from "../lib/main-business.js";
@@ -315,10 +317,12 @@ connectionsRoute.get("/", async (c) => {
         id: "gmail",
         name: "Gmail",
         configured: gmailConfigured(),
+        // Untrue from 30 September, when mail from anybody started coming in, to
+        // 24 December 2026: this said only mail from the client book was read.
         offers:
-          "Mail to and from the people in YOUR client book — nothing else in the mailbox is ever fetched — and sending a reply to one of them.",
+          "Your work email in your conversations: every new email a person sends you, and your answers to customers, also the ones you write in Gmail itself. Your old mail (180 days) comes in too, but only with customers already on file.",
         cannot:
-          "It never lists your inbox. If a client has no email address on file there is nothing to search for, and none of your other mail is read.",
+          "Newsletters, receipts and no-reply mail are left out, and nothing in your mailbox is changed or deleted. Your admin can read what comes in, as with WhatsApp, so connect a work mailbox, not a private one.",
         needs: gmailConfigured()
           ? null
           : `Create a Google Cloud OAuth client, set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server, and add ${gmailRedirectUri()} as an authorised redirect URI. Use an INTERNAL consent screen on your own Workspace — that skips Google's verification entirely.`,
@@ -329,9 +333,9 @@ connectionsRoute.get("/", async (c) => {
         name: "Business email",
         configured: imapConfigured(),
         offers:
-          "Your Hostinger (or any IMAP) business mailbox — mail with the people in YOUR client book appears in your conversations, and you reply from it.",
+          "Your Hostinger (or any IMAP) business mailbox: every email a person sends you becomes a chat in your conversations, with the answers you sent, and you reply from it. The last 180 days come in as well, as old chats.",
         cannot:
-          "It reads INBOX only, and only for addresses already in your client book — never your whole mailbox. It signs in with your email password, sealed at rest; use a dedicated app password if your host offers one.",
+          "Newsletters, receipts and no-reply mail are left out. It reads your inbox and sent mail and changes nothing in them. Your admin can read what comes in, as with WhatsApp, so connect a work mailbox, not a private one. It signs in with your email password, sealed at rest; use a dedicated app password if your host offers one.",
         // Always available: the host defaults to Hostinger, no server setup.
         needs: null,
         scopes: [],
@@ -345,7 +349,7 @@ connectionsRoute.get("/", async (c) => {
         offers:
           "Your WhatsApp Business app number, connected here as well — keep using the app on your phone, and the same chats appear in your conversations so you can reply from either.",
         cannot:
-          "It must be the green WhatsApp Business app (not personal WhatsApp), and you need to open the app at least every 13 days. Linked devices like WhatsApp Web are disconnected, group chats do not sync, and past chats are copied once, within 24 hours of connecting.",
+          "It must be the green WhatsApp Business app (not personal WhatsApp), and you need to open the app at least every 13 days. Connecting unlinks WhatsApp Web and other linked devices; link them again after. Answer from the phone, WhatsApp Web or a Mac: WhatsApp for Windows is not supported, and what you send from it does not reach Nexus. Group chats do not come in, and past chats are copied once, within 24 hours of connecting.",
         needs: whatsappCoexistenceConfigured()
           ? null
           : "Not enabled on this server yet. It needs the WhatsApp app's Embedded Signup configuration (set META_APP_ID and META_WHATSAPP_ESU_CONFIG_ID), and — for staff beyond the app's own testers — Meta App Review of whatsapp_business_messaging.",
@@ -944,12 +948,12 @@ connectionsRoute.get("/gmail/mail", async (c) => {
     );
     return c.json({ messages, addressesSearched: addresses.length, note: null });
   } catch (err) {
-    const message = err instanceof Error ? err.message.slice(0, 200) : "unknown error";
+    const message = mailboxProblem(err);
     await withTenant(owner.organizationId, () =>
       recordSync(owner.organizationId, owner.employeeId, "gmail", message)
     );
     logger.warn({ err, employeeId: owner.employeeId }, "Could not read Gmail");
-    return c.json({ error: `Gmail could not be read: ${message}` }, 502);
+    return c.json({ error: message }, 502);
   }
 });
 
@@ -1017,7 +1021,9 @@ connectionsRoute.post("/gmail/sync", async (c) => {
   try {
     // Rolled back only if the sync broke the transaction, so mail already
     // stored survives a Gmail failure and the catch can still record why.
-    const result = await withRecovery(() => runEmailSync(owner, token.accessToken));
+    // New mail only, and a few seconds of it: somebody is waiting. The sweep
+    // brings in the rest, and the old mail.
+    const result = await withRecovery(() => runEmailSync(owner, token.accessToken, { newMailMs: 8_000, oldMailMs: 0 }));
     // Isolated (caught-error audit, 3 Nov 2026): failing here must not leave the request's transaction refusing everything after it.
     await isolated(() =>
       withTenant(owner.organizationId, () =>
@@ -1026,12 +1032,12 @@ connectionsRoute.post("/gmail/sync", async (c) => {
     );
     return c.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message.slice(0, 200) : "unknown error";
+    const message = mailboxProblem(err);
     await withTenant(owner.organizationId, () =>
       recordSync(owner.organizationId, owner.employeeId, "gmail", message)
     );
     logger.warn({ err, employeeId: owner.employeeId }, "Email sync failed");
-    return c.json({ error: `Email could not be synced: ${message}` }, 502);
+    return c.json({ error: message }, 502);
   }
 });
 
@@ -1132,7 +1138,13 @@ async function ownWhatsAppNumber(c: Context) {
   const employeeId = owner.employeeId;
   const employee = await withTenant(owner.organizationId, () => findEmployeeById(employeeId));
   if (!employee?.whatsappPhoneNumberId) return { error: "Connect your WhatsApp Business number first." } as const;
-  return { phoneNumberId: employee.whatsappPhoneNumberId } as const;
+  return { phoneNumberId: employee.whatsappPhoneNumberId, organizationId: owner.organizationId } as const;
+}
+
+/** How the import went, with the chats that are really here (lib/whatsapp-history.ts). */
+async function pastChatsOn(own: { phoneNumberId: string; organizationId: string }, note: HistoryStatus | null) {
+  const held = await withTenant(own.organizationId, () => pastChatsByNumber(own.organizationId));
+  return pastChats(note, held.get(own.phoneNumberId));
 }
 
 /** Which Meta business to choose when connecting, so the company card pays (30 Oct 2026). */
@@ -1167,8 +1179,8 @@ connectionsRoute.get("/whatsapp/unheld", async (c) => {
 connectionsRoute.get("/whatsapp/history", async (c) => {
   const own = await ownWhatsAppNumber(c);
   if ("error" in own) return c.json({ status: null, reason: own.error });
-  const status = await readHistoryStatus(own.phoneNumberId).catch(() => null);
-  return c.json({ status });
+  const note = await readHistoryStatus(own.phoneNumberId).catch(() => null);
+  return c.json({ status: await pastChatsOn(own, note) });
 });
 
 /**
@@ -1178,8 +1190,8 @@ connectionsRoute.get("/whatsapp/history", async (c) => {
 connectionsRoute.post("/whatsapp/history", async (c) => {
   const own = await ownWhatsAppNumber(c);
   if ("error" in own) return c.json({ error: own.error }, 409);
-  const status = await requestChatHistory(own.phoneNumberId);
-  return c.json({ status });
+  const note = await requestChatHistory(own.phoneNumberId);
+  return c.json({ status: await pastChatsOn(own, note) });
 });
 
 

@@ -25,9 +25,9 @@ const finder = DB.slice(
 test("the sync hands the mailbox's owner to the conversation it creates", () => {
   assert.match(
     SERVICE,
-    /findOrCreateEmailConversation\(\s*owner\.organizationId,\s*contactId,\s*owner\.employeeId\s*\)/
+    /findOrCreateEmailConversation\(\s*owner\.organizationId,\s*contactId,\s*owner\.employeeId,\s*m\.old/
   );
-  assert.match(finder, /insert into conversations \(organization_id, contact_id, channel, status, employee_id\)/);
+  assert.match(finder, /insert into conversations \(organization_id, contact_id, channel, status, employee_id, opened_at\)/);
 });
 
 test("an existing thread's assignee is never touched by a sync", () => {

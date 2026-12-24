@@ -22,6 +22,17 @@ export interface MailSignals {
   headers?: Record<string, string | undefined>;
 }
 
+/** The headers read here: the one list for every way a mail is fetched. */
+export const AUTOMATION_HEADERS = [
+  "list-unsubscribe",
+  "list-id",
+  "precedence",
+  "auto-submitted",
+  "x-autoreply",
+  "x-autorespond",
+  "x-nexus-mail",
+] as const;
+
 const AUTOMATED_LOCAL_PART =
   /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|donotreply|mailer[-_.]?daemon|postmaster|bounces?|notifications?|notify|alerts?|newsletters?|auto[-_.]?confirm)([-_.+].*)?$/i;
 
@@ -37,6 +48,8 @@ export function isAutomatedMail({ from, headers = {} }: MailSignals): boolean {
   const autoSubmitted = h("auto-submitted");
   if (autoSubmitted && autoSubmitted !== "no") return true;
   if (h("x-autoreply") || h("x-autorespond")) return true;
+  // Nexus's own reports, seen again in the Sent folder they left from (24 Dec 2026).
+  if (h("x-nexus-mail")) return true;
 
   const address = from.trim().toLowerCase();
   if (!address.includes("@")) return true; // no real sender to answer
@@ -57,6 +70,11 @@ export function senderName(headerValue: string | null | undefined): string | nul
   const m = headerValue.match(/^\s*"?([^"<]+?)"?\s*</);
   const name = m?.[1]?.trim();
   return name && !name.includes("@") ? name : null;
+}
+
+/** The name written beside one address in a To header that may hold several. */
+export function nameBeside(headerValue: string | null | undefined, address: string): string | null {
+  return senderName((headerValue ?? "").split(/,(?=[^,]*@)/).find((part) => emailsIn(part).includes(address)));
 }
 
 /**

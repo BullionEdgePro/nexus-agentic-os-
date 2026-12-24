@@ -9,6 +9,7 @@ import {
   type BusinessMailbox,
 } from "@/lib/api";
 import { TENANTS } from "@/lib/tenants";
+import { broughtInSaid } from "@/lib/old-chats";
 
 /**
  * A mailbox for each business — every email a person sends it becomes a chat
@@ -77,8 +78,8 @@ export function BusinessMailboxes({ only }: { only?: string | null }) {
       </h2>
       <p className="mb-lede">
         Connect a mailbox to a business and every email a person sends it appears in that business&apos;s
-        inbox, checked every 15 minutes. Newsletters, receipts and no-reply mail are left out. Replies go
-        out from the same mailbox.
+        inbox, checked every 15 minutes. The last 180 days come in too, as old chats, with the answers sent
+        from it. Newsletters, receipts and no-reply mail are left out. Replies go out from the same mailbox.
       </p>
       <div className="mb-list">
         {TENANTS.filter((t) => !only || t.slug === only).map((t) => {
@@ -97,6 +98,7 @@ export function BusinessMailboxes({ only }: { only?: string | null }) {
                     ) : box.lastSyncedAt ? (
                       <span className="ok"> · working</span>
                     ) : null}
+                    {box.broughtIn ? <span className="mb-old">{broughtInSaid(box.broughtIn, "email")}</span> : null}
                   </>
                 ) : (
                   "No mailbox connected"

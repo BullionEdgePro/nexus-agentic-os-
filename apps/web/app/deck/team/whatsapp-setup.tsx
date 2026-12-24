@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
 import { connectStaffWhatsApp, getWhatsAppSetup, readableError, setMainBusiness, type WhatsAppSetup } from "@/lib/api";
 import { launchWhatsAppSignup, SignupStopped } from "@/lib/whatsapp-signup";
+import { pastChatsSaid } from "@/lib/old-chats";
 
 /**
  * Every staff member's WhatsApp, and whose card pays for it (30 Oct 2026).
@@ -157,8 +158,10 @@ export function WhatsAppSetupPanel({ business }: { business: BusinessSlug }) {
 
       <ul className="ws-list">
         {setup.people.map((person) => {
+          const past = person.connected ? pastChatsSaid(person.history) : null;
           const steps: Array<{ ok: boolean | null; text: string }> = [
             { ok: person.connected, text: person.connected ? `Number ${person.number ?? "connected"}` : "No WhatsApp number connected" },
+            ...(person.lineProblem ? [{ ok: false, text: person.lineProblem }] : []),
             {
               ok: person.connected ? person.onMainBusiness : null,
               text: !person.connected
@@ -179,18 +182,11 @@ export function WhatsAppSetupPanel({ business }: { business: BusinessSlug }) {
                     ? "Last message refused over payment"
                     : "WhatsApp lets it send",
             },
-            {
-              ok: person.history ? person.history.state === "done" || person.history.state === "importing" : null,
-              text: person.history
-                ? person.history.state === "done"
-                  ? `Past chats imported (${person.history.imported})`
-                  : person.history.state === "importing"
-                    ? "Importing past chats…"
-                    : "Past chats not imported"
-                : "Past chats not imported",
-            },
+            { ok: past ? past.state === "in" || past.state === "coming" : null, text: past ? past.text : "Past chats: —" },
           ];
           const first = person.fullName.split(" ")[0];
+          // The only way back for a dead line, and to old chats WhatsApp has not sent (24 Dec 2026).
+          const again = Boolean(person.connected && (person.lineProblem || past?.state === "none" || past?.state === "part"));
           const fix = !person.connected
             ? setup.signup?.configured
               ? `Press Connect WhatsApp with ${first}'s phone at hand: Meta shows a QR code to scan in WhatsApp Business${
@@ -203,7 +199,9 @@ export function WhatsAppSetupPanel({ business }: { business: BusinessSlug }) {
               ? `Disconnect in the WhatsApp Business app, then connect again in Nexus and choose “${setup.main?.name}”. Add them as a person in that Meta business first.`
               : person.canSend === "BLOCKED" || person.paymentRefusedAt
                 ? "Add a working card to the business this number bills to (Meta → Billing & payments)."
-                : null;
+                : again
+                  ? `On ${first}'s phone, open WhatsApp Business: Settings → Account → Business Platform → Disconnect Account. Then press Connect again, scan the code with that phone, and leave “Share chat history” on.`
+                  : null;
           return (
             <li key={person.employeeId}>
               <div className="ws-person">
@@ -218,14 +216,14 @@ export function WhatsAppSetupPanel({ business }: { business: BusinessSlug }) {
                 ))}
               </ul>
               {fix ? <p className="ws-fix">{fix}</p> : null}
-              {!person.connected && setup.signup?.configured ? (
+              {(!person.connected || again) && setup.signup?.configured ? (
                 <button
                   type="button"
                   className="team-remove alt ws-connect"
                   disabled={connecting !== null}
                   onClick={() => void connectFor(person)}
                 >
-                  {connecting === person.employeeId ? "Waiting for Meta…" : "Connect WhatsApp"}
+                  {connecting === person.employeeId ? "Waiting for Meta…" : again ? "Connect again" : "Connect WhatsApp"}
                 </button>
               ) : null}
               {connectNote?.employeeId === person.employeeId ? (

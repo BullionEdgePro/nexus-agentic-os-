@@ -375,6 +375,7 @@ export interface BusinessMailbox {
   lastSyncedAt: string | null;
   lastError: string | null;
   connectedAt: string;
+  broughtIn: SocialConnection["broughtIn"];
 }
 
 export function getBusinessMailboxes(): Promise<{ mailboxes: BusinessMailbox[] }> {
@@ -3968,7 +3969,9 @@ export interface WhatsAppSetupPerson {
   canSend: string | null;
   problem: string | null;
   paymentRefusedAt: string | null;
-  history: { state: string; imported: number } | null;
+  history: WhatsAppHistoryStatus | null;
+  /** Why the number has to be connected again, in words. Null while it works. */
+  lineProblem: string | null;
   onMainBusiness: boolean | null;
 }
 
@@ -4173,6 +4176,8 @@ export interface SocialConnection {
   connectedAt: string;
   lastSyncedAt: string | null;
   lastError: string | null;
+  /** What came in from before it was connected (24 Dec 2026). Null until read. */
+  broughtIn: { messages: number; oldest: string | null; done: boolean } | null;
   usable: boolean;
 }
 
@@ -4294,8 +4299,12 @@ export interface WhatsAppHistoryStatus {
   state: "requested" | "importing" | "done" | "declined" | "refused";
   requestedAt: string | null;
   progress: number;
+  /** Counted from the chats themselves (24 Dec 2026), and the oldest of them. */
   imported: number;
   chats: number;
+  oldest: string | null;
+  /** Asked for, or half in, and then nothing for a day. */
+  stalled: boolean;
   error: string | null;
   updatedAt: string;
 }

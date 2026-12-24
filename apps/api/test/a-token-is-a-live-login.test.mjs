@@ -309,10 +309,15 @@ test("refreshing never writes null over the refresh token", () => {
   assert.ok(!/refresh_token_enc/.test(fn.slice(0, fn.indexOf("\n}"))), "the refresh token is being rewritten");
 });
 
-test("the panel says what Gmail will never read", () => {
-  // "Connect Gmail" reads as handing over a whole mailbox. It has to be
-  // corrected before somebody clicks, not after.
-  assert.match(ROUTE, /never lists your inbox/i);
+test("the panel says what Gmail brings in, what it leaves, and who can read it", () => {
+  // "Connect Gmail" is handing over a mailbox. What comes of it has to be said
+  // before somebody clicks, not after. Until 24 Dec 2026 this said only mail from
+  // customers on file was read, which had not been so since 30 September.
+  const gmail = ROUTE.slice(ROUTE.indexOf('id: "gmail"'), ROUTE.indexOf('id: "imap"'));
+  assert.match(gmail, /every new email a person sends you/);
+  assert.match(gmail, /only with customers already on file/);
+  assert.match(gmail, /admin can read what comes in/);
+  assert.doesNotMatch(ROUTE, /never lists your inbox|only for addresses already in your client book/i);
   assert.match(PANEL, /gmail\.cannot/);
 });
 

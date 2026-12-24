@@ -333,6 +333,25 @@ export async function importHistoryThread(
 }
 
 /**
+ * The old chats that came in with each WhatsApp number of a business: how many,
+ * and how far back. Counted from the messages, never from a running total
+ * (24 Dec 2026: Meta sends one chat in several pieces, and a screen said 173
+ * chats where there were 93).
+ */
+export async function pastChatsByNumber(
+  organizationId: string
+): Promise<Map<string, { messages: number; chats: number; oldest: string }>> {
+  const { rows } = await getPool().query<{ phone_number_id: string; messages: number; chats: number; oldest: Date }>(
+    `select c.phone_number_id, count(*)::int as messages, count(distinct c.id)::int as chats, min(m.created_at) as oldest
+       from messages m join conversations c on c.id = m.conversation_id
+      where m.organization_id = $1 and m.raw_payload ? 'history_context' and c.phone_number_id is not null
+      group by c.phone_number_id`,
+    [organizationId]
+  );
+  return new Map(rows.map((r) => [r.phone_number_id, { messages: r.messages, chats: r.chats, oldest: r.oldest.toISOString() }]));
+}
+
+/**
  * Which of these contacts wrote to this number recently enough to be messaged
  * in free text (29 Oct 2026).
  *

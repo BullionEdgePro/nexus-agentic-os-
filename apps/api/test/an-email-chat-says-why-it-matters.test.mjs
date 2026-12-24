@@ -31,7 +31,8 @@ test("a new email from a person is scored as it arrives; platform mail is not", 
   const store = SYNC.slice(SYNC.indexOf("async function storeInboxMail"));
   assert.ok(SYNC.indexOf("async function storeInboxMail") >= 0, "the mail store exists");
   const body = store.slice(0, store.indexOf("\n}\n"));
-  assert.match(body, /if \(inserted && !isPlatformSender\(fromEmail\)\)/);
+  // Nor is one from before the mailbox was connected (24 Dec 2026).
+  assert.match(body, /if \(inserted && !m\.old && !isPlatformSender\(fromEmail\)\)/);
   assert.match(body, /scoreLead\(\{ text: fresh/);
   assert.match(body, /recordLeadAssessment\(/);
 });

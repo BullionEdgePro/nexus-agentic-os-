@@ -1,5 +1,5 @@
 import { env } from "../config/env.js";
-import { isolated, whatsappSendTokenForNumber } from "@nexus/db";
+import { isolated, recordLineCheck, whatsappSendTokenForNumber } from "@nexus/db";
 import { isBusinessScopedUserId } from "@nexus/shared";
 import { logger } from "./logger.js";
 
@@ -28,16 +28,70 @@ function addressee(waId: string): { to: string } | { recipient: string } {
  * and a genuine coexistence send that ends up on the wrong token simply fails at
  * Meta and surfaces as "reconnect", which is better than refusing every send.
  */
-async function bearerFor(phoneNumberId: string): Promise<string> {
+async function ownKey(phoneNumberId: string): Promise<string | null> {
   try {
     // Isolated (final review, 3 Nov 2026): a failed lookup is caught below, and
     // inside a send's transaction it used to leave every later record refused.
-    const token = await isolated(() => whatsappSendTokenForNumber(phoneNumberId));
-    if (token) return token;
+    return await isolated(() => whatsappSendTokenForNumber(phoneNumberId));
   } catch (err) {
     logger.warn({ err, phoneNumberId }, "Could not resolve a per-number send token; using the shared token");
+    return null;
   }
-  return env.metaAccessToken;
+}
+
+/** What a person reads on their own connection when their line has gone (24 Dec 2026). */
+const KEY_REFUSED = "WhatsApp no longer accepts the key this number was connected with. Connect it again.";
+const LINE_GONE = "WhatsApp says this number is no longer connected to Nexus. Connect it again.";
+
+/**
+ * Ask Meta something about one number, with that number's key.
+ *
+ * A number's own key dies: after 60 days, or when its owner changes their
+ * Facebook password (24 Dec 2026: one had been dead for six days). When Meta
+ * says the KEY is no good, and only then, the same thing is asked once more
+ * with the platform's, which can send from every number shared with it. Any
+ * other refusal is final: a message must never go out twice. That person's
+ * connection says so either way, for them to connect it again.
+ */
+async function askMeta(phoneNumberId: string, url: string, init: RequestInit = {}, givenKey?: string): Promise<Response> {
+  const own = givenKey ?? (await ownKey(phoneNumberId));
+  const ask = (key: string) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${key}` } });
+  const first = await ask(own ?? env.metaAccessToken);
+  if (!own || first.ok || (await refusal(first)) !== KEY_REFUSED) return first;
+  await noteLine(phoneNumberId, KEY_REFUSED);
+  const second = await ask(env.metaAccessToken);
+  return second.ok ? second : first;
+}
+
+/** Whether Meta's answer means the line itself has to be connected again. Null for any other refusal. */
+async function refusal(response: Response): Promise<string | null> {
+  if (response.status === 401) return KEY_REFUSED;
+  const said = (await response.clone().json().catch(() => null)) as { error?: { code?: number; error_subcode?: number } } | null;
+  if (said?.error?.code === 190) return KEY_REFUSED;
+  // "Object does not exist, or missing permissions": the number was taken back.
+  return said?.error?.code === 100 && said.error.error_subcode === 33 ? LINE_GONE : null;
+}
+
+async function noteLine(phoneNumberId: string, problem: string | null): Promise<void> {
+  // Isolated: a send must not fail over the note about it.
+  await isolated(() => recordLineCheck(phoneNumberId, problem)).catch((err) =>
+    logger.warn({ err, phoneNumberId }, "Could not note what WhatsApp said about a line")
+  );
+}
+
+/**
+ * Ask whether WhatsApp still lets Nexus use a connected number, and note it on
+ * the connection. No answer at all is not an answer: nothing is noted.
+ */
+export async function checkLine(phoneNumberId: string): Promise<void> {
+  const own = await ownKey(phoneNumberId);
+  if (!own) return;
+  const response = await fetch(`https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}?fields=id`, {
+    headers: { Authorization: `Bearer ${own}` },
+  }).catch(() => null);
+  if (!response) return;
+  const problem = response.ok ? null : await refusal(response);
+  if (response.ok || problem) await noteLine(phoneNumberId, problem);
 }
 
 /**
@@ -68,12 +122,9 @@ export async function sendWhatsAppText(
   body: string
 ): Promise<SentMessageId> {
   const url = `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}/messages`;
-  const response = await fetch(url, {
+  const response = await askMeta(phoneNumberId, url, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${await bearerFor(phoneNumberId)}`,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       messaging_product: "whatsapp",
       ...addressee(toWaId),
@@ -102,12 +153,9 @@ export async function sendWhatsAppTemplate(
   bodyParams: string[] = []
 ): Promise<SentMessageId> {
   const url = `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}/messages`;
-  const response = await fetch(url, {
+  const response = await askMeta(phoneNumberId, url, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${await bearerFor(phoneNumberId)}`,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       messaging_product: "whatsapp",
       ...addressee(toWaId),
@@ -519,9 +567,9 @@ export async function readNumberStanding(
   phoneNumberId: string
 ): Promise<{ tier: string | null; dailyLimit: number | null; quality: string | null } | null> {
   try {
-    const response = await fetch(
-      `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}?fields=quality_rating,messaging_limit_tier`,
-      { headers: { Authorization: `Bearer ${await bearerFor(phoneNumberId)}` } }
+    const response = await askMeta(
+      phoneNumberId,
+      `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}?fields=quality_rating,messaging_limit_tier`
     );
     if (!response.ok) return null;
     const json = (await response.json()) as { quality_rating?: string; messaging_limit_tier?: string };
@@ -601,17 +649,14 @@ export async function downloadWhatsAppMedia(
   phoneNumberId: string,
   mediaId: string
 ): Promise<{ bytes: ArrayBuffer; mimeType: string } | null> {
-  const token = await bearerFor(phoneNumberId);
-  const meta = await fetch(`https://graph.facebook.com/${env.metaGraphApiVersion}/${mediaId}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const meta = await askMeta(phoneNumberId, `https://graph.facebook.com/${env.metaGraphApiVersion}/${mediaId}`);
   if (!meta.ok) {
     logger.warn({ mediaId, status: meta.status }, "Could not resolve a customer's attachment on Meta");
     return null;
   }
   const info = (await meta.json()) as { url?: string; mime_type?: string };
   if (!info.url) return null;
-  const file = await fetch(info.url, { headers: { Authorization: `Bearer ${token}` } });
+  const file = await askMeta(phoneNumberId, info.url);
   if (!file.ok) {
     logger.warn({ mediaId, status: file.status }, "Could not download a customer's attachment from Meta");
     return null;
@@ -637,14 +682,16 @@ export async function requestSmbAppData(
   accessToken?: string
 ): Promise<{ ok: true; requestId: string | null } | { ok: false; error: string }> {
   try {
-    const response = await fetch(`https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}/smb_app_data`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken ?? (await bearerFor(phoneNumberId))}`,
-        "Content-Type": "application/json",
+    const response = await askMeta(
+      phoneNumberId,
+      `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}/smb_app_data`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", sync_type: syncType }),
       },
-      body: JSON.stringify({ messaging_product: "whatsapp", sync_type: syncType }),
-    });
+      accessToken
+    );
     const payload = (await response.json().catch(() => ({}))) as {
       request_id?: string;
       error?: { message?: string; error_user_msg?: string; code?: number };
@@ -686,9 +733,9 @@ export interface SendingHealth {
  */
 export async function readSendingHealth(phoneNumberId: string): Promise<SendingHealth | null> {
   try {
-    const response = await fetch(
-      `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}?fields=health_status`,
-      { headers: { Authorization: `Bearer ${await bearerFor(phoneNumberId)}` } }
+    const response = await askMeta(
+      phoneNumberId,
+      `https://graph.facebook.com/${env.metaGraphApiVersion}/${phoneNumberId}?fields=health_status`
     );
     if (!response.ok) return null;
     const json = (await response.json()) as {

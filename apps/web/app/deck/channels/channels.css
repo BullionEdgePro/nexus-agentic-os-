@@ -84,6 +84,7 @@
 .deck-root .mb-state b { color: var(--ink); }
 .deck-root .mb-state .bad { color: var(--crit); }
 .deck-root .mb-state .ok { color: var(--good); }
+.deck-root .mb-old { display: block; margin-top: 2px; }
 .deck-root .mb-form { grid-column: 1 / -1; display: grid; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--hairline); }
 .deck-root .mb-fields { display: flex; flex-wrap: wrap; gap: 8px; }
 .deck-root .mb-fields input {

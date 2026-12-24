@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { launchWhatsAppSignup, SignupStopped } from "@/lib/whatsapp-signup";
+import { broughtInSaid, pastChatsSaid } from "@/lib/old-chats";
 import { UnheldNumbers } from "./unheld-numbers";
 import { useFocusBusiness } from "@/lib/focus-business";
 import {
@@ -261,16 +262,16 @@ export function ConnectionsPanel() {
 
           <p className="cnx-offers">{gmail.offers}</p>
           {/* The most important line on this screen. A mailbox holds a person's
-              bank, their doctor, their arguments — and "connect Gmail" reads as
-              handing all of it over. It does not, and that has to be said
-              before anybody clicks, not after. */}
+              bank, their doctor, their arguments. What comes in, and that the
+              admin can read it, is said before anybody clicks, not after. */}
           <p className="cnx-cannot">{gmail.cannot}</p>
 
           {!gmail.configured ? <p className="cnx-needs">Not set up on this server yet. {gmail.needs}</p> : null}
           {mailbox && !mailbox.usable ? (
             <p className="cnx-needs">The stored sign-in can no longer be read — connect it again.</p>
           ) : null}
-          {mailbox?.lastError ? <p className="cnx-needs">Last read failed: {mailbox.lastError}</p> : null}
+          {mailbox?.lastError ? <p className="cnx-needs">{mailbox.lastError}</p> : null}
+          <BroughtIn connection={mailbox} one="email" />
 
           {mail?.note ? <p className="cnx-note">{mail.note}</p> : null}
 
@@ -427,6 +428,8 @@ function MetaConnectCard({
       {connection && !connection.usable ? (
         <p className="cnx-needs">The stored sign-in can no longer be read — reconnect it.</p>
       ) : null}
+      {connection?.lastError ? <p className="cnx-needs">{connection.lastError}</p> : null}
+      <BroughtIn connection={connection} one="message" />
       {provider.needs ? <p className="cnx-needs">{provider.needs}</p> : null}
     </div>
   );
@@ -451,7 +454,7 @@ function MetaConnectCard({
  * server without them it reads as "not enabled yet" rather than failing when
  * clicked.
  */
-function WhatsAppCard({
+export function WhatsAppCard({
   provider,
   connection,
   busy,
@@ -477,6 +480,26 @@ function WhatsAppCard({
       .catch(() => setMainBusiness(null));
   }, []);
 
+  const connect = async () => {
+    setBusy(true);
+    onError("");
+    try {
+      const result = await launchWhatsAppSignup(provider);
+      const connected = await connectWhatsAppCoexistence(result);
+      onNotice(`WhatsApp connected — ${connected.number}. Messages to it now appear in your conversations.`);
+      setBusinessWarning(connected.businessWarning ?? null);
+      await onChange();
+    } catch (err) {
+      // Meta's window says what happened in its own words (5 Nov 2026).
+      onError(err instanceof SignupStopped ? err.message : readableError(err, "WhatsApp could not be connected."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const again = provider.configured ? <ConnectAgain busy={busy} onConnect={() => void connect()} /> : null;
+  /** The line itself has gone: until it is connected again, nothing else here matters. */
+  const gone = connection !== null && (!connection.usable || connection.lastError !== null);
+
   return (
     <div className="cnx-card">
       <div className="cnx-head">
@@ -499,27 +522,7 @@ function WhatsAppCard({
             Disconnect
           </button>
         ) : provider.configured ? (
-          <button
-            type="button"
-            className="cnx-go"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              onError("");
-              try {
-                const result = await launchWhatsAppSignup(provider);
-                const connected = await connectWhatsAppCoexistence(result);
-                onNotice(`WhatsApp connected — ${connected.number}. Messages to it now appear in your conversations.`);
-                setBusinessWarning(connected.businessWarning ?? null);
-                await onChange();
-              } catch (err) {
-                // Meta's window says what happened in its own words (5 Nov 2026).
-                onError(err instanceof SignupStopped ? err.message : readableError(err, "WhatsApp could not be connected."));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
+          <button type="button" className="cnx-go" disabled={busy} onClick={() => void connect()}>
             Connect WhatsApp
           </button>
         ) : null}
@@ -534,10 +537,11 @@ function WhatsAppCard({
       {connection && !connection.usable ? (
         <p className="cnx-needs">The stored connection can no longer be read — connect it again.</p>
       ) : null}
-      {connection?.lastError ? <p className="cnx-needs">Last sync failed: {connection.lastError}</p> : null}
+      {connection?.lastError ? <p className="cnx-needs">{connection.lastError}</p> : null}
+      {gone ? again : null}
       {businessWarning ? <p className="cnx-needs">{businessWarning}</p> : null}
       {connection ? (
-        <WhatsAppHistory />
+        <WhatsAppHistory connectedAt={connection.connectedAt} again={gone ? null : again} />
       ) : provider.configured ? (
         <>
           {mainBusiness ? (
@@ -557,86 +561,119 @@ function WhatsAppCard({
 }
 
 /**
+ * Connecting a number once more: the only way back for a key that has run out or
+ * a number that was disconnected, and the only way to old chats WhatsApp has not
+ * sent, which it does once per connection. The phone goes first.
+ */
+function ConnectAgain({ busy, onConnect }: { busy: boolean; onConnect: () => void }) {
+  return (
+    <div className="cnx-again">
+      <ol>
+        <li>
+          On your phone, open WhatsApp Business: Settings → Account → Business Platform → <b>Disconnect Account</b>.
+        </li>
+        <li>
+          Press <b>Connect again</b> here, and scan the code with that phone.
+        </li>
+        <li>
+          When WhatsApp asks, leave <b>Share chat history</b> on. Your chats of the last 6 months then come in.
+        </li>
+      </ol>
+      <button type="button" className="cnx-go" disabled={busy} onClick={onConnect}>
+        Connect again
+      </button>
+    </div>
+  );
+}
+
+/** Old mail, or old Facebook and Instagram messages, that a connection brought in. */
+function BroughtIn({ connection, one }: { connection: SocialConnection | null; one: "email" | "message" }) {
+  const said = broughtInSaid(connection?.broughtIn ?? null, one);
+  return said ? <p className="cnx-note">{said}</p> : null;
+}
+
+const A_DAY = 24 * 60 * 60_000;
+
+/** Meta takes the question only within a day of connecting, so it is offered only then. */
+export function PastChats({
+  status,
+  connectedAt,
+  now,
+  asking,
+  onAsk,
+  again,
+}: {
+  status: WhatsAppHistoryStatus | null;
+  connectedAt: string;
+  now: number;
+  asking: boolean;
+  onAsk: () => void;
+  again?: ReactNode;
+}) {
+  const said = pastChatsSaid(status);
+  const missing = said.state === "none" || said.state === "part";
+  const canAsk = (!status || status.state === "refused") && now - Date.parse(connectedAt) < A_DAY;
+  return (
+    <div className="cnx-history">
+      <strong>Your chat history</strong>
+      <p className={missing ? "cnx-needs" : "cnx-offers"}>
+        {said.text}
+        {said.state === "in" && status?.imported ? " They are filed as closed, so they do not crowd your queue." : ""}
+      </p>
+      {canAsk ? (
+        <button type="button" className="cnx-go" disabled={asking} onClick={onAsk}>
+          {asking ? "Asking WhatsApp…" : status ? "Ask WhatsApp again" : "Ask WhatsApp for my past chats"}
+        </button>
+      ) : missing ? (
+        again
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * The staff member's past chats, brought in from their WhatsApp Business app
  * (28 Oct 2026). Said in every state, because "my old chats are missing" has
  * three different answers and only one of them is "wait".
  */
-function WhatsAppHistory() {
+function WhatsAppHistory({ connectedAt, again }: { connectedAt: string; again: ReactNode }) {
   const [status, setStatus] = useState<WhatsAppHistoryStatus | null | undefined>(undefined);
   const [asking, setAsking] = useState(false);
 
+  // Read again when the number is connected again: that asks for them again.
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       const result = await getWhatsAppHistory().catch(() => null);
-      if (cancelled) return;
-      setStatus(result?.status ?? null);
+      // Not read is not the same as not there: nothing is said.
+      if (cancelled || !result) return;
+      setStatus(result.status);
       // Keep the count moving while chunks are still arriving.
-      if (result?.status && (result.status.state === "requested" || result.status.state === "importing")) {
-        timer = setTimeout(load, 10_000);
-      }
+      if (pastChatsSaid(result.status).state === "coming") timer = setTimeout(load, 10_000);
     };
     void load();
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [connectedAt]);
 
   if (status === undefined) return null;
-
-  const reconnect = (
-    <>
-      To bring them in: on your phone open WhatsApp Business → Settings → Account → Business Platform and
-      disconnect Nexus, then press Connect WhatsApp here again and leave <b>Share chat history</b> on.
-    </>
-  );
-
-  let line: ReactNode;
-  if (!status) {
-    line = <>Your past chats from before you connected have not been imported.</>;
-  } else if (status.state === "requested") {
-    line = <>Asked WhatsApp for your past chats. They usually start arriving within a few minutes.</>;
-  } else if (status.state === "importing") {
-    line = (
-      <>
-        Importing your past chats — {status.progress}% · {status.imported} messages in {status.chats} chats so far.
-      </>
-    );
-  } else if (status.state === "done") {
-    line = (
-      <>
-        Your past chats are in: {status.imported} messages in {status.chats} chats. They are filed as resolved in your
-        conversations, so they do not crowd your queue.
-      </>
-    );
-  } else if (status.state === "declined") {
-    line = <>Chat history sharing was switched off when you connected, so WhatsApp sent none. {reconnect}</>;
-  } else {
-    line = <>WhatsApp would not send your past chats now — it only does within 24 hours of connecting. {reconnect}</>;
-  }
-
   return (
-    <div className="cnx-history">
-      <strong>Your chat history</strong>
-      <p className={status?.state === "declined" || status?.state === "refused" ? "cnx-needs" : "cnx-offers"}>{line}</p>
-      {!status || status.state === "refused" ? (
-        <button
-          type="button"
-          className="cnx-go"
-          disabled={asking}
-          onClick={async () => {
-            setAsking(true);
-            const result = await requestWhatsAppHistory().catch(() => null);
-            setStatus(result?.status ?? null);
-            setAsking(false);
-          }}
-        >
-          {asking ? "Asking WhatsApp…" : "Ask WhatsApp for my past chats"}
-        </button>
-      ) : null}
-    </div>
+    <PastChats
+      status={status}
+      connectedAt={connectedAt}
+      now={Date.now()}
+      asking={asking}
+      again={again}
+      onAsk={async () => {
+        setAsking(true);
+        const result = await requestWhatsAppHistory().catch(() => null);
+        if (result) setStatus(result.status);
+        setAsking(false);
+      }}
+    />
   );
 }
 
@@ -696,9 +733,8 @@ function BusinessEmailCard({
       {connection && !connection.usable ? (
         <p className="cnx-needs">The stored sign-in can no longer be read — connect it again.</p>
       ) : null}
-      {connection?.lastError ? (
-        <p className="cnx-needs">Last sync failed: {connection.lastError}</p>
-      ) : null}
+      {connection?.lastError ? <p className="cnx-needs">{connection.lastError}</p> : null}
+      <BroughtIn connection={connection} one="email" />
 
       {!connection ? (
         <form

@@ -44,12 +44,11 @@ test("sender name and address are read from a From header", () => {
   assert.equal(senderName("ada@example.com"), null);
 });
 
-test("the sync reads recent mail, not only customers already on file", () => {
+test("the sync reads all recent mail, not only customers already on file", () => {
   assert.ok(!/clientContactsWithEmail/.test(SYNC), "the on-file-only lookup is gone from the sync");
-  assert.match(SYNC, /fetchRecentMailImap\(credential\.email, credential\.password, \{ sinceDays: 3, limit: 40 \}\)/);
-  assert.match(SYNC, /fetchRecentInboxMailFull\(accessToken, 40\)/);
+  assert.match(SYNC, /if \(!isOld\(h, mark\)\) return true;/, "everything since the mailbox was last read");
   const store = SYNC.slice(SYNC.indexOf("async function storeInboxMail("));
-  const loop = store.slice(0, store.indexOf("return { newMessages, threads: touched.size, skippedAutomated };"));
+  const loop = store.slice(0, store.indexOf("return { newMessages, conversations: [...touched], skippedAutomated };"));
   assert.match(loop, /if \(!fromEmail \|\| fromEmail === ownerAddress\) continue;/);
   assert.match(loop, /if \(m\.automated\) \{/);
   assert.match(loop, /findOrCreateEmailContact\(/);
@@ -58,7 +57,7 @@ test("the sync reads recent mail, not only customers already on file", () => {
 test("a new sender becomes a customer with their address saved for replies", () => {
   const fn = DB.slice(DB.indexOf("export async function findOrCreateEmailContact("));
   assert.match(fn, /lower\(ct\.attributes->>'email'\) = \$2/, "a customer already on file with that address is reused");
-  assert.match(fn, /values \(\$1, 'email', \$2, \$3, jsonb_build_object\('email', \$2::text\), \$4::uuid, now\(\)\)/);
+  assert.match(fn, /values \(\$1, 'email', \$2, \$3, jsonb_build_object\('email', \$2::text\), \$4::uuid, coalesce\(\$5::timestamptz, now\(\)\)\)/);
   assert.match(fn, /on conflict \(organization_id, channel, external_id\) where external_id is not null/);
 });
 
