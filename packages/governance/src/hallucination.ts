@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { HallucinationRisk } from "@nexus/shared";
+import { JUDGE_UNAVAILABLE, type HallucinationRisk } from "@nexus/shared";
 
 let client: Anthropic | undefined;
 function getClient(): Anthropic {
@@ -58,14 +58,7 @@ export interface HallucinationCheckInput {
   businessFacts?: string;
 }
 
-/**
- * Marker written into the notes when the judge could not be reached.
- *
- * Exported and matched on rather than re-typed as a string literal in two
- * places: an operator that searches for text a developer might reword is an
- * operator that goes quiet the day somebody improves the wording.
- */
-export const JUDGE_UNAVAILABLE = "GOVERNANCE JUDGE UNAVAILABLE —";
+export { JUDGE_UNAVAILABLE };
 
 export interface HallucinationCheckResult {
   risk: HallucinationRisk;

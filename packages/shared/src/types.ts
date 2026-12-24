@@ -448,6 +448,16 @@ export interface InboxSocketEvent {
 
 export type HallucinationRisk = "low" | "medium" | "high";
 
+/**
+ * Written into an evaluation's notes when the safety checker's model could not
+ * be reached: the reply is then stored as "medium" with nobody having read it.
+ *
+ * One constant, matched on rather than typed again, by the alert that watches
+ * for it and by the page that counts real checks: a search for text somebody
+ * might reword goes quiet the day they do.
+ */
+export const JUDGE_UNAVAILABLE = "GOVERNANCE JUDGE UNAVAILABLE —";
+
 export interface GovernanceEvaluation {
   piiFlagged: boolean;
   hallucinationRisk: HallucinationRisk;

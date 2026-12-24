@@ -1,7 +1,7 @@
 import { inJurisPrimeFamily } from "./desks/index.js";
 import { businessDay } from "./business-day.js";
-import { MIN_ACTIVE_DAYS, MIN_HISTORY_DAYS } from "./forecast.js";
-import { isJobStalled, type ScheduledJob } from "./schedule.js";
+import { MIN_ACTIVE_DAYS, MIN_BACKTEST_DAYS, MIN_HISTORY_DAYS } from "./forecast.js";
+import { isJobStalled, knowledgeRefreshBoundHours, type ScheduledJob } from "./schedule.js";
 import { BUSINESSES_WITH_WORKFLOW } from "./workflows/index.js";
 
 /**
@@ -54,7 +54,13 @@ export type AiTeamWork = { recent: number; all: number; lastAt: string | null; b
 /** One piece of work, as codes: the words are made here. */
 export type AiTeamMoment = { at: string; code: string; detail?: string | null };
 export type AiTeamBeat = { lastFinishedAt: string | null; lastErrorAt: string | null };
-export type AiTeamCheck = { kind: string; ok: boolean | null; ranAt: string; ms: number | null; until: string | null };
+/** One website check. It passed (`ok`) only when Business HQ has no warning about it; `problem` is that warning. */
+export type AiTeamCheck = {
+  kind: string; ok: boolean | null; ranAt: string;
+  ms: number | null; until: string | null; score: number | null; problem: string | null;
+};
+/** This business's own Bayut key. The sync runs for every business, so its heartbeat says nothing about one. */
+export type AiTeamBayutKey = "none" | "unchecked" | "working" | "unreachable" | "refused";
 
 /** What the database read brings, for ONE business. */
 export type AiTeamCounts = {
@@ -74,7 +80,8 @@ export type AiTeamCounts = {
   work: Partial<Record<AiAgentKey, AiTeamWork | null>>;
   latest: Partial<Record<AiAgentKey, AiTeamMoment[]>>;
   beats: Partial<Record<ScheduledJob, AiTeamBeat>>;
-  judged: { low: number; medium: number; high: number; personal: number };
+  /** `missed`: replies of the last 24 hours the checker's model never read. They are in none of the others. */
+  judged: { low: number; medium: number; high: number; personal: number; missed: number };
   notes: number;
   rules: { on: number; waiting: number };
   knowledge: { pages: number; passages: number; failing: number; lastCheckedAt: string | null };
@@ -83,6 +90,7 @@ export type AiTeamCounts = {
   checks: AiTeamCheck[];
   forecast: { next: { day: string; predicted: number; low: number; high: number } | null; scored: number; inRange: number };
   portals: { portal: string; live: number; refused: number }[];
+  bayutKey: AiTeamBayutKey;
 };
 
 /** A small chart of the agent's own kind of work, besides its thirty daily bars. */
@@ -199,7 +207,7 @@ const PROFILES: Record<AiAgentKey, Profile> = {
     name: "Knowledge reader", kind: "ai", crew: "watch", rhythm: "Every 6 hours",
     role: "Reads the business's web pages and files, so the AI answers from real facts.",
     never: "Never reads private chats.",
-    unit: ["page read", "pages read"], href: "/deck/knowledge", model: "gemini-embedding-001", noDays: true,
+    unit: ["page checked", "pages checked"], href: "/deck/knowledge", model: "gemini-embedding-001", noDays: true,
   },
   learning: {
     name: "Rule learner", kind: "ai", crew: "watch", rhythm: "Every night",
@@ -346,7 +354,7 @@ const alertFound = (kind: string) => ALERT[kind]?.[1] ?? spaced(kind);
 
 const CHECK: Record<string, string> = {
   http: "Website is up", tls: "Safe-site certificate", rdap: "Website name (domain)", dns: "Address book (DNS)",
-  seo: "Google can read it", speed: "Page speed", platform: "Hosting",
+  seo: "Ready for Google", speed: "Page speed", platform: "Hosting",
 };
 const portalName = (portal: string) => (portal === "bayut" ? "Bayut" : portal);
 const checkLabel = (kind: string) => CHECK[kind] ?? sentence(spaced(kind));
@@ -385,6 +393,8 @@ function say(key: AiAgentKey, m: AiTeamMoment): string {
         return `Would have ${would}. On watch, so nothing was ${sends ? "sent" : "changed"}.`;
       }
       if (m.code === "refused") return `Would have ${would}, but its safety rules said no.`;
+      if (m.code === "held") return "Put a quote on a file. It was not sent, so a person was asked.";
+      if (m.code === "unreached") return "Looked at a file and got no answer from the AI model. It tries again by itself.";
       if (m.code === "failed") return `Tried, and it did not go through: ${did.toLowerCase()}.`;
       return `${did}.`;
     }
@@ -395,7 +405,7 @@ function say(key: AiAgentKey, m: AiTeamMoment): string {
     case "bayut":
       return "Brought in an enquiry from Bayut.";
     case "knowledge":
-      return `Read ${plural(Number(detail) || 1, ["page", "pages"])} again.`;
+      return `Checked ${plural(Number(detail) || 1, ["page", "pages"])} for changes.`;
     case "learning":
       return "Suggested an answer rule.";
     case "watchtower":
@@ -454,6 +464,9 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
       return { state: "ready", why: last ? `Listening. Its last reply was ${last}.` : "Listening. Nobody has written to it yet." };
 
     case "judge":
+      if (c.judged.missed > 0) {
+        return { state: "trouble", why: `It could not check ${plural(c.judged.missed, ["AI reply", "AI replies"])} in the last 24 hours, because its model gave no answer.` };
+      }
       if (today) return { state: "working", why: `Its last check was ${last}.` };
       if (!c.line && c.deskMode !== "act") return line("It has nothing to check until the AI is talking to customers.");
       return { state: "ready", why: "It checks the next AI reply before it goes out." };
@@ -465,18 +478,23 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
 
     case "scorer":
       if (today) return { state: "working", why: `It scored its last message ${last}.` };
-      return { state: "ready", why: last ? `Nothing new to score. The last message was ${last}.` : "It scores the first message that comes in." };
+      return { state: "ready", why: last ? `Nothing new to score. It scored its last message ${last}.` : "It scores the first message that comes in." };
 
     case "assigner":
       if (!c.autoAssign) return { state: "off", why: "Switched off in the inbox settings, so staff take chats themselves." };
       if (today) return { state: "working", why: `It gave out its last chat ${last}.` };
-      return { state: "ready", why: "No chat is waiting for somebody." };
+      return { state: "ready", why: "It gives out the next new chat to somebody on shift." };
 
     case "desk": {
       if (c.deskMode === "off") return { state: "off", why: "Switched off on the Client Desk page." };
       const stopped = clock("juris-ai-desk", c);
       if (stopped) return stopped;
       const watch = c.deskMode === "watch";
+      // Its newest try got nowhere: whatever it decided before that is not how it is doing now.
+      const newest = c.latest.desk?.[0];
+      if (newest?.code === "unreached" && Date.parse(c.now) - Date.parse(newest.at) <= DAY_MS) {
+        return { state: "trouble", why: `The AI model gave it no answer ${since(newest.at, c.now)} ago. It tries again by itself.` };
+      }
       if (today) {
         return watch
           ? { state: "working", why: `On watch: it decided ${last}, and changes nothing.` }
@@ -484,7 +502,7 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
       }
       const looks = `${watch ? "On watch. It" : "It"} looked ${ranAgo("juris-ai-desk")} ago`;
       if (c.openFiles === 0) return { state: "ready", why: `${looks}: there are no client files on the desk yet.` };
-      return { state: "ready", why: `${looks}: ${plural(c.openFiles, ["open file", "open files"])}, nothing to do now.` };
+      return { state: "ready", why: `${looks}: ${plural(c.openFiles, ["open file", "open files"])}, nothing for it to do now.` };
     }
 
     case "reader":
@@ -499,12 +517,16 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
       if (today) return { state: "working", why: `Its last reminder was ${last}.` };
       return c.openFiles === 0
         ? { state: "ready", why: `It looked ${ranAgo("desk-followups")} ago: no client files to chase yet.` }
-        : { state: "ready", why: `It looked ${ranAgo("desk-followups")} ago: no file has gone quiet.` };
+        : { state: "ready", why: `It looked ${ranAgo("desk-followups")} ago: nothing new to chase.` };
     }
 
     case "bayut": {
+      if (c.bayutKey === "none") return { state: "waiting", why: "No Bayut key is saved, so nothing comes in. Add it in Portal settings on the Workflow board." };
+      if (c.bayutKey === "unchecked") return { state: "waiting", why: "The Bayut key has not been checked yet. Check it in Portal settings on the Workflow board." };
+      if (c.bayutKey === "refused") return { state: "trouble", why: "Bayut refused the key, so nothing comes in. Put in a new one in Portal settings on the Workflow board." };
       const stopped = clock("bayut-sync", c);
       if (stopped) return stopped;
+      if (c.bayutKey === "unreachable") return { state: "trouble", why: "It could not reach Bayut the last time it tried. It tries again by itself." };
       const live = Math.max(0, ...c.portals.map((p) => p.live));
       return { state: "working", why: `It checked ${ranAgo("bayut-sync")} ago. ${plural(live, ["unit is", "units are"])} live.` };
     }
@@ -514,15 +536,20 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
       const stopped = clock("knowledge-reindex", c);
       if (stopped) return stopped;
       if (c.knowledge.failing >= c.knowledge.pages) return { state: "trouble", why: "None of its pages can be read." };
+      // Its own pages, not the job: one run takes a few pages from every business in turn.
+      const checked = c.knowledge.lastCheckedAt;
+      if (!checked) return { state: "waiting", why: "Its pages are waiting for their first read." };
+      const hours = (Date.parse(c.now) - Date.parse(checked)) / 3600e3;
       const failing = c.knowledge.failing ? ` ${plural(c.knowledge.failing, ["page", "pages"])} could not be read.` : "";
-      return { state: "working", why: `It checked the pages ${ranAgo("knowledge-reindex")} ago.${failing}` };
+      if (hours > knowledgeRefreshBoundHours() * 2) return { state: "trouble", why: `It last checked a page ${since(checked, c.now)} ago. Every page is due once a day.${failing}` };
+      return { state: hours <= 24 ? "working" : "ready", why: `It last checked a page ${since(checked, c.now)} ago.${failing}` };
     }
 
     case "learning": {
       const stopped = clock("procedure-inference", c);
       if (stopped) return stopped;
       if (today) return { state: "working", why: `It suggested a rule ${last}.` };
-      if (!c.line) return line("It learns only from chats the AI finished by itself, and there are none lately.");
+      if (!c.line) return line("It learns only from chats the AI finished by itself, and no new one can start.");
       return { state: "ready", why: "It needs five good AI chats on one subject before it suggests a rule." };
     }
 
@@ -539,20 +566,27 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
       const stopped = clock("hq-checks", c);
       if (stopped) return stopped;
       if (c.checks.length === 0) return { state: "waiting", why: "It has not checked this business's website yet." };
-      const passed = c.checks.filter((x) => x.ok === true).length;
+      const newest = c.checks.map((x) => x.ranAt).sort().at(-1)!;
+      const when = `${since(newest, c.now)} ago`;
+      // The job may be on time and have missed this one website.
+      if (isJobStalled("hq-checks", new Date(newest), new Date(c.now), new Date(c.now))) {
+        return { state: "trouble", why: `It last checked this website ${when}. It should do so every morning.` };
+      }
+      const passed = `${c.checks.filter((x) => x.ok === true).length} of ${c.checks.length} checks passed`;
       const up = c.checks.find((x) => x.kind === "http");
-      if (up?.ok === false) return { state: "working", why: `The website did not answer this morning. ${passed} of ${c.checks.length} checks passed.` };
-      return { state: "working", why: `${passed} of ${c.checks.length} checks passed this morning.` };
+      if (up?.ok === false) return { state: "working", why: `The website did not answer ${when}. ${passed}.` };
+      return { state: "working", why: `${passed} ${when}.` };
     }
 
     case "forecaster": {
       const stopped = clock("forecast-cycle", c);
       if (stopped) return stopped;
-      if (!c.forecast.next && !(w?.recent ?? 0)) {
-        return { state: "waiting", need: "history", why: `It needs ${MIN_HISTORY_DAYS} days of chats, with customers on ${MIN_ACTIVE_DAYS} of them, before it may forecast.` };
-      }
       const next = c.forecast.next;
-      if (!next) return { state: "ready", why: "It makes its next forecast tonight." };
+      if (!next) {
+        // Enough days to see each weekday four times, and as many again as it must first be tested on.
+        const days = MIN_HISTORY_DAYS + MIN_BACKTEST_DAYS;
+        return { state: "waiting", need: "history", why: `It needs ${days} days of chats, with customers on ${MIN_ACTIVE_DAYS} of them, before it may forecast.` };
+      }
       return { state: "working", why: `It expects about ${plural(Math.round(next.predicted), ["chat", "chats"])} on ${longDay(next.day)}.` };
     }
 
@@ -633,9 +667,10 @@ function facts(key: AiAgentKey, c: AiTeamCounts): { label: string; value: string
         label: checkLabel(x.kind),
         value:
           x.ok === null ? "Could not be checked"
-          : !x.ok ? "Failed"
+          : !x.ok ? (x.problem ?? "Failed")
           : x.kind === "http" && x.ms ? `Yes, in ${n(x.ms)} ms`
           : x.until ? `Good until ${longDay(x.until)}`
+          : x.score !== null ? `${x.score} out of 100 on a phone`
           : "Passed",
       }));
     case "forecaster":

@@ -40,12 +40,21 @@ An agent is on a business's page when the business has it, or it has ever worked
 - off: switched off.
 - trouble: its schedule has stopped, or it is failing.
 
+A schedule that serves every business says nothing about one of them. So the listings sync
+answers for this business's own Bayut key, the knowledge reader for this business's own pages,
+and the website guard for this website's own last check.
+
 Work counts are records in the database, 30 days and ever, by Dubai day. No customer's name
 leaves the read: the feed says "Scored a message: high, wants to buy", never whose.
 
+Tried is not done. Left out of the counts: a reply the safety checker's model never read, a file
+the desk manager's model gave no answer on, a website check that could not run, and a document
+staff put in place of one the AI filed. A quote the send rules held back is told as "not sent".
+A website check has passed only when Business HQ has no warning about it, in Business HQ's words.
+
 On-demand helpers left no record until now. `ai_helper_uses` (migration 141) records a use:
 the business, which helper, when. Not who, not what they asked. Written after the helper has
-answered, and never able to fail the answer.
+answered, and never able to fail the answer or hold it back more than a second.
 
 ## The look
 

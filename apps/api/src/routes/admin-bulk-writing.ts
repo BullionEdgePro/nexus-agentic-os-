@@ -58,7 +58,7 @@ adminBulkWritingRoute.post("/:slug/write", async (c) => {
   };
   const result = await writeDrafts(request, business.voice);
   if (!result) return c.json({ error: AI_AWAY }, 503);
-  await countHelperUse(business.organizationId, "writer");
+  if (result.drafts.length) await countHelperUse(business.organizationId, "writer");
   // A declined brief comes back as a note to read, not as a draft (3 Nov 2026).
   return c.json({ drafts: result.drafts, note: result.note });
 });
@@ -81,8 +81,8 @@ adminBulkWritingRoute.post("/:slug/rewrite", async (c) => {
 
   const rewritten = await rewriteDraft(kind, text, change, business.voice, reason);
   if (!rewritten) return c.json({ error: AI_AWAY }, 503);
-  await countHelperUse(business.organizationId, "writer");
   // Declined: said as a sentence the page shows, never put in the editor.
   if (typeof rewritten === "object" && "note" in rewritten) return c.json({ error: rewritten.note }, 422);
+  await countHelperUse(business.organizationId, "writer");
   return c.json({ text: rewritten });
 });

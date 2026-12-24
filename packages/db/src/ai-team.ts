@@ -1,14 +1,18 @@
 import {
   AI_HELPERS,
   AI_TEAM_DAYS,
+  JUDGE_UNAVAILABLE,
   businessDay,
+  checkProblem,
   type AiAgentKey,
   type AiHelper,
+  type AiTeamBayutKey,
   type AiTeamBeat,
   type AiTeamCheck,
   type AiTeamCounts,
   type AiTeamMoment,
   type AiTeamWork,
+  type HqCheckState,
   type ScheduledJob,
 } from "@nexus/shared";
 import { acrossEveryBusiness, getPool, isolated, withAllTenants, withServingTenant, withTenant } from "./client.js";
@@ -34,6 +38,13 @@ import { latestHqChecks } from "./hq.js";
 const DAY_MS = 24 * 3600e3;
 const LATEST = 8;
 
+/** A document the reader filed itself: staff who swap in a better scan are named on theirs. What became of it later does not undo the work. */
+const FILED_BY_AI = `organization_id = $1 and label is not null and client_file_id is not null and uploaded_by_employee_id is null and uploaded_by_admin_id is null`;
+/** Enquiries the sync brought in, by its own form's code: a form somebody named "Bayut" is not its work, and nor are the past ones. */
+const FROM_BAYUT = `captured_leads l join lead_forms f on f.id = l.form_id where l.organization_id = $1 and f.code = 'bayut' and not l.from_history`;
+/** A reply the safety checker really read ($2 is its "my model was away" note). */
+const READ_BY_JUDGE = `coalesce(m.serving_organization_id, m.organization_id) = $1 and e.hallucination_risk is not null and strpos(coalesce(e.notes, ''), $2) = 0`;
+
 /** Every piece of work, as (agent, at): what this business may read as itself. $1 is the business. */
 const OWN_WORK = `
   select 'chat' as agent, m.created_at as at from messages m
@@ -44,21 +55,21 @@ const OWN_WORK = `
   union all select 'memory', updated_at from contact_memory where organization_id = $1
   -- 'employee_direct' is a lead a member of staff typed in, not one the scorer marked.
   union all select 'scorer', created_at from lead_assessments where serving_organization_id = $1 and source = 'inbound'
-  union all select 'desk', at from ai_desk_actions where organization_id = $1
-  union all select 'reader', created_at from customer_documents
-             where organization_id = $1 and label is not null and client_file_id is not null and removed_at is null
+  -- 'failed' is the model giving no answer, or the write not going through: tried, not done.
+  union all select 'desk', at from ai_desk_actions where organization_id = $1 and result <> 'failed'
+  union all select 'reader', created_at from customer_documents where ${FILED_BY_AI}
   union all select 'followups', created_at from desk_followups where organization_id = $1
-  union all select 'bayut', created_at from captured_leads where organization_id = $1 and source = 'Bayut' and not from_history
+  union all select 'bayut', l.created_at from ${FROM_BAYUT}
   union all select 'knowledge', last_checked_at from knowledge_sources where organization_id = $1 and last_checked_at is not null
   union all select 'learning', created_at from procedures where organization_id = $1 and source = 'inferred'
-  union all select 'guard', ran_at from hq_checks where organization_id = $1
+  union all select 'guard', ran_at from hq_checks where organization_id = $1 and ok is not null
   union all select 'forecaster', made_at from forecasts where organization_id = $1`;
 
-/** The same, for rows kept under the number's owner. */
+/** The same, for rows kept under the number's owner. $2 is JUDGE_UNAVAILABLE. */
 const SERVED_WORK = `
   select 'judge' as agent, e.evaluated_at as at from ai_message_evaluations e
     join messages m on m.id = e.message_id
-   where coalesce(m.serving_organization_id, m.organization_id) = $1 and e.hallucination_risk is not null
+   where ${READ_BY_JUDGE}
   union all select 'watchtower', f.first_seen_at from operator_findings f
              where coalesce(f.serving_organization_id, f.organization_id) = $1
   union all select 'assigner', v.created_at from conversation_events v
@@ -76,11 +87,31 @@ const COUNTED: AiAgentKey[] = [
 ];
 
 type DayRow = { agent: string; day: string; n: number; last: string };
+type LatestRow = { agent: string; at: string; code: string; detail: string | null };
 const iso = (v: unknown): string => new Date(v as string).toISOString();
+
+/** The first of the thirty Dubai days that every "30 days" on the page covers. */
+const firstDay = (now: Date): string => businessDay(now.getTime() - (AI_TEAM_DAYS - 1) * DAY_MS, "Asia/Dubai");
+
+/** A website check as the page tells it: passed only when Business HQ has no warning about it. */
+function websiteCheck(row: HqCheckState & { kind: string }, now: Date): AiTeamCheck {
+  const data = (row.data ?? {}) as Record<string, unknown>;
+  const problem = checkProblem(row.kind as Parameters<typeof checkProblem>[0], row, now);
+  const until = data.validTo ?? data.expiresAt;
+  return {
+    kind: row.kind,
+    ok: row.ok === null ? null : row.ok && problem === null,
+    ranAt: row.ranAt,
+    ms: typeof data.ms === "number" ? data.ms : null,
+    until: typeof until === "string" ? until : null,
+    score: typeof data.mobile === "number" ? data.mobile : null,
+    problem,
+  };
+}
 
 /** Rows of (agent, day, n) as each agent's thirty-day and all-time work. */
 function gather(rows: DayRow[], keys: readonly AiAgentKey[], now: Date): Partial<Record<AiAgentKey, AiTeamWork>> {
-  const first = businessDay(now.getTime() - (AI_TEAM_DAYS - 1) * DAY_MS, "Asia/Dubai");
+  const first = firstDay(now);
   const out: Partial<Record<AiAgentKey, AiTeamWork>> = {};
   for (const key of keys) out[key] = { recent: 0, all: 0, lastAt: null, byDay: {} };
   for (const r of rows) {
@@ -105,25 +136,23 @@ const OWN_LATEST = `
   union all (select 'memory', updated_at, 'note', null from contact_memory where organization_id = $1 order by updated_at desc limit ${LATEST})
   union all (select 'scorer', created_at, priority, category from lead_assessments
               where serving_organization_id = $1 and source = 'inbound' order by created_at desc limit ${LATEST})
-  union all (select 'desk', at, result, action from ai_desk_actions where organization_id = $1 order by at desc limit ${LATEST})
-  union all (select 'reader', created_at, 'label', label from customer_documents
-              where organization_id = $1 and label is not null and client_file_id is not null and removed_at is null order by created_at desc limit ${LATEST})
+  -- A quote the send rules held back is saved as done, with "sent": false.
+  union all (select 'desk', at, case when input->>'noAnswer' = 'true' then 'unreached'
+                                     when result = 'done' and input->>'sent' = 'false' then 'held' else result end, action
+               from ai_desk_actions where organization_id = $1 order by at desc limit ${LATEST})
+  union all (select 'reader', created_at, 'label', label from customer_documents where ${FILED_BY_AI} order by created_at desc limit ${LATEST})
   union all (select 'followups', created_at, kind, null from desk_followups where organization_id = $1 order by created_at desc limit ${LATEST})
-  union all (select 'bayut', created_at, 'enquiry', null from captured_leads
-              where organization_id = $1 and source = 'Bayut' and not from_history order by created_at desc limit ${LATEST})
+  union all (select 'bayut', l.created_at, 'enquiry', null from ${FROM_BAYUT} order by l.created_at desc limit ${LATEST})
   union all (select 'knowledge', max(last_checked_at), 'read', count(*)::text from knowledge_sources
               where organization_id = $1 and last_checked_at is not null group by date_trunc('hour', last_checked_at) order by 2 desc limit ${LATEST})
   union all (select 'learning', created_at, 'rule', null from procedures where organization_id = $1 and source = 'inferred' order by created_at desc limit ${LATEST})
-  union all (select 'guard', max(ran_at), 'morning', count(*) filter (where ok) || ' of ' || count(*) from hq_checks
-              where organization_id = $1 group by date_trunc('hour', ran_at) order by 2 desc limit ${LATEST})
   union all (select 'forecaster', max(made_at), 'run', count(*)::text from forecasts
               where organization_id = $1 group by date_trunc('hour', made_at) order by 2 desc limit ${LATEST})`;
 
 const SERVED_LATEST = `
   (select 'judge' as agent, e.evaluated_at as at, e.hallucination_risk as code, null::text as detail
      from ai_message_evaluations e join messages m on m.id = e.message_id
-    where coalesce(m.serving_organization_id, m.organization_id) = $1 and e.hallucination_risk is not null
-    order by e.evaluated_at desc limit ${LATEST})
+    where ${READ_BY_JUDGE} order by e.evaluated_at desc limit ${LATEST})
   union all (select 'watchtower', f.first_seen_at, 'found', f.operator from operator_findings f
               where coalesce(f.serving_organization_id, f.organization_id) = $1 order by f.first_seen_at desc limit ${LATEST})
   union all (select 'watchtower', f.resolved_at, 'solved', f.operator from operator_findings f
@@ -157,6 +186,23 @@ async function helperWork(organizationId: string, now: Date): Promise<{ work: Pa
   }
 }
 
+/** The website guard's newest runs, each as "passed of made" by the checks' own rule, on the day it was made. */
+async function guardRuns(organizationId: string, now: Date): Promise<LatestRow[]> {
+  const { rows } = await getPool().query<{ kind: string; ran_at: string; ok: boolean | null; data: unknown; error: string | null }>(
+    `select kind, ran_at, ok, data, error from hq_checks where organization_id = $1 and ran_at >= $2 order by ran_at desc`,
+    [organizationId, new Date(now.getTime() - (LATEST + 1) * DAY_MS).toISOString()]
+  );
+  const runs = new Map<string, AiTeamCheck[]>();
+  for (const r of rows) {
+    const check = websiteCheck({ kind: r.kind, ok: r.ok, data: r.data, error: r.error, ranAt: iso(r.ran_at) }, new Date(r.ran_at));
+    const hour = check.ranAt.slice(0, 13);
+    runs.set(hour, [...(runs.get(hour) ?? []), check]);
+  }
+  return [...runs.values()]
+    .slice(0, LATEST)
+    .map((run) => ({ agent: "guard", at: run[0]!.ranAt, code: "morning", detail: `${run.filter((c) => c.ok).length} of ${run.length}` }));
+}
+
 /** One business's AI agents, as figures; null when there is no such business. */
 export async function aiTeamCounts(organizationId: string, now: Date = new Date()): Promise<AiTeamCounts | null> {
   return withTenant(organizationId, async () => {
@@ -172,7 +218,8 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
     if (!org) return null;
 
     const own = await db.query<DayRow>(perDay(OWN_WORK), [organizationId]);
-    const ownLatest = await db.query<{ agent: string; at: string; code: string; detail: string | null }>(OWN_LATEST, [organizationId]);
+    const ownLatest = await db.query<LatestRow>(OWN_LATEST, [organizationId]);
+    const guard = await guardRuns(organizationId, now);
     const small = (
       await db.query(
         `select (select count(*)::int from client_files where organization_id = $1 and closed_at is null) as open_files,
@@ -191,7 +238,7 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
         [organizationId]
       )
     ).rows[0];
-    const since = new Date(now.getTime() - AI_TEAM_DAYS * DAY_MS).toISOString();
+    const since = new Date(`${firstDay(now)}T00:00:00+04:00`).toISOString(); // Dubai has no summer time
     const priorities = { urgent: 0, high: 0, normal: 0, low: 0 };
     for (const r of (
       await db.query<{ priority: keyof typeof priorities; n: number }>(
@@ -216,19 +263,34 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
         [organizationId]
       )
     ).rows;
+    // What is said about the key, never the key, nor Bayut's words about it.
+    const bayutKey = (
+      await db.query<{ key: AiTeamBayutKey }>(
+        `select case when bayut_token_sealed is null then 'none'
+                     when bayut_check_error like 'Could not reach Bayut%' then 'unreachable'
+                     when bayut_check_error is not null then 'refused'
+                     when bayut_checked_at is null or bayut_agency_id is null then 'unchecked'
+                     else 'working' end as key
+           from portal_settings where organization_id = $1`,
+        [organizationId]
+      )
+    ).rows[0]?.key ?? "none";
 
     // Rows kept under the shared number's owner, and who holds a number: each
     // question names this business, and the view is one business's again after.
     const served = await acrossEveryBusiness("AI team page: work this business was served, and whether its number reaches the AI", async () => {
-      const days = await db.query<DayRow>(perDay(SERVED_WORK), [organizationId]);
-      const latest = await db.query<{ agent: string; at: string; code: string; detail: string | null }>(SERVED_LATEST, [organizationId]);
+      const days = await db.query<DayRow>(perDay(SERVED_WORK), [organizationId, JUDGE_UNAVAILABLE]);
+      const latest = await db.query<LatestRow>(SERVED_LATEST, [organizationId, JUDGE_UNAVAILABLE]);
       const judged = (
         await db.query<AiTeamCounts["judged"]>(
-          `select count(*) filter (where e.hallucination_risk = 'low')::int as low, count(*) filter (where e.hallucination_risk = 'medium')::int as medium,
-                  count(*) filter (where e.hallucination_risk = 'high')::int as high, count(*) filter (where e.pii_flagged)::int as personal
-             from ai_message_evaluations e join messages m on m.id = e.message_id
-            where coalesce(m.serving_organization_id, m.organization_id) = $1 and e.hallucination_risk is not null`,
-          [organizationId]
+          `select count(*) filter (where risk = 'low')::int as low, count(*) filter (where risk = 'medium')::int as medium,
+                  count(*) filter (where risk = 'high')::int as high, count(*) filter (where pii_flagged)::int as personal,
+                  count(*) filter (where missed and evaluated_at >= $3)::int as missed
+             from (select case when strpos(coalesce(e.notes, ''), $2) = 0 then e.hallucination_risk end as risk,
+                          strpos(coalesce(e.notes, ''), $2) > 0 as missed, e.pii_flagged, e.evaluated_at
+                     from ai_message_evaluations e join messages m on m.id = e.message_id
+                    where coalesce(m.serving_organization_id, m.organization_id) = $1 and e.hallucination_risk is not null) j`,
+          [organizationId, JUDGE_UNAVAILABLE, new Date(now.getTime() - DAY_MS).toISOString()]
         )
       ).rows[0]!;
       const alerts = (
@@ -256,7 +318,7 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
 
     const helpers = await helperWork(organizationId, now);
     const latest: Partial<Record<AiAgentKey, AiTeamMoment[]>> = { ...helpers.latest };
-    for (const r of [...ownLatest.rows, ...served.latest]) {
+    for (const r of [...ownLatest.rows, ...guard, ...served.latest]) {
       (latest[r.agent as AiAgentKey] ??= []).push({ at: iso(r.at), code: r.code, detail: r.detail });
     }
     for (const list of Object.values(latest)) list.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).splice(LATEST);
@@ -265,11 +327,7 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
     for (const b of await listJobHeartbeats()) {
       beats[b.job as ScheduledJob] = { lastFinishedAt: b.lastFinishedAt ? iso(b.lastFinishedAt) : null, lastErrorAt: b.lastErrorAt ? iso(b.lastErrorAt) : null };
     }
-    const checks: AiTeamCheck[] = Object.values(await latestHqChecks(organizationId)).map((c) => {
-      const data = (c!.data ?? {}) as Record<string, unknown>;
-      const until = data.validTo ?? data.expiresAt;
-      return { kind: c!.kind, ok: c!.ok, ranAt: c!.ranAt, ms: typeof data.ms === "number" ? data.ms : null, until: typeof until === "string" ? until : null };
-    });
+    const checks = Object.values(await latestHqChecks(organizationId)).map((c) => websiteCheck(c!, now));
     const open = served.alerts.filter((a) => a.open > 0).sort((a, b) => b.open - a.open || a.kind.localeCompare(b.kind));
 
     return {
@@ -300,16 +358,27 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
       checks,
       forecast: { next: next ?? null, scored: small.scored, inRange: small.in_range },
       portals,
+      bayutKey,
     };
   });
+}
+
+/**
+ * Adds one use. Somebody is waiting for their answer behind it, so it gives up
+ * after a second (a table held by a deploy's migration, say); the limit is this
+ * one statement's, and a failure's rollback takes it back too.
+ */
+async function addUse(insert: string, values: unknown[]): Promise<void> {
+  const db = getPool();
+  await db.query("set local statement_timeout = '1s'");
+  await db.query(insert, values);
+  await db.query("set local statement_timeout to default");
 }
 
 /** One use of a staff helper: the business, which helper, now. Not who, not what they asked. */
 export async function recordHelperUse(organizationId: string, helper: AiHelper): Promise<void> {
   await isolated(() =>
-    withServingTenant(organizationId, () =>
-      getPool().query(`insert into ai_helper_uses (organization_id, helper) values ($1, $2)`, [organizationId, helper])
-    )
+    withServingTenant(organizationId, () => addUse(`insert into ai_helper_uses (organization_id, helper) values ($1, $2)`, [organizationId, helper]))
   );
 }
 
@@ -317,7 +386,7 @@ export async function recordHelperUse(organizationId: string, helper: AiHelper):
 export async function recordHelpInChat(conversationId: string): Promise<void> {
   await isolated(() =>
     withAllTenants("AI team page: which business a helped chat belongs to", () =>
-      getPool().query(
+      addUse(
         `insert into ai_helper_uses (organization_id, helper)
          select coalesce(routed_organization_id, organization_id), 'replies' from conversations where id = $1`,
         [conversationId]

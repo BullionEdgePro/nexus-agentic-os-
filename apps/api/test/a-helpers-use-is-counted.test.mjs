@@ -31,6 +31,8 @@ let dbTurn;
 let app;
 /** What the AI says next; null is "not available right now". */
 let ai = "An answer.";
+/** The reason, when the message writer turns a request down. */
+let declined = null;
 let matched = true;
 
 const src = (path) => new URL(`../src/${path}`, import.meta.url).href;
@@ -65,7 +67,11 @@ before(async () => {
     },
   });
   mock.module(src("lib/message-writer.ts"), {
-    exports: { takeWriterTurn: () => true, writeDrafts: async () => ai && { drafts: [ai], note: null }, rewriteDraft: async () => ai },
+    exports: {
+      takeWriterTurn: () => true,
+      writeDrafts: async () => ai && (declined ? { drafts: [], note: declined } : { drafts: [ai], note: null }),
+      rewriteDraft: async () => ai && (declined ? { note: declined } : ai),
+    },
   });
   const listing = await import("../src/lib/listing-writer.ts");
   mock.module(src("lib/listing-writer.ts"), { exports: { ...listing, writeListing: async () => ai && { title: ai, description: ai } } });
@@ -117,6 +123,7 @@ beforeEach(async () => {
   if (db.skip) return;
   ai = "An answer.";
   matched = true;
+  declined = null;
   await owner.query(`delete from ai_helper_uses where organization_id in ($1, $2)`, [ORG, HOST]);
 });
 
@@ -158,6 +165,35 @@ test("the AI being away is not work", db, async () => {
     assert.ok(res.status === 200 ? what.includes("analyst") : res.status >= 500, `${what}: ${res.status}`);
   }
   assert.deepEqual(await counted(), []);
+});
+
+test("a message the writer turned down is not a message written", db, async () => {
+  declined = "That would not be allowed.";
+  assert.equal((await post(admin, `/api/bulk/${SLUG}/write`, { kind: "quick", brief: "spam" })).status, 200);
+  assert.equal((await post(admin, `/api/bulk/${SLUG}/rewrite`, { kind: "quick", change: "shorter", text: "hello" })).status, 422);
+  assert.deepEqual(await counted(), []);
+});
+
+test("a count that is held up never keeps the person waiting", db, async () => {
+  const holder = await owner.connect();
+  await holder.query("begin");
+  await holder.query("lock table ai_helper_uses in access exclusive mode");
+  const letGo = setTimeout(() => holder.query("rollback").catch(() => undefined), 8000);
+  try {
+    const began = Date.now();
+    // In a chat, for the person's own business, and for an admin: each way the count is written.
+    const asked = await Promise.all([ASKS[0], ASKS[5], ASKS.at(-1)].map(([, , scope, path, body]) => post(scope, path, body)));
+    const took = Date.now() - began;
+    assert.deepEqual(asked.map((r) => r.status), [200, 200, 200]);
+    assert.ok(took < 4000, `the answers took ${took} ms`);
+  } finally {
+    clearTimeout(letGo);
+    await holder.query("rollback").catch(() => undefined);
+    holder.release();
+  }
+  // And the limit was for the count alone: the next answer is counted as ever.
+  assert.equal((await post(ASKS[0][2], ASKS[0][3], ASKS[0][4])).status, 200);
+  assert.deepEqual(await counted(), [["sfs", "replies", 1]]);
 });
 
 test("a count that cannot be saved never costs the person their answer", db, async () => {

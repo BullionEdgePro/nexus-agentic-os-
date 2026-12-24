@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAiTeam, modelName, AI_TEAM_DAYS } from "@nexus/shared";
+import { buildAiTeam, checkProblem, modelName, AI_TEAM_DAYS } from "@nexus/shared";
 
 const NOW = "2026-12-24T12:00:00.000Z"; // 16:00 in Dubai
 const ago = (minutes) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
@@ -40,7 +40,7 @@ const counts = (o = {}) => ({
     "desk-followups": beat(40),
     "bayut-sync": beat(1),
   },
-  judged: { low: 8, medium: 0, high: 0, personal: 0 },
+  judged: { low: 8, medium: 0, high: 0, personal: 0, missed: 0 },
   notes: 1,
   rules: { on: 0, waiting: 0 },
   knowledge: { pages: 17, passages: 95, failing: 0, lastCheckedAt: ago(90) },
@@ -49,8 +49,11 @@ const counts = (o = {}) => ({
   checks: [],
   forecast: { next: null, scored: 0, inRange: 0 },
   portals: [],
+  bayutKey: "none",
   ...o,
 });
+/** One website check, as the read brings it. */
+const check = (kind, ok, o = {}) => ({ kind, ok, ranAt: ago(600), ms: null, until: null, score: null, problem: ok === false ? "Something is wrong" : null, ...o });
 const team = (o) => buildAiTeam(counts(o));
 const agent = (t, key) => t.agents.find((a) => a.key === key);
 const keys = (t) => t.agents.map((a) => a.key);
@@ -146,27 +149,78 @@ test("on watch, the desk manager's work is called what it was: decisions, with n
   assert.match(agent(t, "desk").why, /changes nothing|nothing was changed/i);
 });
 
+test("a quote the send rules held back is never told as sent, and a model that gave no answer is not a decision", () => {
+  const t = team({
+    deskMode: "act", openFiles: 2,
+    latest: { desk: [{ at: ago(30), code: "held", detail: "send_quote" }, { at: ago(90), code: "unreached", detail: "wait" }, { at: ago(95), code: "done", detail: "send_quote" }] },
+    work: { desk: work(2, 2, 30) },
+  });
+  const [held, unreached, sent] = agent(t, "desk").latest.map((m) => m.text);
+  assert.match(held, /not sent/i);
+  assert.match(held, /person/);
+  assert.match(unreached, /no answer/i);
+  assert.equal(sent, "Sent a quote.");
+
+  const down = (minutes) => agent(team({ openFiles: 2, latest: { desk: [{ at: ago(minutes), code: "unreached", detail: "wait" }] }, work: { desk: work(4, 4, 200) } }), "desk");
+  assert.equal(down(10).state, "trouble", "its last try got nowhere");
+  assert.match(down(10).why, /10 minutes ago/);
+  assert.notEqual(down(3 * 24 * 60).state, "trouble", "a failure of three days ago says nothing about now");
+});
+
+test("the safety checker owns up to a reply it could not check", () => {
+  const t = team({ line: true, judged: { low: 8, medium: 0, high: 0, personal: 0, missed: 2 }, work: { judge: work(8, 8, 100) } });
+  const j = agent(t, "judge");
+  assert.equal(j.state, "trouble");
+  assert.match(j.why, /2 AI replies/);
+});
+
 test("the website guard counts what passed and never hides a check that could not run", () => {
-  const checks = [
-    { kind: "http", ok: true, ranAt: ago(600), ms: 415, until: null },
-    { kind: "tls", ok: true, ranAt: ago(600), ms: null, until: "2027-02-06" },
-    { kind: "speed", ok: null, ranAt: ago(600), ms: null, until: null },
-  ];
+  const checks = [check("http", true, { ms: 415 }), check("tls", true, { until: "2027-02-06" }), check("speed", null)];
   const g = agent(team({ checks, work: { guard: work(210, 400, 600) } }), "guard");
   assert.equal(g.state, "working");
   assert.match(g.why, /2 of 3/);
   assert.ok(g.facts.some((f) => /speed/i.test(f.label) && /could not/i.test(f.value)));
   assert.ok(g.facts.some((f) => /certificate/i.test(f.label) && /6 Feb 2027/.test(f.value)));
 
-  const down = agent(team({ checks: [{ kind: "http", ok: false, ranAt: ago(600), ms: null, until: null }], work: { guard: work(1, 1, 600) } }), "guard");
+  const down = agent(team({ checks: [check("http", false, { problem: "Site is down" })], work: { guard: work(1, 1, 600) } }), "guard");
   assert.match(down.why, /website/i);
   assert.equal(down.state, "working", "the guard did its job: it is the website that failed");
+});
+
+test("a website check passes only when Business HQ has no warning about it, and a failed one says what is wrong", () => {
+  const now = new Date(NOW);
+  const state = (data, ok = true) => ({ ok, data, error: null, ranAt: ago(600) });
+  const fine = { title: "Attestation in Dubai", metaDescription: "Fast attestation", sitemapOk: true, robotsBlocksAll: false, noindex: false, h1Count: 1 };
+  assert.equal(checkProblem("seo", state(fine), now), null, "a missing extra (structured data) is a notice, not a failure");
+  assert.match(checkProblem("seo", state({ ...fine, noindex: true }), now), /not to index/);
+  assert.match(checkProblem("seo", state({ ...fine, robotsBlocksAll: true }), now), /blocks search engines/);
+  assert.match(checkProblem("speed", state({ mobile: 31, desktop: 90 }), now), /31/);
+  assert.equal(checkProblem("speed", state({ mobile: 64, desktop: 90 }), now), null);
+  assert.match(checkProblem("tls", state({ validTo: "2026-12-29T00:00:00.000Z" }), now), /expires in 5 days/);
+  assert.match(checkProblem("rdap", state({ expiresAt: "2026-12-20T00:00:00.000Z" }), now), /expired/);
+  assert.equal(checkProblem("http", state({}, false), now), "Site is down");
+  assert.equal(checkProblem("speed", state({}, null), now), null, "a check that could not run has no verdict");
+
+  const g = agent(team({ checks: [check("http", true, { ms: 415 }), check("seo", false, { problem: "The homepage tells Google not to index it" }), check("speed", true, { score: 78 })] }), "guard");
+  assert.match(g.why, /2 of 3/);
+  assert.ok(g.facts.some((f) => /google/i.test(f.label) && f.value === "The homepage tells Google not to index it"));
+  assert.ok(g.facts.some((f) => /speed/i.test(f.label) && /78/.test(f.value)));
+});
+
+test("the website guard says when it checked, never 'this morning', and owns up to days it missed", () => {
+  const checks = (minutes) => [check("http", true, { ranAt: ago(minutes) }), check("tls", true, { ranAt: ago(minutes) })];
+  const g = agent(team({ checks: checks(21 * 60) }), "guard");
+  assert.match(g.why, /21 hours ago/);
+  assert.doesNotMatch(g.why, /morning/);
+  const missed = agent(team({ checks: checks(3 * 24 * 60) }), "guard");
+  assert.equal(missed.state, "trouble", "the job runs on time, and has not reached this website for three days");
+  assert.match(missed.why, /3 days/);
 });
 
 test("the forecaster waits for enough history rather than guessing", () => {
   const f = agent(team(), "forecaster");
   assert.equal(f.state, "waiting");
-  assert.match(f.why, /28 days/);
+  assert.match(f.why, /42 days/, "28 to see each weekday four times, and 14 more to test itself on");
   const g = agent(
     team({ work: { forecaster: work(90, 492, 700) }, forecast: { next: { day: "2026-12-25", predicted: 6.4, low: 2, high: 11 }, scored: 100, inRange: 91 } }),
     "forecaster"
@@ -174,6 +228,10 @@ test("the forecaster waits for enough history rather than guessing", () => {
   assert.equal(g.state, "working");
   assert.match(g.why, /6/);
   assert.ok(g.facts.some((x) => /91%/.test(x.value)));
+  // It forecast once and has too few chats now: it must not promise one tonight.
+  const stopped = agent(team({ work: { forecaster: work(20, 492, 9000) }, forecast: { next: null, scored: 100, inRange: 91 } }), "forecaster");
+  assert.equal(stopped.state, "waiting");
+  assert.doesNotMatch(stopped.why, /tonight/);
 });
 
 test("staff helpers are ready, and their uses are counted from the first day of the page", () => {
@@ -264,12 +322,37 @@ test("model names are written the way people say them", () => {
 });
 
 test("Bayut sync: listings live, those refused, and a stopped sync is trouble", () => {
-  const sfs = (o = {}) => team({ slug: "sfs-international", name: "SFS International", portals: [{ portal: "bayut", live: 75, refused: 5 }, { portal: "dubizzle", live: 75, refused: 2 }], ...o });
+  const sfs = (o = {}) => team({ slug: "sfs-international", name: "SFS International", bayutKey: "working", portals: [{ portal: "bayut", live: 75, refused: 5 }, { portal: "dubizzle", live: 75, refused: 2 }], ...o });
   const b = agent(sfs({ work: { bayut: work(48, 48, 300) } }), "bayut");
   assert.equal(b.state, "working");
   assert.match(b.why, /75/);
   assert.ok(b.facts.some((f) => /refused/i.test(f.label) && f.value === "7"));
   assert.equal(agent(sfs({ beats: { ...counts().beats, "bayut-sync": beat(120) } }), "bayut").state, "trouble");
+});
+
+test("Bayut sync answers for this business's own key: the job running for others is not work here", () => {
+  const key = (bayutKey) => agent(team({ slug: "sfs-international", name: "SFS International", bayutKey, portals: [{ portal: "bayut", live: 75, refused: 0 }] }), "bayut");
+  assert.equal(key("working").state, "working");
+  assert.deepEqual([key("refused").state, key("unreachable").state], ["trouble", "trouble"]);
+  assert.match(key("refused").why, /refused the key/);
+  assert.match(key("unreachable").why, /could not reach/i);
+  assert.deepEqual([key("none").state, key("unchecked").state], ["waiting", "waiting"]);
+  for (const k of ["refused", "unreachable", "none", "unchecked"]) assert.doesNotMatch(key(k).why, /It checked/, k);
+});
+
+test("the knowledge reader answers for its own pages, not for the job that serves every business", () => {
+  const reader = (lastCheckedAt) => agent(team({ knowledge: { pages: 17, passages: 95, failing: 0, lastCheckedAt }, beats: { ...counts().beats, "knowledge-reindex": beat(5) } }), "knowledge");
+  assert.match(reader(ago(20 * 60)).why, /20 hours ago/);
+  assert.equal(reader(ago(20 * 60)).state, "working");
+  assert.equal(reader(ago(30 * 60)).state, "ready", "no page of this business was read in the last 24 hours");
+  assert.equal(reader(ago(5 * 24 * 60)).state, "trouble", "every page is due once a day");
+  assert.equal(reader(null).state, "waiting");
+});
+
+test("a quiet agent never claims to know why it is quiet when the figures do not say", () => {
+  // Nobody may be on shift; a quiet file may already have been chased once.
+  assert.doesNotMatch(agent(team({ slug: "sfs-international", autoAssign: true }), "assigner").why, /no chat is waiting/i);
+  assert.doesNotMatch(agent(team({ openFiles: 3 }), "followups").why, /no file has gone quiet/i);
 });
 
 test("each agent has a picture of its own kind of work, drawn from the same figures", () => {

@@ -153,6 +153,16 @@ export function hqIssues(state: HqState, now: Date): HqIssue[] {
   return issues.sort((a, b) => order[a.severity] - order[b.severity]);
 }
 
+/**
+ * What Business HQ warns about in ONE check, in its own words, the worst first;
+ * null when it has no warning. A check passes elsewhere by this rule too (the
+ * AI team page, 24 Dec 2026): "it ran" is not "it passed".
+ */
+export function checkProblem(kind: HqCheckKindName, check: HqCheckState, now: Date): string | null {
+  const issues = hqIssues({ checks: { [kind]: check }, profile: null, keywords: [], socials: [], vault: [] }, now);
+  return issues.find((i) => i.severity !== "notice")?.title ?? null;
+}
+
 // ---------- the address that gets checked ----------
 
 const INTERNAL_SUFFIX = /\.(local|internal|localhost|lan|home|corp|intranet)$/i;
