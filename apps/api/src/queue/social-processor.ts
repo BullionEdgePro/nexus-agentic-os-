@@ -4,7 +4,7 @@ import {
   organizationForConnectedPage,
   findOrCreateContactByExternalId,
   findOrCreateSocialConversation,
-  insertInboundSocialMessage,
+  insertSocialMessage,
   eraseUnsentSocialMessage,
   findOrganizationById,
   withTenant,
@@ -92,7 +92,7 @@ async function ingestOneSocialMessage(event: IncomingSocialMessage): Promise<voi
       contact.contactId,
       event.channel
     );
-    const stored = await insertInboundSocialMessage({
+    const stored = await insertSocialMessage({
       organizationId,
       conversationId,
       contactId: contact.contactId,

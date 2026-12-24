@@ -365,7 +365,7 @@ connectionsRoute.get("/", async (c) => {
         // reads to decide whether to offer the "Connect" button at all.
         configured: facebookConfigured(),
         offers:
-          "Your Facebook Page's Messenger, answered here in the same inbox as WhatsApp — a message to the Page lands in your conversations and you reply as the Page.",
+          "Your Facebook Page's Messenger, answered here in the same inbox as WhatsApp — a message to the Page lands in your conversations and you reply as the Page. Its old chats and the replies typed in Messenger itself come in too: Meta gives the newest 20 messages of each chat.",
         cannot:
           "It answers people who message the Page first, within Meta's standard window — it is not for cold outreach.",
         needs: facebookConfigured()
@@ -378,7 +378,7 @@ connectionsRoute.get("/", async (c) => {
         name: "Instagram",
         configured: facebookConfigured(),
         offers:
-          "Your Instagram DMs, answered here in the same inbox as WhatsApp — a message to your professional account lands in your conversations and you reply as the account.",
+          "Your Instagram DMs, answered here in the same inbox as WhatsApp — a message to your professional account lands in your conversations and you reply as the account. Its old chats and the replies typed in Instagram itself come in too: Meta gives the newest 20 messages of each chat.",
         cannot:
           "Instagram must be a Business account linked to a Facebook Page you manage. It answers people who message you first, within Meta's standard window.",
         needs: facebookConfigured()

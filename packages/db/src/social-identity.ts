@@ -35,6 +35,8 @@ export interface FindOrCreateExternalContactInput {
   externalId: string;
   /** A name to set if the contact is new or has none yet; never overwrites one. */
   displayName?: string | null;
+  /** When they last wrote or were written to. Left out: now. */
+  at?: string | null;
 }
 
 export interface FindOrCreateExternalContactResult {
@@ -65,14 +67,14 @@ export async function findOrCreateContactByExternalId(
     const db = getPool();
     const contact = await db.query<{ id: string; inserted: boolean }>(
       `insert into contacts (organization_id, channel, external_id, display_name, last_message_at)
-       values ($1, $2, $3, $4, now())
+       values ($1, $2, $3, $4, coalesce($5::timestamptz, now()))
        on conflict (organization_id, channel, external_id) where external_id is not null
        do update set
          display_name = coalesce(contacts.display_name, excluded.display_name),
-         last_message_at = now(),
+         last_message_at = greatest(contacts.last_message_at, excluded.last_message_at),
          updated_at = now()
        returning id, (xmax = 0) as inserted`,
-      [input.organizationId, input.channel, externalId, input.displayName?.trim() || null]
+      [input.organizationId, input.channel, externalId, input.displayName?.trim() || null, input.at ?? null]
     );
     return { contactId: contact.rows[0].id, created: contact.rows[0].inserted };
   });
@@ -85,11 +87,14 @@ export async function findOrCreateContactByExternalId(
  * follows: a person is a single relationship in the inbox, and their Messenger
  * thread is one conversation however many separate messages arrive. Runs inside
  * the caller's tenant context (the processor's withTenant), so RLS scopes it.
+ *
+ * `oldSince`: an old chat brought in (24 Dec 2026) starts finished, at its own time.
  */
 export async function findOrCreateSocialConversation(
   organizationId: string,
   contactId: string,
-  channel: Extract<ConversationChannel, "facebook" | "instagram">
+  channel: Extract<ConversationChannel, "facebook" | "instagram">,
+  oldSince: string | null = null
 ): Promise<string> {
   const db = getPool();
   const existing = await db.query<{ id: string }>(
@@ -103,10 +108,10 @@ export async function findOrCreateSocialConversation(
   if (existing.rows[0]) return existing.rows[0].id;
 
   const inserted = await db.query<{ id: string }>(
-    `insert into conversations (organization_id, contact_id, channel, status)
-     values ($1, $2, $3, 'open')
+    `insert into conversations (organization_id, contact_id, channel, status, opened_at)
+     values ($1, $2, $3, case when $4::timestamptz is null then 'open' else 'resolved' end, coalesce($4::timestamptz, now()))
      returning id`,
-    [organizationId, contactId, channel]
+    [organizationId, contactId, channel, oldSince]
   );
   return inserted.rows[0].id;
 }
@@ -120,25 +125,30 @@ export interface InboundSocialMessageInput {
   socialMessageId: string;
   /** Milliseconds since epoch from Meta's timestamp, or null to use now(). */
   receivedAtMs: number | null;
+  /** "outbound": typed in Messenger or Instagram itself; Meta does not say by whom. */
+  direction?: "inbound" | "outbound";
+  /** From before the account was connected: marked as history (migration 142). */
+  old?: boolean;
 }
 
 /**
- * Store one inbound Messenger/Instagram message, or do nothing if already stored.
+ * Store one Messenger/Instagram message, or do nothing if already stored.
  *
  * Dedup is the whole point, exactly as on the email channel: Meta redelivers, and
  * the mid (unique via idx_messages_social_message_id) is what stops a message
  * being appended twice. Returns the new message id ONLY when a row was actually
  * inserted, so the caller publishes an inbox event once and never on a redelivery.
  */
-export async function insertInboundSocialMessage(
+export async function insertSocialMessage(
   input: InboundSocialMessageInput
 ): Promise<{ messageId: string | null }> {
   const receivedAt = input.receivedAtMs && input.receivedAtMs > 0 ? new Date(input.receivedAtMs) : null;
   const { rows } = await getPool().query<{ id: string }>(
     `insert into messages
        (organization_id, conversation_id, contact_id, direction, sender_type,
-        message_type, body, status, social_message_id, created_at)
-     values ($1, $2, $3, 'inbound', 'contact', 'text', $4, 'delivered', $5, coalesce($6::timestamptz, now()))
+        message_type, body, status, social_message_id, created_at, raw_payload)
+     values ($1, $2, $3, $7, case when $7 = 'inbound' then 'contact' else 'human_agent' end, 'text', $4, 'delivered', $5,
+             coalesce($6::timestamptz, now()), $8::jsonb)
      on conflict (social_message_id) where social_message_id is not null do nothing
      returning id`,
     [
@@ -148,6 +158,8 @@ export async function insertInboundSocialMessage(
       input.body,
       input.socialMessageId,
       receivedAt,
+      input.direction ?? "inbound",
+      input.old ? '{"history_context": {}}' : null,
     ]
   );
   return { messageId: rows[0]?.id ?? null };

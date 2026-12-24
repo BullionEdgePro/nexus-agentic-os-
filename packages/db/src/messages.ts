@@ -158,6 +158,24 @@ export interface InsertOutboundMessageInput {
 }
 
 export async function insertOutboundMessage(input: InsertOutboundMessageInput): Promise<MessageDto> {
+  // The mailbox and Page reading may have met this very send a moment before it
+  // is written here (24 Dec 2026): that row becomes this person's.
+  if (input.socialMessageId || input.emailMessageId) {
+    const { rows: met } = await getPool().query<MessageDto>(
+      `update messages set sender_type = $4, sender_id = $5, employee_id = $6
+        where organization_id = $1 and direction = 'outbound' and (social_message_id = $2 or email_message_id = $3)
+        returning id, conversation_id as "conversationId", direction, sender_type as "senderType", body, status, created_at as "createdAt"`,
+      [
+        input.organizationId,
+        input.socialMessageId ?? null,
+        input.emailMessageId ?? null,
+        input.senderType,
+        input.senderId ?? null,
+        input.employeeId ?? null,
+      ]
+    );
+    if (met[0]) return met[0];
+  }
   const { rows } = await getPool().query<{
     id: string;
     conversation_id: string;

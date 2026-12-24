@@ -1,5 +1,6 @@
 import { syncAllMailboxes } from "../services/email-sync.js";
 import { checkLines } from "../services/line-checks.js";
+import { syncPageChats } from "../services/page-chats.js";
 import { logger } from "../lib/logger.js";
 import { withJobHeartbeat } from "@nexus/db";
 
@@ -29,6 +30,11 @@ async function processEmailSyncJobBody(): Promise<void> {
     await checkLines();
   } catch (err) {
     logger.error({ err }, "The staff WhatsApp numbers could not be checked");
+  }
+  try {
+    await syncPageChats();
+  } catch (err) {
+    logger.error({ err }, "The Facebook and Instagram chats could not be read");
   }
 }
 

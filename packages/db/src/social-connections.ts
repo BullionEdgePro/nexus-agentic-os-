@@ -415,6 +415,17 @@ export async function recordLineCheck(phoneNumberId: string, problem: string | n
   );
 }
 
+/** Every connected Facebook Page and Instagram account, for the reading of their chats. */
+export async function listPageConnectionsForSync(): Promise<Array<{ organizationId: string; provider: "facebook" | "instagram" }>> {
+  const { rows } = await getPool().query<{ organizationId: string; provider: "facebook" | "instagram" }>(
+    `select s.organization_id as "organizationId", s.provider
+       from social_connections s join organizations o on o.id = s.organization_id
+      where s.provider in ('facebook', 'instagram') and s.employee_id is null and o.is_active
+      order by s.last_synced_at nulls first`
+  );
+  return rows;
+}
+
 /** Forget a connection entirely, token included. */
 export async function removeConnection(
   organizationId: string,

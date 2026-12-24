@@ -30,7 +30,7 @@ test("a redelivered message is stored once — dedup on Meta's mid", () => {
   assert.match(
     IDENTITY,
     /on conflict \(social_message_id\) where social_message_id is not null do nothing/,
-    "insertInboundSocialMessage must no-op on a redelivery"
+    "insertSocialMessage must no-op on a redelivery"
   );
   // The new id is returned ONLY on a real insert, so the caller publishes once.
   assert.match(IDENTITY, /returning id/);
@@ -38,7 +38,9 @@ test("a redelivered message is stored once — dedup on Meta's mid", () => {
 
 test("an inbound social message is recorded as the contact speaking, as text", () => {
   assert.match(IDENTITY, /direction, sender_type/);
-  assert.match(IDENTITY, /'inbound', 'contact', 'text'/, "inbound, from the contact, text — same as a WhatsApp inbound");
+  // Inbound unless said otherwise: replies typed in Messenger itself come in as outbound (24 Dec 2026).
+  assert.match(IDENTITY, /case when \$7 = 'inbound' then 'contact' else 'human_agent' end, 'text'/);
+  assert.match(IDENTITY, /input\.direction \?\? "inbound"/);
 });
 
 test("a conversation is found or created ON THE RIGHT CHANNEL, not folded into WhatsApp", () => {
@@ -47,7 +49,7 @@ test("a conversation is found or created ON THE RIGHT CHANNEL, not folded into W
     /from conversations[\s\S]*where organization_id = \$1 and contact_id = \$2 and channel = \$3/,
     "the lookup must be scoped by channel or a Messenger thread would attach to a WhatsApp conversation"
   );
-  assert.match(IDENTITY, /insert into conversations \(organization_id, contact_id, channel, status\)/);
+  assert.match(IDENTITY, /insert into conversations \(organization_id, contact_id, channel, status, opened_at\)/);
 });
 
 test("the Page is resolved to its business across tenants, deliberately", () => {
