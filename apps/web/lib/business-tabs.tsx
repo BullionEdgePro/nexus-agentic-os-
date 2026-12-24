@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { BusinessSlug } from "@nexus/shared";
 import { getMe } from "@/lib/api";
 import { TENANTS } from "@/lib/tenants";
@@ -45,12 +45,15 @@ export function BusinessTabs({
   onChange,
   includeAll = true,
   allLabel = "All businesses",
+  logo,
 }: {
   value: BusinessSlug | "";
   onChange: (slug: BusinessSlug | "") => void;
   /** Some screens are meaningless without one business chosen. */
   includeAll?: boolean;
   allLabel?: string;
+  /** Each business's own logo before its name, on a page that shows them (the AI team, 24 Dec 2026). */
+  logo?: (slug: BusinessSlug) => ReactNode;
 }) {
   const { businesses, isOperator, known } = useVisibleBusinesses();
 
@@ -82,6 +85,7 @@ export function BusinessTabs({
           aria-pressed={value === tenant.slug}
           onClick={() => onChange(tenant.slug)}
         >
+          {logo?.(tenant.slug)}
           {tenant.name}
         </button>
       ))}
@@ -187,15 +191,20 @@ export function askedBusiness(
   return asked && businesses.some((business) => business.slug === asked) ? (asked as BusinessSlug) : null;
 }
 
-/** `pageBusinessFor` with the state it needs. `setBusiness` is an admin's switch; staff cannot switch. */
-export function usePageBusiness(fallback: BusinessSlug) {
-  const visible = useVisibleBusinesses();
-  const [chosen, setChosen] = useState<BusinessSlug | null>(null);
-  /** The link's ?business=, read once in the browser (not during the server render). */
+/** The link's ?business=, read once in the browser (not during the server render). */
+function useLinkBusiness(): string | null {
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => {
     setAsked(new URLSearchParams(window.location.search).get("business"));
   }, []);
+  return asked;
+}
+
+/** `pageBusinessFor` with the state it needs. `setBusiness` is an admin's switch; staff cannot switch. */
+export function usePageBusiness(fallback: BusinessSlug) {
+  const visible = useVisibleBusinesses();
+  const [chosen, setChosen] = useState<BusinessSlug | null>(null);
+  const asked = useLinkBusiness();
   const { business, ready } = pageBusinessFor(visible, chosen ?? askedBusiness(asked, visible.businesses), fallback);
   return {
     business,
@@ -204,5 +213,24 @@ export function usePageBusiness(fallback: BusinessSlug) {
     isOperator: visible.isOperator,
     myEmployeeId: visible.myEmployeeId,
     businessAdmin: visible.businessAdmin,
+  };
+}
+
+/**
+ * The same for a page that can also show every business at once (Tasks,
+ * Appointments, Staff work, the Workspace): it opens on the business the link
+ * names, else on all of them ("").
+ */
+export function usePageBusinessOrAll() {
+  const visible = useVisibleBusinesses();
+  const [chosen, setChosen] = useState<BusinessSlug | "" | null>(null);
+  const asked = useLinkBusiness();
+  return {
+    business: chosen ?? askedBusiness(asked, visible.businesses) ?? "",
+    ready: visible.known,
+    setBusiness: setChosen as (slug: BusinessSlug | "") => void,
+    businesses: visible.businesses,
+    isOperator: visible.isOperator,
+    myEmployeeId: visible.myEmployeeId,
   };
 }

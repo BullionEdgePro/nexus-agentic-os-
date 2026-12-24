@@ -47,7 +47,7 @@ export const AI_CREWS: { key: AiAgentCrew; name: string }[] = [
 /** How many days of bars an agent shows, and the "30 days" in every figure. */
 export const AI_TEAM_DAYS = 30;
 const DAY_MS = 24 * 3600e3;
-const FEED_LINES = 24;
+const FEED_LINES = 10;
 const LATEST_LINES = 8;
 
 export type AiTeamWork = { recent: number; all: number; lastAt: string | null; byDay: Record<string, number> };
@@ -85,6 +85,15 @@ export type AiTeamCounts = {
   portals: { portal: string; live: number; refused: number }[];
 };
 
+/** A small chart of the agent's own kind of work, besides its thirty daily bars. */
+export type AiAgentPicture =
+  /** One bar, split. A part with a tone is a verdict; without, the parts run from most to least. */
+  | { kind: "split"; parts: { label: string; n: number; tone?: "good" | "warn" | "bad" }[] }
+  | { kind: "list"; rows: { label: string; n: number }[] }
+  | { kind: "checks"; rows: { label: string; ok: boolean | null }[] }
+  | { kind: "range"; label: string; low: number; high: number; expected: number }
+  | { kind: "mode"; modes: string[]; on: number };
+
 export type AiTeamAgent = {
   key: AiAgentKey;
   name: string;
@@ -106,6 +115,7 @@ export type AiTeamAgent = {
   days: number[] | null;
   lastAt: string | null;
   facts: { label: string; value: string }[];
+  picture: AiAgentPicture | null;
   latest: { at: string; text: string }[];
   href: string;
 };
@@ -180,7 +190,7 @@ const PROFILES: Record<AiAgentKey, Profile> = {
     unit: ["reminder", "reminders"], href: "/deck/tasks",
   },
   bayut: {
-    name: "Bayut & dubizzle sync", kind: "auto", crew: "work", rhythm: "Every 2 minutes",
+    name: "Listings sync", kind: "auto", crew: "work", rhythm: "Every 2 minutes",
     role: "Keeps the listings level with the board and brings in every enquiry.",
     never: "Never puts a unit on a portal unless a person switched it on.",
     unit: ["enquiry brought in", "enquiries brought in"], href: "/deck/bayut",
@@ -338,6 +348,7 @@ const CHECK: Record<string, string> = {
   http: "Website is up", tls: "Safe-site certificate", rdap: "Website name (domain)", dns: "Address book (DNS)",
   seo: "Google can read it", speed: "Page speed", platform: "Hosting",
 };
+const portalName = (portal: string) => (portal === "bayut" ? "Bayut" : portal);
 const checkLabel = (kind: string) => CHECK[kind] ?? sentence(spaced(kind));
 
 /** The desk manager's picks: [when it did it, when it would have, on watch]. */
@@ -598,14 +609,12 @@ function facts(key: AiAgentKey, c: AiTeamCounts): { label: string; value: string
       return key === "learning"
         ? [{ label: "Rules in use", value: n(c.rules.on) }, { label: "Waiting for your yes", value: n(c.rules.waiting) }]
         : ever;
-    case "bayut": {
-      const name = (p: string) => (p === "bayut" ? "Bayut" : p);
+    case "bayut":
       return [
-        ...c.portals.map((p) => ({ label: `Live on ${name(p.portal)}`, value: n(p.live) })),
+        ...c.portals.map((p) => ({ label: `Live on ${portalName(p.portal)}`, value: n(p.live) })),
         { label: "Refused by the portals", value: n(c.portals.reduce((s, p) => s + p.refused, 0)) },
         { label: "Enquiries, 30 days", value: n(w?.recent ?? 0) },
       ];
-    }
     case "knowledge":
       return [
         { label: "Pages it knows", value: n(c.knowledge.pages) },
@@ -636,6 +645,50 @@ function facts(key: AiAgentKey, c: AiTeamCounts): { label: string; value: string
       ];
     default:
       return [{ label: "Counted since", value: w ? "This page began" : "Counting has not begun" }];
+  }
+}
+
+/** The agent's own chart, or null when there is nothing to draw. */
+function picture(key: AiAgentKey, c: AiTeamCounts): AiAgentPicture | null {
+  const some = <P extends { n: number }>(parts: P[]) => (parts.some((p) => p.n > 0) ? parts : null);
+  switch (key) {
+    case "judge": {
+      const parts = some([
+        { label: "Safe", n: c.judged.low, tone: "good" as const },
+        { label: "Medium risk", n: c.judged.medium, tone: "warn" as const },
+        { label: "High risk", n: c.judged.high, tone: "bad" as const },
+      ]);
+      return parts && { kind: "split", parts };
+    }
+    case "scorer": {
+      const { urgent, high, normal, low } = c.priorities;
+      const parts = some([{ label: "Urgent", n: urgent }, { label: "High", n: high }, { label: "Normal", n: normal }, { label: "Low", n: low }]);
+      return parts && { kind: "split", parts };
+    }
+    case "watchtower": {
+      const rows = c.alerts.kinds.slice(0, 2).map((k) => ({ label: alertLabel(k.kind), n: k.n }));
+      const rest = c.alerts.open - rows.reduce((n, r) => n + r.n, 0);
+      if (rest > 0) rows.push({ label: "Everything else", n: rest });
+      return rows.length ? { kind: "list", rows } : null;
+    }
+    case "bayut": {
+      const refused = c.portals.reduce((n, p) => n + p.refused, 0);
+      const rows = some([
+        ...c.portals.map((p) => ({ label: `Live on ${portalName(p.portal)}`, n: p.live })),
+        ...(refused ? [{ label: "Refused by the portals", n: refused }] : []),
+      ]);
+      return rows && { kind: "list", rows };
+    }
+    case "guard":
+      return c.checks.length ? { kind: "checks", rows: c.checks.map((x) => ({ label: checkLabel(x.kind), ok: x.ok })) } : null;
+    case "forecaster": {
+      const next = c.forecast.next;
+      return next && { kind: "range", label: `Chats expected on ${longDay(next.day)}`, low: Math.round(next.low), high: Math.round(next.high), expected: Math.round(next.predicted) };
+    }
+    case "desk":
+      return { kind: "mode", modes: ["Off", "Watch", "Act"], on: ["off", "watch", "act"].indexOf(c.deskMode) };
+    default:
+      return null;
   }
 }
 
@@ -678,6 +731,7 @@ export function buildAiTeam(c: AiTeamCounts): AiTeam {
       days: noDays || !counted ? null : keys.map((d) => w?.byDay[d] ?? 0),
       lastAt: w?.lastAt ?? null,
       facts: facts(key, c),
+      picture: picture(key, c),
       latest: (c.latest[key] ?? []).slice(0, LATEST_LINES).map((m) => ({ at: m.at, text: say(key, m) })),
     };
   });

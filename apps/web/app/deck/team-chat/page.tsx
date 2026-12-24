@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
-import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import {
   getTeamThreads,
   openDirectChat,
@@ -34,8 +34,8 @@ import "../../team-chat/team-chat.css";
  * while there is no connection at all.
  */
 export default function TeamChatPage() {
-  const { isOperator, known } = useVisibleBusinesses();
-  const [business, setBusiness] = useState<BusinessSlug | "">("");
+  // The admin chooses a business; staff have exactly one.
+  const { business, ready, isOperator, setBusiness } = usePageBusiness("zipicka");
   const [data, setData] = useState<TeamThreadsResponse | null>(null);
   const [loadError, setLoadError] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -43,12 +43,7 @@ export default function TeamChatPage() {
   const [showMembers, setShowMembers] = useState(false);
   const [unreadAtOpen, setUnreadAtOpen] = useState(0);
 
-  // The admin chooses a business; staff have exactly one.
-  useEffect(() => {
-    if (known && isOperator && !business) setBusiness("zipicka");
-  }, [known, isOperator, business]);
-  const businessParam = isOperator ? business || null : null;
-  const ready = known && (!isOperator || !!business);
+  const businessParam = isOperator ? business : null;
 
   // An answer for a business the owner has since left is dropped: it would become
   // the room and composer under the new business's name (audit 19 Dec 2026).
@@ -211,7 +206,7 @@ export default function TeamChatPage() {
         />
 
         {isOperator ? (
-          <BusinessTabs value={business} onChange={(slug) => setBusiness(slug)} includeAll={false} />
+          <BusinessTabs value={business} onChange={(slug) => slug && setBusiness(slug)} includeAll={false} />
         ) : null}
 
         {!me?.isAdmin && data ? <p className="tc-honest">Your admin can read team chats.</p> : null}

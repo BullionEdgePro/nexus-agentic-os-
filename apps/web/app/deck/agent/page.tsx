@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
   getAgentConfig,
@@ -51,7 +51,7 @@ import { PageHead } from "@/app/kit/page-head";
  * old one is a button rather than a copy-paste.
  */
 export default function AgentPage() {
-  const [business, setBusiness] = useState<BusinessSlug>("zipicka");
+  const { business, ready, setBusiness } = usePageBusiness("zipicka");
   const [config, setConfig] = useState<AgentConfigView | null>(null);
   const [history, setHistory] = useState<PromptVersion[]>([]);
   const [limits, setLimits] = useState({ min: 40, max: 8000 });
@@ -99,8 +99,9 @@ export default function AgentPage() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void load(business);
-  }, [business, load]);
+  }, [ready, business, load]);
 
   const changed = config !== null && draft.trim() !== config.systemPrompt.trim();
 

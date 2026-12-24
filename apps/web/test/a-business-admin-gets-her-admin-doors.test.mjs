@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { visibleNav } from "@/lib/nav";
 
-const ADMIN_DOORS = ["/deck/leads?tab=settings", "/deck/off-plan?new=1", "/deck/agreements?new=1", "/deck/team#tr-sets", "/deck/team#tr-teams"];
+// AI team (24 Dec 2026): her own business's agents and their work, as /api/organizations/:slug/ai-team serves her.
+const ADMIN_DOORS = ["/deck/ai-team", "/deck/leads?tab=settings", "/deck/off-plan?new=1", "/deck/agreements?new=1", "/deck/team#tr-sets", "/deck/team#tr-teams"];
 const hrefs = (items) => items.map((item) => item.href);
 
 test("SFS's business admin gets the admin doors the API grants her", () => {

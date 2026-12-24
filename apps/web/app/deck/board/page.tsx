@@ -56,7 +56,7 @@ import { openFromCard } from "../../kit/card-window";
 
 /** The view this browser last chose. Per machine, which is what localStorage means. */
 const VIEW_KEY = "nexus.board.view";
-import { useVisibleBusinesses } from "@/lib/business-tabs";
+import { usePageBusinessOrAll } from "@/lib/business-tabs";
 import "../../kit/kit.css";
 import "./board.css";
 import { PageLoading, LoadFailed } from "@/app/kit/load-states";
@@ -66,10 +66,9 @@ export default function BoardPage() {
   // Staff see their own board (24 Oct 2026): no switcher across businesses
   // they do not work for, and no rules — those, and their run history, are
   // the owner's. Hidden until the role is known, never shown then withdrawn.
-  const { isOperator } = useVisibleBusinesses();
+  const { business, ready, setBusiness, isOperator } = usePageBusinessOrAll();
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [businesses, setBusinesses] = useState<Array<{ slug: BusinessSlug; name: string }>>([]);
-  const [business, setBusiness] = useState<BusinessSlug | "">("");
   const [owner, setOwner] = useState<"anyone" | "unassigned">("anyone");
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -84,13 +83,16 @@ export default function BoardPage() {
       const raw = window.localStorage.getItem(VIEW_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as { business?: string; owner?: string };
-        if (typeof saved.business === "string") setBusiness(saved.business as BusinessSlug | "");
+        // The business the menu's link names wins over the one remembered here.
+        if (typeof saved.business === "string" && !new URLSearchParams(window.location.search).get("business")) {
+          setBusiness(saved.business as BusinessSlug | "");
+        }
         if (saved.owner === "unassigned") setOwner("unassigned");
       }
     } catch {
       // A corrupt preference is not worth a broken screen.
     }
-  }, []);
+  }, [setBusiness]);
 
   useEffect(() => {
     try {
@@ -121,8 +123,9 @@ export default function BoardPage() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void load(business);
-  }, [business, load]);
+  }, [ready, business, load]);
 
   useEffect(() => {
     // Only with a business chosen. `getTeam` is addressed per organization, and

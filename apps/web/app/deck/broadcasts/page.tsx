@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
   getBroadcasts,
@@ -54,7 +54,7 @@ const STATUS_WORDS: Record<string, string> = {
  * another product.
  */
 export default function BroadcastsPage() {
-  const [business, setBusiness] = useState<BusinessSlug>("zipicka");
+  const { business, ready, setBusiness } = usePageBusiness("zipicka");
   const [templates, setTemplates] = useState<BroadcastTemplate[]>([]);
   const [broadcasts, setBroadcasts] = useState<BroadcastSummary[]>([]);
   const [reachable, setReachable] = useState(0);
@@ -81,12 +81,17 @@ export default function BroadcastsPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
 
+  // The business last asked for: an answer for one the owner has since left is
+  // dropped, or its templates and lists would be offered under this one's name.
+  const asked = useRef<string>("");
   const load = useCallback(async (slug: BusinessSlug) => {
+    asked.current = slug;
     setLoading(true);
     setError("");
     setLoadError("");
     try {
       const data = await getBroadcasts(slug);
+      if (asked.current !== slug) return;
       setTemplates(data.templates);
       setBroadcasts(data.broadcasts);
       setReachable(data.reachable);
@@ -98,30 +103,33 @@ export default function BroadcastsPage() {
         data.templates.find((t) => t.isApproved && t.attribution !== "other-business")?.id ?? ""
       );
     } catch (err) {
+      if (asked.current !== slug) return;
       setLoadError(readableError(err));
     } finally {
-      setLoading(false);
+      if (asked.current === slug) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void load(business);
-  }, [business, load]);
+  }, [ready, business, load]);
 
   // Customer lists load on their own: a failure here must not blank the gate,
   // the templates or the history above — the audience simply stays "everyone".
   const loadLists = useCallback(async (slug: BusinessSlug) => {
     try {
       const data = await listCustomerLists(slug);
-      setLists(data.segments);
+      if (asked.current === slug) setLists(data.segments);
     } catch {
-      setLists([]);
+      if (asked.current === slug) setLists([]);
     }
   }, []);
   useEffect(() => {
+    if (!ready) return;
     setListId("");
     void loadLists(business);
-  }, [business, loadLists]);
+  }, [ready, business, loadLists]);
   const chosenList = lists.find((list) => list.id === listId) ?? null;
 
   async function handleSend() {

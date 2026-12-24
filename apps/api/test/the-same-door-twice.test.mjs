@@ -89,6 +89,7 @@ const TAB_API = {
   // -cased in the checker, because the next screen that grows a second role
   // should be described here rather than exempted somewhere else.
   "/": { operator: "/api/metrics/overview", staff: "/api/my/day" },
+  "/deck/ai-team": "/api/organizations",
   "/inbox": "/api/organizations",
   "/deck/operators": "/api/operators",
   "/deck/team-chat": "/api/team-chat",

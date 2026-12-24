@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessSlug } from "@nexus/shared";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import {
   controlBroadcast,
   getBulkNumber,
@@ -64,7 +64,7 @@ const STATUS_WORDS: Record<string, string> = {
 };
 
 export default function BulkMessagingPage() {
-  const [business, setBusiness] = useState<BusinessSlug>("zipicka");
+  const { business, ready, setBusiness } = usePageBusiness("zipicka");
 
   return (
     <div className={`deck-root ${fontVariables}`}>
@@ -76,7 +76,7 @@ export default function BulkMessagingPage() {
       <BusinessTabs value={business} onChange={(slug) => slug && setBusiness(slug)} includeAll={false} />
 
       {/* Built anew for each business (11 Nov 2026) — see BulkFor. */}
-      <BulkFor key={business} business={business} />
+      {ready ? <BulkFor key={business} business={business} /> : null}
     </div>
   );
 }

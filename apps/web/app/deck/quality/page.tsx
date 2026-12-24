@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
   getQuality,
@@ -34,7 +34,7 @@ import { PageHead } from "@/app/kit/page-head";
  * page can be trusted when it says something is going wrong.
  */
 export default function QualityPage() {
-  const [business, setBusiness] = useState<BusinessSlug>("zipicka");
+  const { business, ready, setBusiness } = usePageBusiness("zipicka");
   const [trend, setTrend] = useState<QualityDay[]>([]);
   const [summary, setSummary] = useState<QualitySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,33 +63,41 @@ export default function QualityPage() {
   const [reply, setReply] = useState<CopilotAnswer | null>(null);
   const [hotspots, setHotspots] = useState<EscalationHotspot[]>([]);
 
+  // The business last asked for: an answer for one the owner has since left is dropped.
+  const asked = useRef<string>("");
   const load = useCallback(async (slug: BusinessSlug) => {
+    asked.current = slug;
     setLoading(true);
     setError("");
     setLoadError("");
     try {
       const data = await getQuality(slug, 30);
+      if (asked.current !== slug) return;
       setTrend(data.trend);
       setSummary(data.summary);
       setHotspots(data.hotspots ?? []);
     } catch (err) {
+      if (asked.current !== slug) return;
       setLoadError(readableError(err));
     } finally {
-      setLoading(false);
+      if (asked.current === slug) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void load(business);
-  }, [business, load]);
+    setReply(null);
+  }, [ready, business, load]);
 
   useEffect(() => {
+    if (!ready) return;
     getCopilotCapabilities(business)
       .then((data) => setCanAnswer(data.capabilities))
       // Failing soft is right here and only because of what is lost: the box
       // still works, it just stops advertising. There is no claim to get wrong.
       .catch(() => setCanAnswer([]));
-  }, [business]);
+  }, [ready, business]);
 
   async function handleRefresh() {
     setBusy(true);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusinessOrAll } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import { whatsAppAddressLabel } from "@nexus/shared";
 import {
@@ -44,7 +44,7 @@ import { AddFold } from "@/app/kit/add-fold";
 export default function TasksPage() {
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [counts, setCounts] = useState<TaskCounts>({ open: 0, overdue: 0, unassigned: 0 });
-  const [business, setBusiness] = useState<BusinessSlug | "">("");
+  const { business, ready, setBusiness, businesses: visibleBusinesses, myEmployeeId } = usePageBusinessOrAll();
   const [status, setStatus] = useState<TaskStatus | "all">("open");
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [error, setError] = useState("");
@@ -61,7 +61,6 @@ export default function TasksPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const { businesses: visibleBusinesses, myEmployeeId } = useVisibleBusinesses();
   const [draftBusiness, setDraftBusiness] = useState<BusinessSlug | "">("");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftNotes, setDraftNotes] = useState("");
@@ -90,8 +89,9 @@ export default function TasksPage() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void load(business, status);
-  }, [business, status, load]);
+  }, [ready, business, status, load]);
 
   // The assignee list has to come from the business the task is FOR, not the
   // one being viewed — otherwise picking "SFS" in the form while filtered to

@@ -140,7 +140,7 @@ test("Appointments: an answer without counts shows zeros, and ?add=1 opens the f
   assert.match(page, /get\("add"\) === "1"/);
   // Preview, 26 Nov 2026: a staff member's one business was never chosen here (the
   // tabs only show its name), so "Add an appointment" never appeared for staff.
-  assert.match(page, /useVisibleBusinesses\(\)/);
+  assert.match(page, /businesses: visibleBusinesses, isOperator \} = usePageBusinessOrAll\(\)/);
   assert.match(page, /!isOperator && visibleBusinesses\.length === 1 && !business[\s\S]{0,120}setBusiness\(/);
   const html = render(AddAppointment, {
     business: "sfs-international", businessName: "SFS International", timezone: "Asia/Dubai",

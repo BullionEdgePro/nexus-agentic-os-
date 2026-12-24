@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusinessOrAll } from "@/lib/business-tabs";
 import type { BusinessSlug, MessageDto } from "@nexus/shared";
 import {
   getStaffWork,
@@ -102,7 +102,7 @@ const STATUS_WORDS: Record<StaffWorkPerson["status"], string> = {
 type Tab = "chats" | "activity" | "overview";
 
 export default function StaffWorkPage() {
-  const [business, setBusiness] = useState<BusinessSlug | "">("");
+  const { business, ready, setBusiness } = usePageBusinessOrAll();
   const [people, setPeople] = useState<StaffWorkPerson[]>([]);
   const [attention, setAttention] = useState<StaffWorkAttention | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,11 +139,12 @@ export default function StaffWorkPage() {
   const hasData = people.length > 0 || attention !== null;
 
   useEffect(() => {
+    if (!ready) return;
     void load();
     // Fresh every minute: "waiting on them" is the number that goes stale.
     const timer = setInterval(() => void load(), 60_000);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [ready, load]);
 
   // The person in the address, once, so a reload or a shared link opens them.
   useEffect(() => {
@@ -317,7 +318,7 @@ export default function StaffWorkPage() {
           </>
         )}
 
-        <ResponseTimes business={business} />
+        {ready ? <ResponseTimes business={business} /> : null}
       </main>
     </div>
   );

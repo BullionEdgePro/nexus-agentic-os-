@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BusinessTabs } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusiness } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
   getCatalog,
@@ -126,7 +126,7 @@ function Contents({ item }: { item: CatalogItem }) {
 }
 
 export default function CataloguePage() {
-  const [business, setBusiness] = useState<BusinessSlug>(TENANTS[0].slug);
+  const { business, ready, setBusiness } = usePageBusiness("zipicka");
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [installs, setInstalls] = useState<CatalogInstall[]>([]);
   const [counts, setCounts] = useState<CatalogCounts>({
@@ -137,7 +137,8 @@ export default function CataloguePage() {
     activated: 0,
   });
   const [activatableKinds, setActivatableKinds] = useState<CatalogItemKind[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(true);
+  const loading = fetching || !ready;
   const [error, setError] = useState("");
   /**
    * A LOAD that failed, kept apart from an ACTION that failed.
@@ -154,7 +155,7 @@ export default function CataloguePage() {
   const [said, setSaid] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setFetching(true);
     setError("");
     setLoadError("");
     try {
@@ -166,7 +167,7 @@ export default function CataloguePage() {
     } catch (err) {
       setLoadError(readableError(err));
     } finally {
-      setLoading(false);
+      setFetching(false);
     }
   }, []);
 
@@ -343,9 +344,11 @@ export default function CataloguePage() {
           }}
           includeAll={false}
         />
-        <p className="mk-target">
-          {tenantName(business)} — {installedHere.size} installed
-        </p>
+        {ready ? (
+          <p className="mk-target">
+            {tenantName(business)} — {installedHere.size} installed
+          </p>
+        ) : null}
 
         {loadError ? (
           /*

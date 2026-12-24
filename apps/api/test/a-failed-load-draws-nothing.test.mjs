@@ -61,7 +61,12 @@ test("the load's catch sets loadError, not the shared one", () => {
     const src = pageSource(name);
     const load = src.slice(src.indexOf("const load = useCallback"));
     const body = load.slice(0, load.indexOf("}, ["));
-    assert.match(body, /catch \(err\) \{\s*\n?\s*setLoadError\(/, `${name}'s load catch does not set loadError`);
+    // A page may first drop a LATE failure, for a business no longer on screen (24 Dec 2026).
+    assert.match(
+      body,
+      /catch \(err\) \{\s*(?:if \(asked\.current !== slug\) return;\s*)?setLoadError\(/,
+      `${name}'s load catch does not set loadError`
+    );
   }
 });
 

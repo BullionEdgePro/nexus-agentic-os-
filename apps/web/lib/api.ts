@@ -4780,6 +4780,10 @@ export function downloadAdFile(
 export function getChatDashboard(slug: BusinessSlug, days: number): Promise<{ dashboard: import("@nexus/shared").ChatDashboard }> {
   return request(`/api/organizations/${slug}/chat-dashboard?days=${days}`);
 }
+/** One business's AI agents and the work each did (24 Dec 2026); admins and the business's own admin. */
+export function getAiTeam(slug: BusinessSlug): Promise<{ team: import("@nexus/shared").AiTeam }> {
+  return request(`/api/organizations/${slug}/ai-team`);
+}
 export function saveLeadGoals(slug: BusinessSlug, goals: { newLeads: string | number | null; closedLeads: string | number | null; dealValueAed: string | number | null }): Promise<{ goals: import("@nexus/shared").LeadGoals }> {
   return request(`/api/organizations/${slug}/lead-goals`, { method: "PUT", body: JSON.stringify(goals) });
 }

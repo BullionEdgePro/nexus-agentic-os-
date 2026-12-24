@@ -271,3 +271,35 @@ test("Bayut sync: listings live, those refused, and a stopped sync is trouble", 
   assert.ok(b.facts.some((f) => /refused/i.test(f.label) && f.value === "7"));
   assert.equal(agent(sfs({ beats: { ...counts().beats, "bayut-sync": beat(120) } }), "bayut").state, "trouble");
 });
+
+test("each agent has a picture of its own kind of work, drawn from the same figures", () => {
+  const t = buildAiTeam(counts({
+    slug: "sfs-international", line: true, deskMode: "off",
+    judged: { low: 11, medium: 2, high: 0, personal: 2 },
+    priorities: { urgent: 3, high: 29, normal: 8, low: 1833 },
+    alerts: { open: 262, urgent: 4, solved: 21, kinds: [{ kind: "customer-waiting", n: 170 }, { kind: "handover-abandoned", n: 90 }, { kind: "thin-knowledge", n: 1 }, { kind: "reengagement-candidate", n: 1 }] },
+    checks: [
+      { kind: "http", ok: true, ranAt: ago(600), ms: 353, until: null },
+      { kind: "speed", ok: null, ranAt: ago(600), ms: null, until: null },
+      { kind: "tls", ok: false, ranAt: ago(600), ms: null, until: null },
+    ],
+    forecast: { next: { day: "2026-12-25", predicted: 12.2, low: 3.1, high: 21.8 }, scored: 513, inRange: 298 },
+    portals: [{ portal: "bayut", live: 75, refused: 7 }, { portal: "dubizzle", live: 75, refused: 7 }],
+    work: { ...counts().work, judge: work(0, 13, null), scorer: work(1873, 2859, 21), bayut: work(48, 48, 900), forecaster: work(180, 540, 700) },
+  }));
+  const picture = (key) => t.agents.find((a) => a.key === key).picture;
+  assert.deepEqual(picture("judge"), { kind: "split", parts: [{ label: "Safe", n: 11, tone: "good" }, { label: "Medium risk", n: 2, tone: "warn" }, { label: "High risk", n: 0, tone: "bad" }] });
+  assert.deepEqual(picture("scorer"), { kind: "split", parts: [{ label: "Urgent", n: 3 }, { label: "High", n: 29 }, { label: "Normal", n: 8 }, { label: "Low", n: 1833 }] });
+  assert.deepEqual(picture("watchtower"), { kind: "list", rows: [{ label: "Customers waiting", n: 170 }, { label: "Handovers nobody took", n: 90 }, { label: "Everything else", n: 2 }] });
+  assert.deepEqual(picture("guard"), { kind: "checks", rows: [{ label: "Website is up", ok: true }, { label: "Page speed", ok: null }, { label: "Safe-site certificate", ok: false }] });
+  assert.deepEqual(picture("forecaster"), { kind: "range", label: "Chats expected on 25 Dec 2026", low: 3, high: 22, expected: 12 });
+  assert.deepEqual(picture("bayut"), { kind: "list", rows: [{ label: "Live on Bayut", n: 75 }, { label: "Live on dubizzle", n: 75 }, { label: "Refused by the portals", n: 14 }] });
+  assert.equal(picture("chat"), null, "its thirty days of bars are its picture");
+});
+
+test("nothing to draw is no picture, never an empty chart", () => {
+  const t = buildAiTeam(counts({ judged: { low: 0, medium: 0, high: 0, personal: 0 }, priorities: { urgent: 0, high: 0, normal: 0, low: 0 } }));
+  const picture = (key) => t.agents.find((a) => a.key === key).picture;
+  for (const key of ["judge", "scorer", "watchtower", "guard", "forecaster"]) assert.equal(picture(key), null, key);
+  assert.deepEqual(picture("desk"), { kind: "mode", modes: ["Off", "Watch", "Act"], on: 1 });
+});

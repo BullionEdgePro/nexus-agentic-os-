@@ -1,0 +1,394 @@
+/*
+ * The AI team page (24 Dec 2026): one dark room per business, lit in the colour
+ * of its own logo.
+ * Dark in both themes on purpose: the picture is made of light.
+ * Spec: docs/superpowers/specs/2026-12-24-ai-team-page-design.md
+ *
+ * Text is always one of three inks. A light's colour says AI or automatic; the
+ * status colours (good, warn, bad) always come with a drawing and a word.
+ */
+.ait, .ait-panel {
+  /* The room and its light. Each business brings its own four (./worlds.ts); these are for one that has none. */
+  --ground: #0B1120;
+  --lift: #26365F;
+  --light: #8FB8FF;
+  --hot: #E6EFFF;
+  --ink: #F3F6FC;
+  --ink-soft: #CFD7E6;
+  --slate: #A9B5CB;
+  --ice: #DCE6F5;
+  --good: #57D99B;
+  --warn-light: #F7CD5C;
+  --bad: #FF8B84;
+  --edge: rgba(255, 255, 255, .1);
+  --glass: rgba(255, 255, 255, .045);
+  /* What the shared pieces (page header, loading, failed) read. */
+  --paper: #0B1224;
+  --pebble: rgba(255, 255, 255, .1);
+  --hairline: rgba(255, 255, 255, .12);
+  --crit: #FFC2BE;
+  --crit-soft: rgba(255, 110, 100, .16);
+  color: var(--ink);
+  color-scheme: dark;
+}
+.ait {
+  position: relative;
+  isolation: isolate;
+  /* A screen set into the console, with the menu card's own corners. */
+  min-height: calc(100vh - 100px);
+  margin: 4px 14px 14px 0;
+  border-radius: 26px;
+  overflow: clip;
+  padding: 14px clamp(16px, 2.2vw, 34px) 64px;
+  background:
+    radial-gradient(1100px 620px at 50% 330px, color-mix(in srgb, var(--lift) 78%, transparent), transparent 72%),
+    linear-gradient(var(--ground), color-mix(in srgb, var(--ground) 82%, #020409));
+}
+.ait :is(button, a):focus-visible, .ait-panel :is(button, a):focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+.ait p, .ait-panel p, .ait h2, .ait h3 { margin: 0; }
+.ait .act-lede { font-size: 15px; color: var(--ink-soft); max-width: 74ch; }
+
+/* ---- the top: whose team, and when it was read ------------------------------------ */
+.ait-stamp { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-soft); }
+.ait-stamp::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--slate); }
+.ait-stamp[data-live]::before { border-color: var(--good); background: var(--good); }
+
+/* The console's own business switcher (lib/business-tabs.tsx), lit like this room. */
+.ait-switch { margin: 0 -3px 18px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+.ait-switch::-webkit-scrollbar { display: none; }
+.ait .ait-switch .act-tabs { flex-wrap: nowrap; gap: 8px; width: max-content; min-height: 42px; margin: 0; }
+.ait .ait-switch .act-tabs button {
+  display: inline-flex; align-items: center; gap: 9px; flex: none; min-height: 42px; padding: 6px 16px 6px 8px;
+  border: 1px solid var(--edge); border-radius: 999px; background: var(--glass); color: var(--ink-soft);
+  font: 600 14px/1.2 var(--font-body), Inter, sans-serif;
+}
+.ait .ait-switch .act-tabs button:hover { background: rgba(255, 255, 255, .1); color: var(--ink); }
+.ait .ait-switch .act-tabs button[aria-pressed="true"] { border-color: var(--light); background: color-mix(in srgb, var(--light) 16%, transparent); color: var(--ink); }
+.ait-switch img { width: 26px; height: 26px; padding: 2px; border-radius: 7px; background: #fff; object-fit: contain; }
+
+/* ---- the headline and the four figures --------------------------------------------- */
+.ait-hero-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 18px 48px; }
+.ait-hero-head h2 { max-width: 26ch; font: 700 clamp(22px, 1.95vw, 32px)/1.2 var(--font-display), Inter, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+.ait-totals { display: flex; gap: 34px; margin: 0; padding: 0; list-style: none; }
+.ait-totals li { display: grid; gap: 2px; max-width: 124px; align-content: start; }
+.ait-totals strong { font: 700 clamp(30px, 2.9vw, 44px)/1 var(--font-display), Inter, sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ait-totals span { font-size: 14px; line-height: 1.3; color: var(--slate); }
+
+/* ---- the stage ---------------------------------------------------------------------- */
+.ait-stage-box { width: 100%; min-height: 420px; margin: 18px 0 0; }
+.ait-stage { position: relative; overflow: visible; }
+.ait-stage > * { position: absolute; }
+.ait-lights { inset: 0; overflow: visible; pointer-events: none; }
+
+.ait-glow { transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--light) 20%, transparent), transparent); }
+.ait-backdrop {
+  transform: translate(-50%, -100%); pointer-events: none; opacity: .34;
+  -webkit-mask-image: linear-gradient(to top, transparent, var(--ink) 26%, var(--ink) 72%, transparent), linear-gradient(90deg, transparent, var(--ink) 16%, var(--ink) 84%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to top, transparent, var(--ink) 26%, var(--ink) 72%, transparent), linear-gradient(90deg, transparent, var(--ink) 16%, var(--ink) 84%, transparent);
+  mask-composite: intersect;
+}
+.ait-backdrop-art { display: block; width: 100%; height: auto; overflow: visible; fill: none; stroke: var(--light); stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.ait-backdrop-art .sheet { fill: color-mix(in srgb, var(--light) 9%, var(--ground)); }
+.ait-backdrop-art .thin { stroke-width: .8; opacity: .62; }
+.ait-backdrop-art .seal { fill: color-mix(in srgb, var(--light) 24%, var(--ground)); }
+.ait-backdrop-art .windows { stroke-width: 2.6; stroke-dasharray: 2.4 4.4; stroke-linecap: butt; opacity: .55; }
+
+/* The floor lies flat: squashed, then turned in its own plane. */
+.ait-floor { transform: translate(-50%, -50%) scaleY(.34); pointer-events: none; }
+.ait-floor-art { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--light); stroke-width: 1.5; opacity: .5; }
+.ait-floor-art .thin { stroke-width: .9; opacity: .6; }
+.ait-floor-art .dashed { stroke-dasharray: 5 9; }
+.ait-floor-art .fill, .ait-floor-art .solid { fill: var(--light); stroke: none; }
+.ait-floor-art .solid { opacity: .8; }
+.ait-floor-art .lot { fill: color-mix(in srgb, var(--light) 34%, transparent); }
+
+.ait-ring { fill: none; stroke: color-mix(in srgb, var(--light) 26%, transparent); stroke-width: 1; }
+.ait-ring path { stroke: color-mix(in srgb, var(--light) 74%, transparent); stroke-width: 1.8; stroke-linecap: round; }
+
+/* From an agent that worked today to the business in the middle. */
+.ait-flow { fill: none; stroke-linecap: round; --c: var(--light); }
+.ait-flow.k-auto { --c: var(--ice); }
+.ait-flow path { stroke: var(--c); stroke-width: 1.4; opacity: .42; }
+.ait-flow .run { stroke: var(--hot); stroke-width: 3; opacity: 0; stroke-dasharray: 5 95; }
+
+.ait-light { --c: var(--light); pointer-events: auto; cursor: pointer; }
+.ait-light.k-auto { --c: var(--ice); }
+.ait-light .pool { fill: url(#ait-pool-ai); }
+.ait-light.k-auto .pool { fill: url(#ait-pool-auto); }
+.ait-light .spot { fill: color-mix(in srgb, var(--c) 26%, transparent); stroke: var(--c); stroke-width: 1.4; }
+.ait-light .haze { fill: url(#ait-beam-ai); opacity: .26; }
+.ait-light .beam { fill: url(#ait-beam-ai); }
+.ait-light.k-auto .haze { fill: url(#ait-beam-auto); }
+.ait-light.k-auto .beam { fill: url(#ait-beam-auto); }
+.ait-light .cap { fill: #fff; filter: drop-shadow(0 0 6px var(--c)); }
+.ait-light .pulse { fill: #fff; opacity: 0; }
+.ait-light .stem { stroke: color-mix(in srgb, var(--c) 55%, transparent); stroke-width: 1.2; }
+.ait-light .badge > :is(circle, rect) { fill: color-mix(in srgb, var(--c) 17%, var(--ground)); stroke: var(--c); stroke-width: 1.6; }
+.ait-light .badge path { fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+/* No work yet: a place kept for it, with no light. */
+.ait-light.unlit .pool { opacity: .16; }
+.ait-light.unlit .spot { fill: none; stroke-dasharray: 3 3; stroke: color-mix(in srgb, var(--c) 62%, transparent); }
+.ait-light.unlit .badge > :is(circle, rect) { fill: var(--ground); stroke: color-mix(in srgb, var(--c) 48%, var(--ground)); }
+.ait-light.unlit .badge path { stroke: var(--slate); }
+.ait-light.is-trouble .badge > :is(circle, rect) { stroke: var(--bad); }
+.ait-light.on .badge > :is(circle, rect) { fill: var(--c); }
+.ait-light.on .badge path { stroke: var(--ground); }
+.ait-light.dim { opacity: .5; }
+
+/* ---- the business itself ---- */
+.ait-core { transform: translate(-50%, -50%); width: var(--plate); pointer-events: none; }
+.ait-plate { position: relative; display: grid; place-items: center; padding: 8% 9%; border-radius: 16px; background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--light) 60%, transparent), 0 0 54px color-mix(in srgb, var(--light) 62%, transparent); }
+.ait-plate[data-dark] { background: var(--ground); }
+.ait-plate img { display: block; width: 100%; height: auto; max-height: 124px; object-fit: contain; }
+.ait-plate strong { font: 700 18px/1.2 var(--font-display), Inter, sans-serif; color: #10192E; text-align: center; }
+.ait-cone { position: absolute; left: 50%; top: 50%; width: 112%; height: calc(var(--up) + 6px); transform: translateX(-50%); clip-path: polygon(0 0, 100% 0, 54% 100%, 46% 100%); background: linear-gradient(to top, color-mix(in srgb, var(--hot) 78%, transparent), color-mix(in srgb, var(--light) 12%, transparent) 78%); }
+
+/* ---- the names beside the picture ---- */
+.ait-leader { fill: none; stroke: rgba(255, 255, 255, .15); stroke-width: 1; }
+.ait-leader.on { stroke: var(--hot); stroke-width: 1.6; }
+.ait-crew-name { display: flex; align-items: center; font: 600 15px/1 var(--font-body), Inter, sans-serif; color: var(--ink-soft); }
+.ait-crew-name.left { left: 0; justify-content: flex-end; }
+.ait-crew-name.right { right: 0; }
+.ait-name {
+  display: flex; align-items: center; gap: 10px; padding: 0 2px; border: 0; border-radius: 12px; background: none;
+  color: var(--ink); font-family: var(--font-body), Inter, sans-serif; text-align: left; cursor: pointer; --c: var(--light);
+}
+.ait-name.k-auto { --c: var(--ice); }
+.ait-name.left { left: 0; flex-direction: row-reverse; text-align: right; }
+.ait-name.left .ait-name-text { flex: 0 1 128px; }
+.ait-name.right { right: 0; }
+.ait-name.left:hover { background: linear-gradient(270deg, color-mix(in srgb, var(--c) 20%, transparent), transparent); }
+.ait-name.right:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 20%, transparent), transparent); }
+.ait-name-text { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.ait-name-text strong { font-size: 14.5px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ait-name-text small { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; line-height: 1.2; color: var(--slate); }
+.ait-name.left small { justify-content: flex-end; }
+.ait-name-n { font: 700 17px/1 var(--font-display), Inter, sans-serif; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ait-name:is(.is-waiting, .is-off) .ait-name-n { color: var(--slate); }
+
+.ait-disc {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; padding: 0;
+  border: 1.5px solid var(--c, var(--light)); background: color-mix(in srgb, var(--c, var(--light)) 16%, var(--ground)); color: var(--ink);
+}
+.k-auto .ait-disc { border-radius: 9px; }
+.ait-disc.big { width: 44px; height: 44px; }
+.k-auto .ait-disc.big { border-radius: 12px; }
+.ait-disc.huge { width: 60px; height: 60px; }
+.k-auto .ait-disc.huge { border-radius: 16px; }
+:is(.is-waiting, .is-off) .ait-disc { border-color: color-mix(in srgb, var(--c, var(--light)) 48%, var(--ground)); background: transparent; color: var(--slate); }
+.ait-ico { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.ait-mark.is-working { color: var(--good); }
+.ait-mark.is-trouble { color: var(--bad); }
+
+.ait-caption, .ait .ait-caption.said { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 30px; min-height: 44px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.4; color: var(--ink-soft); }
+.ait .ait-caption.said { gap: 4px 10px; font-size: 16px; color: var(--ink); }
+.ait-caption.said strong { font-weight: 700; color: var(--hot); }
+.ait-caption.said.k-auto strong { color: var(--ice); }
+.ait-caption li { display: inline-flex; align-items: center; gap: 9px; }
+.ait-caption i { flex: none; width: 13px; height: 13px; border: 1.6px solid var(--light); background: color-mix(in srgb, var(--light) 30%, transparent); border-radius: 50%; }
+.ait-caption .k-auto i { border-color: var(--ice); background: color-mix(in srgb, var(--ice) 30%, transparent); border-radius: 4px; }
+.ait-caption .tall i { width: 5px; height: 18px; border: 0; border-radius: 3px 3px 0 0; background: linear-gradient(to top, var(--hot), color-mix(in srgb, var(--light) 40%, transparent)); }
+.ait-caption .run i { width: 24px; height: 2px; border: 0; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--light) 40%, transparent), var(--hot)); }
+
+/* ---- what part of the team waits for ------------------------------------------------ */
+.ait-wake {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; margin: 34px 0 0; padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--light) 48%, transparent); border-radius: 20px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--light) 22%, transparent), color-mix(in srgb, var(--light) 5%, transparent));
+}
+.ait-wake h2 { font: 700 19px/1.3 var(--font-display), Inter, sans-serif; letter-spacing: -.01em; }
+.ait-wake p { margin-top: 4px; max-width: 76ch; font-size: 15px; line-height: 1.5; color: var(--ink-soft); }
+.ait-wake a, .ait-go {
+  flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: 999px;
+  background: var(--light); color: #10131C; font: 700 15px/1 var(--font-body), Inter, sans-serif; text-decoration: none;
+}
+.ait-wake a:hover, .ait-go:hover { background: var(--hot); }
+
+/* ---- every agent, and the newest work beside them ------------------------------------ */
+.ait-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 40px; margin-top: 44px; align-items: start; }
+.ait-crews { display: grid; gap: 44px; min-width: 0; }
+.ait-crew-head { margin-bottom: 16px; }
+.ait-crew-head h2, .ait-feed > h2 { font: 700 21px/1.25 var(--font-display), Inter, sans-serif; letter-spacing: -.015em; }
+.ait-crew-head p { margin-top: 3px; font-size: 15px; line-height: 1.5; color: var(--slate); }
+.ait-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+.ait-card {
+  --c: var(--light);
+  position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px 18px 17px;
+  border: 1px solid var(--edge); border-radius: 20px; background: var(--glass);
+}
+.ait-card.k-auto { --c: var(--ice); }
+/* One column: the figure, its picture, then the words about it. */
+.ait-card-words, .ait-card-work { display: contents; }
+.ait-card-work > * { order: 1; }
+.ait-card :is(.ait-why, .ait-last) { order: 2; }
+/* Its light is on: it worked in the last 24 hours. */
+.ait-card.is-working { border-color: color-mix(in srgb, var(--c) 40%, transparent); background: radial-gradient(120% 90% at 50% 112%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%), var(--glass); }
+.ait-card.is-trouble { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.ait-card:hover { border-color: color-mix(in srgb, var(--c) 66%, transparent); }
+.ait-card header { display: flex; align-items: center; gap: 12px; }
+.ait-card header > div { min-width: 0; flex: 1; }
+.ait-card h3 { font: 700 16.5px/1.25 var(--font-display), Inter, sans-serif; letter-spacing: -.01em; }
+.ait-card h3 button { all: unset; cursor: pointer; }
+/* The whole card opens the agent; the name is the button. */
+.ait-card h3 button::after { content: ""; position: absolute; inset: 0; border-radius: 20px; }
+.ait-card h3 button:focus-visible { outline: none; }
+.ait-card h3 button:focus-visible::after { outline: 3px solid var(--hot); outline-offset: 2px; }
+.ait-card header p { margin-top: 1px; font-size: 13.5px; color: var(--slate); }
+
+.ait-state { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 5px 11px 5px 9px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--ink-soft); }
+.ait-state.is-working { background: color-mix(in srgb, var(--good) 17%, transparent); color: var(--ink); }
+.ait-state.is-trouble { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--ink); }
+
+.ait-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; font-size: 15px; line-height: 1.35; color: var(--ink-soft); }
+.ait-figure strong { font: 700 32px/1 var(--font-display), Inter, sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+.ait-bars .plot { position: relative; z-index: 1; display: grid; align-items: end; gap: 2px; height: 58px; }
+.ait-bars i { display: block; height: 3px; border-radius: 3px 3px 0 0; background: var(--c); }
+.ait-bars i[data-none] { background: rgba(255, 255, 255, .13); border-radius: 2px; }
+.ait-bars i.on { background: #fff; }
+.ait-bars p { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; min-height: 18px; font-size: 13px; line-height: 1.35; color: var(--slate); }
+.ait-bars b { font-weight: 600; color: var(--ink); text-align: center; }
+
+.ait-split .parts { display: flex; gap: 2px; height: 10px; }
+.ait-split .parts i { flex: 1 1 0; min-width: 3px; }
+.ait-split .parts i:first-child { border-radius: 5px 0 0 5px; }
+.ait-split .parts i:last-child { border-radius: 0 5px 5px 0; }
+.ait-split .parts i:only-child { border-radius: 5px; }
+.ait-split ul { display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 9px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-soft); }
+.ait-split li { display: inline-flex; align-items: center; gap: 7px; }
+.ait-split li i { width: 10px; height: 10px; border-radius: 3px; }
+.ait-split b, .ait-list b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* Most to least: one colour, four clear steps. */
+.ait-split .s-0 { background: var(--c); }
+.ait-split .s-1 { background: color-mix(in srgb, var(--c) 70%, var(--ground)); }
+.ait-split .s-2 { background: color-mix(in srgb, var(--c) 46%, var(--ground)); }
+.ait-split .s-3 { background: color-mix(in srgb, var(--c) 26%, var(--ground)); }
+.ait-split .t-good { background: var(--good); }
+.ait-split .t-warn { background: var(--warn-light); }
+.ait-split .t-bad { background: var(--bad); }
+
+.ait-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 14.5px; color: var(--ink-soft); }
+.ait-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; line-height: 1.3; }
+.ait-list li > i { grid-column: 1 / -1; display: block; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .1); }
+.ait-list li > i > i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
+
+.ait-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; margin: 0; padding: 0; list-style: none; font-size: 14.5px; line-height: 1.3; color: var(--ink-soft); }
+.ait-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.ait-checks em { flex-basis: 100%; padding-left: 24px; font-style: normal; font-size: 13.5px; color: var(--slate); }
+.ait-check { flex: none; fill: none; stroke: var(--slate); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ait-check.is-ok { stroke: var(--good); }
+.ait-check.is-bad { stroke: var(--bad); }
+
+.ait-range p { font-size: 14.5px; line-height: 1.4; color: var(--ink-soft); }
+.ait-range strong { color: var(--ink); }
+.ait-range .track { position: relative; height: 10px; margin: 9px 0; border-radius: 5px; background: rgba(255, 255, 255, .1); }
+.ait-range .track i { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: color-mix(in srgb, var(--c) 52%, var(--ground)); }
+.ait-range .track b { position: absolute; top: -4px; width: 4px; height: 18px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--ground); }
+
+.ait-mode { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0; padding: 3px; list-style: none; border-radius: 12px; background: rgba(255, 255, 255, .07); font-size: 14.5px; text-align: center; color: var(--slate); }
+.ait-mode li { padding: 8px 6px; border-radius: 9px; }
+.ait-mode li[aria-current] { background: var(--c); color: #10131C; font-weight: 700; }
+
+.ait-facts { display: grid; gap: 7px; margin: 0; font-size: 14.5px; line-height: 1.4; }
+.ait-facts > div { display: flex; justify-content: space-between; gap: 16px; }
+.ait-facts dt { color: var(--slate); }
+.ait-facts dd { margin: 0; color: var(--ink); text-align: right; font-weight: 600; }
+
+.ait-why { font-size: 15px; line-height: 1.5; color: var(--ink-soft); }
+.ait-last { margin-top: auto !important; padding-top: 12px; border-top: 1px solid var(--edge); font-size: 14.5px; line-height: 1.45; color: var(--ink); }
+.ait time { color: var(--slate); font-size: 13.5px; white-space: nowrap; }
+
+.ait-feed { position: sticky; top: 76px; }
+.ait-feed ol { display: grid; gap: 0; margin: 16px 0 0; padding: 0; list-style: none; }
+.ait-feed li { --c: var(--light); position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding-bottom: 20px; }
+.ait-feed li.k-auto { --c: var(--ice); }
+.ait-feed li:not(:last-child)::before { content: ""; position: absolute; left: 15.5px; top: 36px; bottom: 4px; width: 1px; background: rgba(255, 255, 255, .17); }
+.ait-feed li p { font-size: 15px; line-height: 1.45; color: var(--ink-soft); }
+.ait-feed li strong { font-weight: 600; color: var(--ink); }
+.ait-feed li p > span { display: block; }
+.ait-feed button { cursor: pointer; }
+.ait-feed button:hover { background: var(--c); color: var(--ground); }
+.ait-dim { font-size: 14.5px; line-height: 1.5; color: var(--slate); }
+
+/* ---- one agent up close ---------------------------------------------------------------- */
+.kit-panel:has(.ait-panel) { padding: 0; background: #0B1120; width: min(500px, 100vw); }
+.kit-panel:has(.ait-panel) .kit-close { z-index: 2; background: rgba(255, 255, 255, .14); color: #fff; }
+.ait-panel {
+  --c: var(--light);
+  display: grid; align-content: start; gap: 26px; min-height: 100%; padding: 28px 26px 40px;
+  background: radial-gradient(520px 340px at 12% 0, color-mix(in srgb, var(--lift) 92%, transparent), transparent), var(--ground);
+  font-family: var(--font-body), Inter, sans-serif;
+}
+.ait-panel.k-auto { --c: var(--ice); }
+.ait-panel header { display: flex; align-items: center; gap: 16px; padding-right: 44px; }
+.ait-panel header h2 { margin: 0; font: 700 23px/1.2 var(--font-display), Inter, sans-serif; letter-spacing: -.02em; }
+.ait-panel header p { margin-top: 3px; font-size: 14.5px; color: var(--slate); }
+.ait-panel-state { display: grid; gap: 10px; justify-items: start; font-size: 15.5px; line-height: 1.5; color: var(--ink-soft); }
+.ait-panel section { display: grid; gap: 14px; }
+.ait-panel h3 { margin: 0; font: 700 16px/1.3 var(--font-display), Inter, sans-serif; }
+.ait-panel section > p:not(.ait-figure) { font-size: 15.5px; line-height: 1.55; color: var(--ink-soft); }
+.ait-panel section > p.ait-never { padding-left: 14px; border-left: 3px solid var(--c); color: var(--ink); }
+.ait-panel section > p.ait-dim { font-size: 14.5px; color: var(--slate); }
+.ait-latest { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.45; }
+.ait-latest li { display: grid; gap: 1px; }
+.ait-latest time { font-size: 13.5px; color: var(--slate); }
+.ait-go { justify-self: start; }
+
+/* The last of an odd crew lies across the row: its words on one side, its picture on the other. */
+@media (min-width: 761px) {
+  .ait-card:last-child:nth-child(odd) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 36px; align-items: center; }
+  .ait-card:last-child:nth-child(odd) > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; height: 100%; }
+  .ait-card:last-child:nth-child(odd) > .ait-card-work { justify-content: center; }
+  .ait-card:last-child:nth-child(odd) > .ait-card-work:empty { display: none; }
+  .ait-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+/* ---- smaller screens ------------------------------------------------------------------- */
+@media (max-width: 1240px) {
+  .ait-hero-head { grid-template-columns: minmax(0, 1fr); }
+  .ait-hero-head h2 { max-width: 40ch; }
+}
+@media (max-width: 1080px) {
+  .ait-body { grid-template-columns: minmax(0, 1fr); }
+  .ait-feed { position: static; }
+}
+@media (max-width: 860px) {
+  .ait { margin: 4px 0 0; border-radius: 0; }
+}
+@media (max-width: 760px) {
+  .ait-cards { grid-template-columns: minmax(0, 1fr); }
+  .ait-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; }
+  .ait-totals li { max-width: none; }
+  .ait-stage-box { min-height: 260px; margin-top: 18px; }
+  .ait-plate { border-radius: 12px; }
+  .ait-caption { justify-content: flex-start; }
+  .ait-wake { flex-direction: column; align-items: flex-start; }
+}
+
+/* ---- motion: only when welcome ----------------------------------------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  .ait-floor-art { animation: ait-turn 240s linear infinite; }
+  @keyframes ait-turn { to { transform: rotate(360deg); } }
+  .ait-light .column { transform-box: fill-box; transform-origin: 50% 100%; animation: ait-rise 1.1s cubic-bezier(.16, .84, .3, 1) both; animation-delay: calc(var(--i) * 22ms); }
+  @keyframes ait-rise { from { transform: scaleY(0); } }
+  .ait-light :is(.cap, .badge > *) { animation: ait-in .5s ease-out both; animation-delay: calc(760ms + var(--i) * 22ms); }
+  @keyframes ait-in { from { opacity: 0; } }
+  .ait-light .pulse { animation: ait-pulse 2.8s cubic-bezier(.4, 0, .7, 1) infinite; animation-delay: calc(1.4s + var(--i) * 190ms); }
+  @keyframes ait-pulse {
+    0% { transform: translateY(0); opacity: 0; }
+    18% { opacity: .95; }
+    82%, 100% { transform: translateY(calc(var(--rise) * -1px + 24px)); opacity: 0; }
+  }
+  .ait-flow .run { animation: ait-run 3.6s linear infinite; animation-delay: calc(1.2s + var(--i) * 640ms); }
+  @keyframes ait-run {
+    0% { stroke-dashoffset: 5; opacity: 0; }
+    14%, 74% { opacity: .95; }
+    88%, 100% { stroke-dashoffset: -95; opacity: 0; }
+  }
+  .ait-core { animation: ait-float 7s ease-in-out infinite alternate; }
+  @keyframes ait-float { to { margin-top: -8px; } }
+  .ait-light, .ait-card, .ait-switch button { transition: opacity .18s ease, border-color .18s ease, background-color .18s ease; }
+}

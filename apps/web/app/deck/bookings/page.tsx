@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BusinessTabs, useVisibleBusinesses } from "@/lib/business-tabs";
+import { BusinessTabs, usePageBusinessOrAll } from "@/lib/business-tabs";
 import type { BusinessSlug } from "@nexus/shared";
 import {
   getBookings,
@@ -60,7 +60,7 @@ import { PageHead } from "@/app/kit/page-head";
 export default function BookingsPage() {
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [counts, setCounts] = useState<BookingCounts>({ upcoming: 0, today: 0, unassigned: 0 });
-  const [business, setBusiness] = useState<BusinessSlug | "">("");
+  const { business, ready, setBusiness, businesses: visibleBusinesses, isOperator } = usePageBusinessOrAll();
   const [status, setStatus] = useState<BookingStatus | "all">("confirmed");
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [error, setError] = useState("");
@@ -87,12 +87,11 @@ export default function BookingsPage() {
   // A staff member belongs to ONE business, and the tabs only show its name, so it
   // is chosen here (as Follow-ups does) — without it "Add an appointment", which
   // lives inside a business, never appeared for staff (preview, 26 Nov 2026).
-  const { businesses: visibleBusinesses, isOperator } = useVisibleBusinesses();
   useEffect(() => {
     if (!isOperator && visibleBusinesses.length === 1 && !business) {
       setBusiness(visibleBusinesses[0]!.slug as BusinessSlug);
     }
-  }, [isOperator, visibleBusinesses, business]);
+  }, [isOperator, visibleBusinesses, business, setBusiness]);
   // My Day's "Book an appointment" lands with the form open (?add=1, 26 Nov 2026).
   const [addOpen, setAddOpen] = useState(false);
   useEffect(() => {
@@ -116,8 +115,9 @@ export default function BookingsPage() {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void load(business, status);
-  }, [business, status, load]);
+  }, [ready, business, status, load]);
 
   useEffect(() => {
     getOrganizations()

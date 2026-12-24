@@ -80,6 +80,22 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    // Each business's own AI agents and what they did (24 Dec 2026). The owner's,
+    // and a business admin's for hers: it is the state of the machine, not a
+    // member of staff's work.
+    href: "/deck/ai-team",
+    label: "AI team",
+    operatorOnly: true,
+    businessAdminToo: true,
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <ellipse cx="12" cy="17.4" rx="8.6" ry="3.2" />
+        <path d="M6.4 16.4V9.2M12 14V4.4M17.6 16.4v-4.8" />
+        <path d="M12 17.4h.01" strokeWidth="2.6" />
+      </svg>
+    ),
+  },
+  {
     href: "/inbox",
     label: "Inbox",
     // Focus workspace (24 Oct 2026): for staff, the inbox is their queue, named
@@ -727,7 +743,7 @@ export const NAV: NavItem[] = [
 // heading never renders. (Before this the rail read Home / Work / People / Grow /
 // AI agent / Insights / Admin / You, after DoubleTick's words.)
 export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
-  { title: "Main", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators", "/deck/calendar", "/deck/tasks", "/deck/bookings", "/deck/desk"] },
+  { title: "Main", hrefs: ["/", "/deck/ai-team", "/inbox", "/deck/team-chat", "/deck/operators", "/deck/calendar", "/deck/tasks", "/deck/bookings", "/deck/desk"] },
   {
     title: "Clients management",
     hrefs: ["/deck/workflow", "/deck/board", "/deck/leads", "/deck/leads?view=pool", "/deck/leads?view=data", "/deck/leads?tab=settings", "/deck/my-clients", "/deck/customers", "/deck/clients"],

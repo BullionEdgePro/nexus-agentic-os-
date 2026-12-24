@@ -13,8 +13,8 @@ one really did. Nothing on it is invented: an agent with no work says why.
 
 - `/deck/ai-team`, menu label "AI team", in the Main group after Dashboard. Admins and the
   business's own admin (migration 119).
-- It follows the picked business like every other page (`?business=`), with the real logos as
-  the switch for an admin. Juris Prime and Juris Prime Legal are two pages, two sets of numbers.
+- It follows the picked business like every other page (`?business=`). The owner's switch is the
+  console's shared one (lib/business-tabs.tsx) with each business's real logo. Juris Prime and Juris Prime Legal are two pages, two sets of numbers.
 - Data: `GET /api/organizations/:slug/ai-team`, read under the business's own tenant. Two reads
   widen on purpose, each filtered to the business it SERVES, because the row lives with the
   number's owner: reply checks and Needs attention findings.
@@ -26,7 +26,7 @@ An agent is on a business's page when the business has it, or it has ever worked
 | Crew | Agents |
 | --- | --- |
 | Talks to customers | Chat agent, Safety checker, Memory keeper |
-| Runs the work | Lead scorer; Desk manager, Document reader, Follow-up reminder (JurisPrime family); Bayut & dubizzle sync (SFS); Chat sharer (where it is on or has worked) |
+| Runs the work | Lead scorer; Desk manager, Document reader, Follow-up reminder (JurisPrime family); Listings sync (SFS); Chat sharer (where it is on or has worked) |
 | Learns and keeps watch | Knowledge reader, Rule learner, Watchtower, Website guard, Forecaster |
 | Helps the staff | Reply helper, Message writer, Listing writer (businesses with a listings board), Data analyst, Nexus guide |
 
@@ -60,7 +60,9 @@ A dark mission-control screen in both themes. The light source is the business's
    Prime Legal a coin edge and a wall of law books; SFS a plot plan and the Dubai skyline;
    Zipicka a barcode ring and parcels; ABR a star floor and a colonnade.
 3. Four figures, and "the one thing that would wake N agents" when several wait for the same.
-4. A card per agent (state, figure, 30 daily bars, last thing done) and a live feed.
+4. A card per agent (state, figure, 30 daily bars, last thing done), and beside them the ten
+   newest pieces of work. Pointing at a light or a name lights both, and says under the picture
+   what that agent did last.
 5. A card or a light opens the agent's own panel: what it does, what it never does, its
    figures, its bars, its latest work, a link to its screen.
 
@@ -72,8 +74,11 @@ Works at 400 px wide. Body text 15 px or more, nothing under 13 px. It reads aga
 - Migration 140: `nexus_dot` reads each stored vector once instead of once per number. On live
   the same 92 matches came back in 0.14 s instead of 6.8 s, so the chat agent's 8 s limit no
   longer drops it to word search.
-- Four pages (AI agent, Agent quality, Bulk, Broadcasts) always opened on Zipicka. They now
-  open on the picked business.
+- Ten pages did not follow the picked business. Agent settings, Agent quality, Bulk messaging,
+  Campaigns, Catalogue and Team chat always opened on Zipicka; Tasks, Appointments, Staff work and
+  the Workspace on all five businesses at once. They now open on the business picked in the menu,
+  and Agent quality and Campaigns drop a late answer for a business no longer on screen. Checked by
+  opening every menu door of every business (158) and reading which business each one asked for.
 
 ## Approaches weighed
 
