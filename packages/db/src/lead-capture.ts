@@ -160,7 +160,7 @@ async function seats(organizationId: string, agentIds: string[]): Promise<Rotati
   return rows.map((r) => ({ id: String(r.id), name: r.full_name, waiting: Number(r.waiting), lastGivenAt: iso(r.last_given) }));
 }
 
-async function employeeName(organizationId: string, employeeId: string): Promise<{ id: string; name: string; firstName: string } | null> {
+export async function employeeName(organizationId: string, employeeId: string): Promise<{ id: string; name: string; firstName: string } | null> {
   const { rows } = await getPool().query<{ full_name: string }>(
     `select full_name from employees where organization_id = $1 and id = $2 and is_active`,
     [organizationId, employeeId]

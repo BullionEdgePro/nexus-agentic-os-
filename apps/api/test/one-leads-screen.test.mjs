@@ -232,6 +232,30 @@ test("these are not made leads: a colleague, a chat from minutes ago, someone ma
   assert.equal(await lib.leadsFromChats(ORG), 0);
 });
 
+test("a Facebook or Instagram customer is a lead too, and never stops the others", db, async () => {
+  const fb = await chat({ name: "Fatima on Facebook", ownerId: AISHA });
+  await owner.query(`update contacts set wa_id = null, channel = 'facebook', external_id = 'fb-1' where id = $1`, [fb.contact]);
+  await owner.query(`update conversations set channel = 'facebook' where id = $1`, [fb.conversation]);
+  await chat({ name: "On WhatsApp" });
+  assert.equal(await lib.leadsFromChats(ORG), 2);
+  const [l] = (await lib.leadBoard(ORG, as(AISHA), ALL)).leads;
+  assert.deepEqual([l.name, l.source, l.phone, l.email], ["Fatima on Facebook", "Facebook", null, null]);
+  await owner.query(`delete from contacts where id = $1`, [fb.contact]);
+});
+
+test("a chat given to someone else takes its open lead along; a lead with a third person and a finished one stay", db, async () => {
+  const c = await chat({ name: "Moves", ownerId: AISHA, agent: AISHA });
+  await lib.leadsFromChats(ORG);
+  const other = await lead({ name: "Other listing", holder: CARA });
+  const done = await lead({ name: "Done", status: "sale_closed" });
+  await owner.query(`update captured_leads set contact_id = $1 where id = any($2)`, [c.contact, [other, done]]);
+  assert.equal(await lib.leadsFollowChat(ORG, c.contact, AISHA, BILAL, byAdmin), 1);
+  const by = Object.fromEntries((await lib.leadBoard(ORG, admin, ALL)).leads.map((l) => [l.name, l]));
+  assert.deepEqual([by.Moves.assignedTo.name, by["Other listing"].assignedTo.name, by.Done.assignedTo.name], ["Bilal Rana", "Cara Diaz", "Aisha Khan"]);
+  assert.match((await lib.leadWithHistory(ORG, admin, by.Moves.id)).notes[0].body, /Given to Bilal Rana with the chat/);
+  assert.equal(await lib.leadsFollowChat(ORG, c.contact, BILAL, STRANGER, byAdmin), 0, "never to someone of another business");
+});
+
 test("someone takes the chat later: the lead becomes theirs; marked not a customer later: Junk, unless already worked", db, async () => {
   const a = await chat({ name: "Taken" });
   const b = await chat({ name: "Wrong number", ownerId: AISHA });

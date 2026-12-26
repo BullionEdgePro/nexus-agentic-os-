@@ -13,7 +13,7 @@ import {
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
 import { VIEWER_PEOPLE_SQL, colleagueHasContact } from "./customers.js";
-import { LEAD_AMOUNT, LEAD_ORIGIN, LEAD_SELECT, NO_EXTRA, noteLead, recordLead, seesLead, toLead } from "./lead-capture.js";
+import { LEAD_AMOUNT, LEAD_ORIGIN, LEAD_SELECT, NO_EXTRA, employeeName, noteLead, recordLead, seesLead, toLead } from "./lead-capture.js";
 import type { Actor, Viewer } from "./workflow-board.js";
 
 /**
@@ -343,6 +343,27 @@ export async function leadsFromChats(organizationId: string): Promise<number> {
       [organizationId, form.id]
     );
     return rowCount ?? 0;
+  });
+}
+
+/**
+ * A chat given to someone else takes its open leads along (26 Dec 2026): the
+ * ones its last holder had, and any nobody has. A lead with a third person is
+ * about another listing and stays, and so does a finished one.
+ */
+export async function leadsFollowChat(organizationId: string, contactId: string, from: string | null, to: string, by: Actor | null): Promise<number> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ id: string }>(
+      `update captured_leads l set assigned_employee_id = $4, assigned_at = now(), tried_employee_ids = array[$4::uuid]
+        where l.organization_id = $1 and l.contact_id = $2 and l.status <> all($5::text[])
+          and (l.assigned_employee_id is null or l.assigned_employee_id = $3::uuid) and l.assigned_employee_id is distinct from $4::uuid
+          and exists (select 1 from employees e where e.id = $4 and e.organization_id = $1 and e.is_active)
+      returning l.id`,
+      [organizationId, contactId, from, to, FINISHED]
+    );
+    const name = rows.length ? (await employeeName(organizationId, to))?.name : null;
+    for (const r of by ? rows : []) await noteLead(organizationId, String(r.id), by!, { kind: "given", body: `Given to ${name ?? "someone"} with the chat` });
+    return rows.length;
   });
 }
 

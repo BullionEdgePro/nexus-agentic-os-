@@ -205,12 +205,12 @@ test("migration 143 lets go only the untouched leads the rotation gave out, with
   await owner.query(`insert into employees (id, organization_id, employee_code, full_name, whatsapp_number, is_active) values ($1, $2, 'EC3', 'Bilal', '971500000033', true) on conflict do nothing`, [BILAL, SFS]);
   await owner.query(`update lead_forms set mode = 'rotation' where organization_id = $1 and code = 'bayut'`, [SFS]);
   const add = async (n, over = {}) => {
-    const o = { holder: BILAL, isNew: true, contacted: null, status: "uncontacted", unit: null, history: false, tried: [BILAL], ...over };
+    const o = { holder: BILAL, isNew: true, contacted: null, status: "uncontacted", unit: null, history: false, tried: [BILAL], sub: null, temp: null, amount: null, ...over };
     const c = await owner.query(`insert into contacts (organization_id, wa_id, display_name, owner_employee_id) values ($1, $2, $3, $4) returning id`, [SFS, `97150222000${n}`, `C${n}`, BILAL]);
     await owner.query(
-      `insert into captured_leads (organization_id, form_id, contact_id, source, name, phone, message, assigned_employee_id, tried_employee_ids, contact_is_new, contacted_at, status, unit_id, from_history)
-       select $1, id, $2, 'Bayut', $3, $4, 'https://www.bayut.com/pm/7788123/x', $5, $6::uuid[], $7, $8, $9, $10, $11 from lead_forms where organization_id = $1 and code = 'bayut'`,
-      [SFS, c.rows[0].id, `C${n}`, `97150222000${n}`, o.holder, o.tried, o.isNew, o.contacted, o.status, o.unit, o.history]
+      `insert into captured_leads (organization_id, form_id, contact_id, source, name, phone, message, assigned_employee_id, tried_employee_ids, contact_is_new, contacted_at, status, unit_id, from_history, sub_status, temperature, amount_aed, amount_set)
+       select $1, id, $2, 'Bayut', $3, $4, 'https://www.bayut.com/pm/7788123/x', $5, $6::uuid[], $7, $8, $9, $10, $11, $12, $13, $14::numeric, $14::numeric is not null from lead_forms where organization_id = $1 and code = 'bayut'`,
+      [SFS, c.rows[0].id, `C${n}`, `97150222000${n}`, o.holder, o.tried, o.isNew, o.contacted, o.status, o.unit, o.history, o.sub, o.temp, o.amount]
     );
     return c.rows[0].id;
   };
@@ -220,6 +220,10 @@ test("migration 143 lets go only the untouched leads the rotation gave out, with
   await add(4, { tried: [AISHA, BILAL] });
   await add(5, { history: true });
   await add(6, { isNew: false });
+  // Worked on by the one who has them, though never marked contacted: theirs.
+  await add(8, { sub: "Tried, no answer" });
+  await add(9, { temp: "hot" });
+  await add(0, { amount: 900000 });
   const chatting = await add(7);
   await owner.query(`insert into conversations (organization_id, contact_id, employee_id) values ($1, $2, $3)`, [SFS, chatting, BILAL]);
 
@@ -236,6 +240,9 @@ test("migration 143 lets go only the untouched leads the rotation gave out, with
     C5: [BILAL, BILAL],
     C6: [null, BILAL],
     C7: [null, BILAL],
+    C8: [BILAL, BILAL],
+    C9: [BILAL, BILAL],
+    C0: [BILAL, BILAL],
   });
   assert.equal((await owner.query(`select mode from lead_forms where organization_id = $1 and code = 'bayut'`, [SFS])).rows[0].mode, "manual");
   assert.equal(await lib.tieBayutLeads(SFS), 3);

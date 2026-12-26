@@ -28,6 +28,12 @@ alter table captured_leads add constraint captured_leads_status check (status in
   'follow_up_done', 'negotiating', 'qualified', 'booked_elsewhere', 'sale_closed',
   'no_answer', 'follow_up', 'never_answer', 'agent', 'junk'));
 
+-- A lead made from a chat is reached in that chat: someone on Facebook or
+-- Instagram has neither a number nor an email.
+alter table captured_leads drop constraint if exists captured_leads_reachable;
+alter table captured_leads add constraint captured_leads_reachable
+  check (phone is not null or email is not null or external_id like 'chat:%');
+
 alter table captured_leads add column if not exists follow_up_at timestamptz;
 alter table captured_leads add column if not exists follow_up_reminded_at timestamptz;
 create index if not exists captured_leads_follow_up_due on captured_leads (follow_up_at)

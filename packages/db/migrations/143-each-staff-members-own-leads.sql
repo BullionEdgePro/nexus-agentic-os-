@@ -13,8 +13,8 @@
 -- 2. The live Bayut leads the rotation gave out, and nobody has touched since,
 --    are let go. The next Bayut read (within ten minutes) gives each to the
 --    agent its message names (tieBayutLeads); one that names nobody waits for an
---    admin. Left as they are: a lead already contacted or moved to a status, one
---    passed on or handed over by an admin, one tied to a listing or a Bayut
+--    admin. Left as they are: a lead already contacted, tried or moved to a status,
+--    marked hot, warm or cold or given an amount, one passed on or handed over by an admin, one tied to a listing or a Bayut
 --    agent, and every past lead.
 -- 3. The customers those leads brought in are let go with them, unless that
 --    member of staff already has a chat with the customer.
@@ -33,6 +33,8 @@ with wrong as (
      and l.assigned_employee_id is not null and l.contacted_at is null and l.status = 'uncontacted'
      and l.unit_id is null and l.bayut_agent_name is null and l.bayut_agent_email is null
      and cardinality(l.tried_employee_ids) <= 1
+     -- tried and not answered, marked hot or given an amount: somebody is working on it
+     and l.sub_status is null and l.temperature is null and not l.amount_set
 ), freed as (
   update contacts ct set owner_employee_id = null, updated_at = now()
     from wrong w

@@ -227,12 +227,12 @@ export function conversationVisibleTo(
  */
 export async function conversationViewers(
   conversationId: string
-): Promise<{ employeeId: string | null; collaboratorIds: string[]; servingOrganizationId: string } | null> {
+): Promise<{ employeeId: string | null; collaboratorIds: string[]; servingOrganizationId: string; contactId: string } | null> {
   return withAllTenants("conversation access: who it belongs to, checked before any scope exists", async () => {
-    const { rows } = await getPool().query<{ employee_id: string | null; collaborator_ids: string[] | null; serving: string }>(
+    const { rows } = await getPool().query<{ employee_id: string | null; collaborator_ids: string[] | null; serving: string; contact_id: string }>(
       // The SERVING business too (8 Dec 2026): a business admin's live stream
       // hears the chats their business serves, not every chat on its number.
-      `select employee_id, collaborator_ids, coalesce(routed_organization_id, organization_id) as serving
+      `select employee_id, collaborator_ids, coalesce(routed_organization_id, organization_id) as serving, contact_id
          from conversations where id = $1`,
       [conversationId]
     );
@@ -241,6 +241,7 @@ export async function conversationViewers(
       employeeId: rows[0].employee_id,
       collaboratorIds: rows[0].collaborator_ids ?? [],
       servingOrganizationId: rows[0].serving,
+      contactId: rows[0].contact_id,
     };
   });
 }

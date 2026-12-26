@@ -16,6 +16,8 @@ export async function mayActOn(
   if (typeof about.conversationId === "string") {
     const chat = await conversationViewers(about.conversationId);
     if (chat?.employeeId && !conversationVisibleTo(chat, scope.employeeId)) return false;
+    // A chat nobody holds can still be with a colleague's customer.
+    if (chat && !chat.employeeId && (!scope.employeeId || (await colleagueHasContact(chat.servingOrganizationId, chat.contactId, scope.employeeId)))) return false;
   }
   if (typeof about.contactId === "string" && organizationId) {
     if (!scope.employeeId || (await colleagueHasContact(organizationId, about.contactId, scope.employeeId))) return false;

@@ -93,7 +93,7 @@ const lead = async (name, email, source, extra = {}) => {
   const { rows } = await owner.query(
     `insert into captured_leads (organization_id, form_id, name, email, phone, source, assigned_employee_id, status, created_at)
      values ($1, $2, $3, $4, '971501234567', $5, $6, $7, coalesce($8::timestamptz, now())) returning id, unsubscribe_token`,
-    [ORG, form, name, email, source, AISHA, extra.status ?? "uncontacted", extra.created ?? null]
+    [ORG, extra.form ?? form, name, email, source, AISHA, extra.status ?? "uncontacted", extra.created ?? null]
   );
   return rows[0];
 };
@@ -154,6 +154,16 @@ test("switched on, a sequence takes only leads from then on — with an email, n
   assert.deepEqual(work.map((w) => w.leadName), ["Bayut buyer"]);
   assert.equal(work[0].agentName, "Aisha Khan");
   assert.deepEqual(work[0].sentSteps, []);
+});
+
+test("someone added by hand, or who only chatted, never asked for emails: no sequence starts for them", db, async () => {
+  await lib.saveSequence(ORG, null, { name: "Everyone", source: "all", active: true, stopWhenContacted: false, steps: STEPS });
+  for (const code of ["hand", "chats"]) {
+    const { rows } = await owner.query(`insert into lead_forms (organization_id, token, name, source, mode, code) values ($1, $2, $3, $3, 'manual', $3) returning id`, [ORG, code.repeat(20).slice(0, 43).padEnd(43, "x"), code]);
+    await lead(code, `${code}@x.ae`, "Email", { form: rows[0].id });
+  }
+  await lead("Asked", "asked@x.ae", "Website");
+  assert.deepEqual((await mine()).map((w) => w.leadName), ["Asked"]);
 });
 
 test("a step is claimed once: a second claim is refused, and once every step is done the lead drops out", db, async () => {

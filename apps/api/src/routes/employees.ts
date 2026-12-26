@@ -4,6 +4,8 @@ import {
   releaseEmptySeats,
   findOrganizationById,
   findConversationById,
+  conversationViewers,
+  leadsFollowChat,
   listEmployees,
   findEmployeeById,
   createEmployee,
@@ -35,6 +37,7 @@ import {
   listEveryConnection,
   pastChatsByNumber,
 } from "@nexus/db";
+import { workflowFor } from "@nexus/shared";
 import { randomInt } from "node:crypto";
 import { campaignReadiness } from "../services/campaign-readiness.js";
 import {
@@ -1333,6 +1336,7 @@ conversationAssignmentRoute.post("/:conversationId/assign", async (c) => {
     assigneeName = employee.fullName;
   }
 
+  const before = await conversationViewers(conversationId);
   await assignConversationToEmployee(conversationId, employeeId);
   logger.info({ conversationId, employeeId }, "Conversation assignment changed");
 
@@ -1344,6 +1348,19 @@ conversationAssignmentRoute.post("/:conversationId/assign", async (c) => {
   await withSavepoint(() => recordAssignmentEvent(conversationId, assigneeName, actor.id, actor.name)).catch((err) =>
     logger.warn({ err, conversationId }, "Could not record the assignment on the timeline")
   );
+
+  // Real estate: the lead goes with the chat (26 Dec 2026), or the last agent
+  // keeps a customer someone else now answers.
+  if (employeeId && before) {
+    const serving = await findOrganizationById(before.servingOrganizationId);
+    if (serving && workflowFor(serving.slug)) {
+      const scope = scopeOf(c);
+      const by = scope.role === "employee" && scope.employeeId ? { employeeId: scope.employeeId } : scope.adminId ? { adminId: scope.adminId } : null;
+      await withSavepoint(() => leadsFollowChat(serving.id, before.contactId, before.employeeId, employeeId, by)).catch((err) =>
+        logger.warn({ err, conversationId }, "The lead did not move with its chat")
+      );
+    }
+  }
 
   // Tell the person — unless they just took it themselves. Fire-and-forget,
   // after the response; the assignment stands whether or not the alert lands.

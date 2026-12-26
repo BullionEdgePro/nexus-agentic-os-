@@ -157,6 +157,11 @@ test("no task or appointment is made on a colleague's customer, and the answer n
     }
   }
   assert.equal((await as(aisha, "POST", "/api/tasks", { title: "Call", conversationId: HIS_CHAT })).status, 403);
+  // The chat has no agent, but its customer is a colleague's.
+  await owner.query(`update conversations set employee_id = null where id = $1`, [HIS_CHAT]);
+  const loose = await as(aisha, "POST", "/api/tasks", { title: "Call", conversationId: HIS_CHAT });
+  await owner.query(`update conversations set employee_id = $2 where id = $1`, [HIS_CHAT, BILAL]);
+  assert.equal(loose.status, 403);
   assert.equal((await as(aisha, "POST", "/api/tasks", { title: "Call", contactId: MINE })).status, 201);
   assert.equal((await as(aisha, "POST", "/api/tasks", { title: "Call", contactId: FREE })).status, 201, "someone nobody has yet");
   assert.equal((await as(aisha, "POST", "/api/bookings", { ...slot("09"), contactId: FREE, employeeId: AISHA })).status, 201);

@@ -127,6 +127,8 @@ export async function sequenceWork(limit = 500): Promise<SequenceWork[]> {
             and not l.from_history
             and l.email is not null and l.email <> ''
             and l.email_opted_out_at is null
+            -- Added by hand, or only chatted: they never sent an enquiry (26 Dec 2026).
+            and not exists (select 1 from lead_forms f where f.id = l.form_id and f.code in ('hand', 'chats'))
             -- Left the business's campaign emails, or bounced: no follow-ups either (REM polish, 17 Dec 2026).
             and not exists (
               select 1 from contacts ct
