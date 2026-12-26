@@ -330,7 +330,7 @@ export function CardDetail({
   onCheckListing?: () => Promise<string[]>;
   /** The business, for "Write it for me" in the Listing section. */
   slug?: BusinessSlug;
-  /** Every listing live on Bayut or dubizzle, for a deal's Matches (16 Dec 2026); null until read. */
+  /** The live listings this viewer may see, for a deal's Matches (16 Dec 2026); null until read. */
   liveListings?: LiveListing[] | null;
   /** Where an <img> loads a board unit's photo, for a match's picture. */
   unitPhotoSrc?: (unitId: string, photoId: string) => string;
@@ -466,11 +466,12 @@ export function CardDetail({
 
   const offered = card.kind === "deal" ? board.units.filter((u) => card.unitIds.includes(u.id)) : [];
   const offerable = card.kind === "deal" ? board.units.filter((u) => !card.unitIds.includes(u.id)) : [];
-  // A colleague's live listing offered from Matches (16 Dec 2026): named, since everyone sees those.
+  // A live listing that is not a card here (16 Dec 2026): since 26 Dec 2026 only a team leader's team's.
   const offeredLive =
     card.kind === "deal" ? (liveListings ?? []).filter((l) => card.unitIds.includes(l.unitId) && !board.units.some((u) => u.id === l.unitId)) : [];
   // Staff see only the units they list: the deal still counts the others (5 Dec 2026).
   const hiddenOffered = card.kind === "deal" ? offeredElsewhere(card.unitIds, board.units) - offeredLive.length : 0;
+  const hiddenIds = card.kind === "deal" ? card.unitIds.filter((id) => ![...offered.map((u) => u.id), ...offeredLive.map((l) => l.unitId)].includes(id)) : [];
   const offeredTo = card.kind === "unit" ? board.deals.filter((d) => card.dealIds.includes(d.id)) : [];
 
   return (
@@ -580,9 +581,15 @@ export function CardDetail({
               <p className="wf-board-empty">None yet.</p>
             ) : null}
             {hiddenOffered > 0 ? (
-              <p className="wf-board-empty">
-                {hiddenOffered === 1 ? "1 more unit offered, listed by another agent." : `${hiddenOffered} more units offered, listed by another agent.`}
-              </p>
+              <>
+                <p className="wf-board-empty">
+                  {hiddenOffered === 1 ? "1 more unit offered, listed by another agent." : `${hiddenOffered} more units offered, listed by another agent.`}
+                </p>
+                {/* Offered before 26 Dec 2026, when anyone could: still theirs to take off the deal. */}
+                <button type="button" className="kit-pill quiet" onClick={() => onUnlink(hiddenIds[0]!)}>
+                  {hiddenOffered === 1 ? "Remove it" : "Remove one"}
+                </button>
+              </>
             ) : null}
             {offerable.length > 0 ? (
               <select aria-label="Offer a unit" value="" onChange={(e) => e.target.value && onLink(e.target.value)}>

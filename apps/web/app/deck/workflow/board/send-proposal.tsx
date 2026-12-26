@@ -75,7 +75,7 @@ export function SendProposal(props: {
     <section className="wf-window-part wf-proposals" aria-label="Send proposal">
       <h3>Send proposal</h3>
       {props.offeredCount === 0 ? (
-        <p className="wf-board-hint">Offer a unit first — from Matches or the list above — then send them all in one link.</p>
+        <p className="wf-board-hint">Offer a unit first, from Matches or the list above, then send them all in one link.</p>
       ) : props.canSend ? (
         <div className="wf-proposal-form">
           <div className="kit-pills" role="group" aria-label="Currency">

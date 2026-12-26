@@ -245,8 +245,13 @@ test("3. the board shows the box; the next cycle keeps Nexus's own edits while B
   reset();
   const before = await card(9001);
   await owner.query(`update property_units set title = 'Staff title', notes = 'Owner prefers calls', ejari_ready = true where id = $1`, [before.id]);
-  pages = [[listing(9001, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] }), listing(9002, { purpose: "sale", rental_details: null })]];
+  pages = [[listing(9001, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] }), listing(9002, { purpose: "sale", rental_details: null, completion_status: "under-construction" })]];
+  // A card saved before 26 Dec 2026 has no word on off-plan: the next sync gives it one, though Bayut's listing did not change.
+  await owner.query(`update property_units set bayut_import = bayut_import - 'offPlan' - 'completion' where organization_id = $1`, [SFS]);
   await run();
+  const live = await lib.withTenant(SFS, () => lib.liveListings(SFS, { employeeId: null, seesAll: true }, { agencyName: null, photoUrl: (p) => p }));
+  assert.equal((await card(9002)).bayut_import.completion, "under-construction");
+  assert.deepEqual(live.map((l) => [l.reference, l.offPlan]).sort(), [["SFS-9001", false], ["SFS-9002", true]]);
   const after = await card(9001);
   assert.equal(after.title, "Staff title", "Bayut's listing did not change, so its fields were not copied again");
   assert.equal(after.notes, "Owner prefers calls");

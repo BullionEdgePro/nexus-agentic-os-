@@ -243,7 +243,7 @@ export function WorkflowBoardPanel({ slug, audit }: { slug: BusinessSlug; audit:
   const cards: BoardCard[] = board ? [...board.units, ...board.deals] : [];
   const current = opened ? cards.find((c) => c.id === opened.id) ?? null : null;
 
-  // Every listing live on Bayut or dubizzle, for a deal's Matches (16 Dec 2026): read each
+  // The live listings this viewer may see, for a deal's Matches (16 Dec 2026): read each
   // time a deal window opens. Out of reach (no portal connection) is no live listings.
   const [liveListings, setLiveListings] = useState<LiveListing[] | null>(null);
   const openDealId = current?.kind === "deal" ? current.id : null;

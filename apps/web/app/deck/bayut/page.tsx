@@ -6,6 +6,7 @@ import { useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import { TENANTS } from "@/lib/tenants";
 import { purposeFromSearch } from "@/lib/menu-links";
+import { otherTabFromSearch, tabAddress, type PropertiesTab } from "@/lib/workflow/bayut-listings";
 import {
   checkBayutNow,
   getBayutStatus,
@@ -17,24 +18,30 @@ import {
   unitPhotoUrl,
   type BayutStatusData,
 } from "@/lib/api";
-import { BAYUT_PROFOLIO_LISTINGS_URL, BAYUT_PROFOLIO_URL, BayutListingsView } from "./view";
+import { BayutListingsView } from "./view";
 import { PageLoading } from "@/app/kit/load-states";
 import "../deck.css";
 import "../activity/activity.css";
 import "../../kit/kit.css";
 import "../workflow/workflow.css";
 import "../../kit/load-states.css";
+import "./properties.css";
 
 /**
- * Bayut / dubizzle (5 Dec 2026; renamed 8 Dec 2026, when every listing live on
- * Bayut or dubizzle became visible to everyone at the business — the owner: "all
- * staff can seen it all live lising in both website"): the business's Bayut connection, the switch
- * that brings its Bayut listings onto the board, "Check Bayut now", every Bayut
- * listing on the board with where it is, and "Take off Bayut" for the ones
- * brought in — Profolio now sends staff to their CRM to delete a listing.
- * Staff use it too, for the listings they list (made in Nexus, or Bayut names
- * them as the agent); the switch stays an admin's.
- * Spec: docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md §2b
+ * My properties (26 Dec 2026), an admin's "Properties". It was Bayut / dubizzle
+ * (5 Dec 2026); the owner: "keep all listings in one like (my properties) after
+ * opening that tab it stays like add property, all live properties, sale
+ * property, rent properties. Same individual agent should only see their own
+ * property and all agents listings can be in admin or main crm."
+ *
+ * One tab row: Add property, All live, Sale, Rent, Not live, kept in the
+ * address (?purpose=sale|rent, ?tab=off|add), so the menu's links and a reload
+ * land right. The server gives an agent only their own listings, a team leader
+ * their team's live ones too, an admin every one. "Take off Bayut" stays on the
+ * listings brought in; the connection, the switch that brings them in and
+ * "Check Bayut now" wait folded at the bottom, and a problem with it shows on top.
+ * Specs: docs/superpowers/specs/2026-12-26-one-leads-screen-design.md §3,
+ * docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md §2b
  */
 
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
@@ -47,12 +54,23 @@ export default function BayutPage() {
   const [live, setLive] = useState<LiveListing[] | null>(null);
   const [problem, setProblem] = useState("");
   const [message, setMessage] = useState("");
+  const [connectionMessage, setConnectionMessage] = useState("");
 
-  // The side menu's Sale listings and Rental listings (17 Dec 2026).
-  const [purpose, setPurpose] = useState<"sale" | "rent" | null>(null);
+  // The tab in the address: the menu's links (17 Dec 2026), Back, a reload.
+  const [tab, setTab] = useState<PropertiesTab>("live");
   useEffect(() => {
-    setPurpose(purposeFromSearch(window.location.search));
+    const read = () => setTab(otherTabFromSearch(window.location.search) ?? purposeFromSearch(window.location.search) ?? "live");
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
   }, []);
+  const pickTab = (next: PropertiesTab) => {
+    setTab(next);
+    setMessage("");
+    window.history.replaceState(null, "", tabAddress(window.location, next));
+    // The menu highlights the door for this tab.
+    window.dispatchEvent(new Event("nexus:address"));
+  };
   // The owner opens the business asked for, else the first with a board; staff
   // always their own, as on the board and leads pages (audit 19 Dec 2026, C11:
   // a Juris staff member was sent to SFS and got "no access").
@@ -92,16 +110,11 @@ export default function BayutPage() {
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root wf-page">
         <header className="act-head wf-title">
-          <h1>Bayut / dubizzle{slug ? ` · ${nameOf(slug)}` : ""}</h1>
+          <h1>
+            My properties
+            {slug ? ` · ${nameOf(slug)}` : ""}
+          </h1>
         </header>
-        <div className="kit-pills wf-bayut-links">
-          <a className="kit-pill quiet" href={BAYUT_PROFOLIO_URL} target="_blank" rel="noreferrer noopener">
-            Open Profolio ↗
-          </a>
-          <a className="kit-pill quiet" href={BAYUT_PROFOLIO_LISTINGS_URL} target="_blank" rel="noreferrer noopener">
-            Profolio listings ↗
-          </a>
-        </div>
         {isOperator && BUSINESSES_WITH_WORKFLOW.length > 1 ? (
           <div className="kit-pills wf-pills" role="group" aria-label="Business">
             {BUSINESSES_WITH_WORKFLOW.map((b) => (
@@ -118,35 +131,38 @@ export default function BayutPage() {
           problem ? null : <PageLoading />
         ) : (
           <BayutListingsView
-            purpose={purpose}
+            slug={slug}
+            tab={tab}
+            onTab={pickTab}
             settings={settings}
             board={board}
             timezone="Asia/Dubai"
             message={message}
+            connectionMessage={connectionMessage}
             canSwitch={isOperator}
             seesAll={isOperator || businessAdmin}
             live={live}
             photoSrc={(unitId, photoId) => unitPhotoUrl(slug, unitId, photoId)}
             cardHref={(unitId) => `/deck/workflow?business=${encodeURIComponent(slug)}&card=${encodeURIComponent(unitId)}`}
             onImport={async (on) => {
-              setMessage("");
+              setConnectionMessage("");
               try {
                 const s = await setBayutImportOn(slug, on);
                 setSettings({ bayut: s.bayut, bayutImport: s.bayutImport });
                 if (on) readAgainSoon();
-                setMessage(on ? "On. Nexus is reading your Bayut listings now — they appear here within a minute or two; this list updates by itself." : "Off. Cards already brought in stay on the board.");
+                setConnectionMessage(on ? "On. Nexus is reading your Bayut listings now. They appear here within a minute or two; this list updates by itself." : "Off. Cards already brought in stay on the board.");
               } catch (err) {
-                setMessage(readableError(err));
+                setConnectionMessage(readableError(err));
               }
             }}
             onCheckNow={async () => {
-              setMessage("");
+              setConnectionMessage("");
               try {
                 await checkBayutNow(slug);
-                setMessage("Asked. Bayut is read within a minute; this list updates by itself.");
+                setConnectionMessage("Asked. Bayut is read within a minute; this list updates by itself.");
                 readAgainSoon();
               } catch (err) {
-                setMessage(readableError(err));
+                setConnectionMessage(readableError(err));
               }
             }}
             onRefresh={() => void load()}
@@ -154,7 +170,7 @@ export default function BayutPage() {
               setMessage("");
               try {
                 await takeOffBayut(slug, unitId);
-                setMessage("Taken off Bayut.");
+                setMessage("Taken off Bayut. It is under Not live now.");
                 await load();
                 return true;
               } catch (err) {

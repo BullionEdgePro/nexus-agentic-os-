@@ -5,11 +5,6 @@
  * agent's mailbox (else the business mailbox), until the lead is finished or
  * unsubscribes. One step per lead per hourly run, in order.
  */
-import type { LeadStatusKey } from "./lead-status.js";
-
-/** Leads that are over: no more follow-ups go to them. */
-export const LEAD_FINISHED: ReadonlySet<LeadStatusKey> = new Set<LeadStatusKey>(["sale_closed", "not_interested", "booked_elsewhere"]);
-
 export type SequenceSource = "all" | "bayut" | "form";
 export const SEQUENCE_SOURCES: readonly SequenceSource[] = ["all", "bayut", "form"];
 export type SequenceStep = { delayDays: number; subject: string; body: string };

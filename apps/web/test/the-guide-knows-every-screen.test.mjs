@@ -33,7 +33,7 @@ test("Juris Prime's staff are told how to open a client file, and nothing about 
 
 test("SFS's staff hear about property and not about the Desk", () => {
   const text = staff("sfs-international", "SFS International");
-  assert.match(text, /Bayut \/ dubizzle/);
+  assert.match(text, /My properties/);
   assert.doesNotMatch(text, /Open a client file|attestation/i);
 });
 

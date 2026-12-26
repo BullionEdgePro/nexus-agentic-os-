@@ -89,6 +89,7 @@ const EMPTY_BOARD = {
 const bayutPage = (props) =>
   renderToStaticMarkup(
     createElement(BayutListingsView, {
+      slug: "sfs-international", live: [], tab: "live", onTab: () => {},
       settings: SETTINGS, board: EMPTY_BOARD, timezone: "Asia/Dubai", message: "", photoSrc: () => "", cardHref: () => "",
       onImport: () => {}, onCheckNow: () => {}, onRefresh: () => {}, onTakeOff: async () => true, ...props,
     })
@@ -96,14 +97,15 @@ const bayutPage = (props) =>
 
 test("Bayut / dubizzle: a business admin's page speaks of every listing, and the switch stays the owner's", () => {
   const admin = bayutPage({ canSwitch: false, seesAll: true });
-  assert.match(admin, /Every Bayut listing on the board/);
+  // One page of tabs since 26 Dec 2026: the same name for her and for an agent.
+  assert.match(admin, /aria-label="My properties"/);
   assert.doesNotMatch(admin, /Your listings|your listings/);
   assert.match(admin, /disabled=""/, "the switch is not hers");
-  assert.match(admin, /No Bayut listings on the board yet/);
+  assert.match(admin, /Nothing is live on Bayut or dubizzle right now/);
 
   const staff = bayutPage({ canSwitch: false });
-  assert.match(staff, /Your listings/);
-  assert.match(staff, /None of your listings are on Bayut/);
+  assert.match(staff, /aria-label="My properties"/);
+  assert.match(staff, /None of your listings is live right now/);
 
   const page = read("app/deck/bayut/page.tsx");
   assert.match(page, /seesAll=\{isOperator \|\| businessAdmin\}/);

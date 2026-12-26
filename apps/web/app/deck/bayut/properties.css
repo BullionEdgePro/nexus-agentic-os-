@@ -1,0 +1,74 @@
+/* My properties (26 Dec 2026): the tabs, one property as a row or a photo card, the folded Bayut part. */
+
+.mp-warn { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff4dc; color: #7a5300; font-size: 14px; }
+.mp-tabs { margin-bottom: 14px; overflow-y: hidden; }
+.mp-n { font-weight: 700; font-variant-numeric: tabular-nums; opacity: .75; }
+.mp-tabs .mp-tab-add { color: #0369A1; }
+.mp-status { position: sticky; top: 8px; z-index: 5; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #e0f2fe; color: #0b1f33; font-size: 14px; }
+.mp-status a { font-weight: 700; color: #0369A1; }
+.mp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.mp-agent-pick { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--slate); }
+.mp-agent-pick select { font: inherit; font-weight: 600; max-width: 100%; min-width: 220px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--hairline-strong); background: var(--paper); color: var(--ink); }
+
+.mp-list-part { min-width: 0; margin-bottom: 20px; }
+.mp-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.mp-search { flex: 1 1 280px; min-width: 0; font: inherit; font-size: 15px; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--hairline-strong); background: var(--paper); color: var(--ink); }
+.mp-filters { margin-bottom: 4px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--hairline); background: var(--paper); }
+.mp-filters > summary, .mp-bayut > summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--ink); }
+.mp-filters[open] > summary { margin-bottom: 10px; }
+.mp-empty { margin: 0; padding: 32px 20px; border-radius: 20px; border: 1px dashed var(--hairline-strong); background: var(--paper); color: var(--slate); font-size: 15px; line-height: 1.5; text-align: center; }
+
+.mp-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.mp-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.mp-item { min-width: 0; overflow: hidden; border-radius: 20px; border: 1px solid var(--hairline); background: var(--paper); box-shadow: 0 8px 24px -16px rgba(15, 23, 42, .18); }
+.mp-item.is-row { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(180px, 260px); gap: 0 18px; }
+.mp-item.is-card { display: flex; flex-direction: column; }
+.mp-photo { position: relative; background: var(--pebble); }
+.mp-photo img, .mp-nophoto { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.is-row .mp-photo img, .is-row .mp-nophoto { height: 100%; min-height: 150px; }
+.mp-nophoto { display: grid; place-items: center; color: var(--slate); font-size: 13px; }
+.mp-purpose { position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: 999px; background: rgba(11, 31, 51, .82); color: #fff; font-size: 12px; font-weight: 600; }
+.mp-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 14px 0; }
+.mp-price { font-size: 20px; line-height: 1.2; letter-spacing: -.01em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mp-title { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mp-place, .mp-size { font-size: 14px; color: var(--ink-soft); }
+.mp-meta { font-size: 12.5px; color: var(--slate); overflow-wrap: anywhere; }
+.mp-agent { font-size: 13px; font-weight: 600; color: #0369A1; }
+.mp-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px 14px 0; }
+.mp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mp-why { margin: 0; font-size: 13px; line-height: 1.4; color: var(--warn); overflow-wrap: anywhere; }
+.mp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.mp-actions .kit-pill { padding: 8px 14px; }
+.mp-note { font-size: 12.5px; color: var(--slate); }
+.is-card .mp-text { padding: 14px 16px 0; }
+.is-card .mp-side { flex: 1; padding: 10px 16px 16px; }
+
+.mp-add, .mp-bayut { padding: 16px 18px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--paper); }
+.mp-add { max-width: 860px; margin-bottom: 20px; }
+.mp-bayut { margin-top: 24px; }
+.mp-bayut > summary span { margin-left: 8px; font-size: 13px; font-weight: 500; color: var(--slate); }
+.mp-bayut[open] > summary { margin-bottom: 10px; }
+
+@media (max-width: 900px) {
+  .mp-item.is-row { grid-template-columns: 160px minmax(0, 1fr); gap: 0 14px; }
+  .is-row .mp-photo { grid-row: 1 / span 2; }
+  .is-row .mp-text { padding: 12px 14px 0 0; }
+  .is-row .mp-side { padding: 10px 14px 12px 0; }
+}
+@media (max-width: 640px) {
+  /* All five tabs on a phone, each count under its word. */
+  .mp-tabs { gap: 0; }
+  .rem-tabs.mp-tabs button { flex: 1 1 auto; padding: 8px 5px; font-size: 13px; }
+  .mp-tabs .mp-n { display: block; font-size: 15px; }
+  .mp-agent-pick select { flex: 1; min-width: 0; }
+  .mp-search { flex-basis: 100%; }
+  .mp-item.is-row { grid-template-columns: 112px minmax(0, 1fr); gap: 0 12px; }
+  .is-row .mp-photo { grid-row: 1; }
+  .is-row .mp-photo img, .is-row .mp-nophoto { min-height: 130px; }
+  .is-row .mp-side { grid-column: 1 / -1; padding: 10px 12px 12px; border-top: 1px solid var(--hairline); }
+  .is-row .mp-text { padding: 10px 12px 10px 0; }
+  .mp-price { font-size: 18px; }
+  .mp-purpose { left: 6px; top: 6px; padding: 2px 8px; font-size: 11px; }
+  .mp-actions .kit-pill { padding: 10px 14px; }
+}

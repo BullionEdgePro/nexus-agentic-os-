@@ -90,6 +90,7 @@ test("the site is off until switched on; on, it shows the business and its off-p
   const base = { developer: null, area: "JVC", handover: "2028-Q1", startingPriceAed: 900000, bedrooms: null, plan, brochureUrl: null, notes: "staff only" };
   await lib.saveOffPlan(ORG, null, { ...base, name: "Open One", status: "selling" });
   await lib.saveOffPlan(ORG, null, { ...base, name: "Gone One", status: "sold_out" });
+  await lib.saveOffPlan(ORG, null, { ...base, name: "Hidden One", status: "selling", onWebsite: false });
   const site = await lib.publicWebsite("site-a");
   assert.equal(site.businessName, "Site A Realty");
   assert.equal(site.headline, "Homes in Dubai");
@@ -97,6 +98,10 @@ test("the site is off until switched on; on, it shows the business and its off-p
   assert.deepEqual(site.listings, []);
   assert.deepEqual(site.offPlan.map((p) => p.name), ["Open One"]);
   assert.equal("notes" in site.offPlan[0], false, "team notes never go public");
+  for (const k of ["sourceUrl", "externalRef", "source", "createdAt", "onWebsite"]) assert.equal(k in site.offPlan[0], false, k);
+  assert.equal(await lib.websiteProjectName("site-a", site.offPlan[0].id), "Open One");
+  const hidden = (await lib.listOffPlan(ORG)).find((p) => p.name === "Hidden One");
+  assert.equal(await lib.websiteProjectName("site-a", hidden.id), null, "an enquiry never names one the site does not show");
   assert.equal(await lib.publicWebsite("no-such-site"), null);
   await lib.saveWebsiteSettings(ORG, { enabled: false, headline: null, about: null }, null);
   assert.equal(await lib.publicWebsite("site-a"), null);

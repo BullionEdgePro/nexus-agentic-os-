@@ -1,11 +1,12 @@
 /**
- * Everyone at the business sees its live listings (8 Dec 2026).
+ * The live listings, each agent their own (8 Dec 2026; changed 26 Dec 2026).
  *
- * The owner: "make the bayut tab bayut/duzbizzle so all staff can seen it all
- * live lising in both website". Staff see only the properties they list on the
- * board (5 Dec 2026, SEES_UNIT), so the Bayut page showed a staff member only
- * their own. liveListings is every open listing of the business that is live on
- * Bayut or dubizzle — brought in from Bayut or made in Nexus — with what the
+ * On 8 Dec the owner had every staff member see every live listing, and this
+ * file asserted that. On 26 Dec the owner changed it: "same individual agent
+ * should only see their own property and all agents listings can be in admin or
+ * main crm". So an agent gets the ones they list or made, a team leader their
+ * team's too, an admin every one. liveListings is every such open listing of the
+ * business that is live on Bayut or dubizzle — brought in from Bayut or made in Nexus — with what the
  * portals show anyway (title, price, place, agent, Bayut reference, permit,
  * cover photo). Never the owner, the notes or the card's own reference; a card
  * opens only for the one who lists it (an admin: every one).
@@ -130,7 +131,7 @@ after(async () => {
   }
 });
 
-test("a staff member sees every listing live on Bayut or dubizzle, a colleague's too; only their own opens", db, async () => {
+test("a staff member sees only the live listings they list or made, never a colleague's (26 Dec 2026)", db, async () => {
   const mine = await newUnit({ agent: ME, title: "My 2-bed" });
   await portal(mine, { state: "live" });
   const theirs = await newUnit({ agent: COLLEAGUE, title: "Rinal's villa" });
@@ -139,12 +140,21 @@ test("a staff member sees every listing live on Bayut or dubizzle, a colleague's
   await portal(madeByMe, { state: "live" });
 
   const rows = await live();
-  assert.deepEqual(rows.map((r) => [r.title, r.canOpen]).sort(), [["Made by me", true], ["My 2-bed", true], ["Rinal's villa", false]]);
-  const villa = rows.find((r) => r.unitId === theirs);
+  assert.deepEqual(rows.map((r) => [r.title, r.canOpen]).sort(), [["Made by me", true], ["My 2-bed", true]]);
+  const all = await live(ADMIN);
+  assert.equal(all.length, 3, "an admin sees everyone's");
+  const villa = all.find((r) => r.unitId === theirs);
   assert.equal(villa.onBayut, false);
   assert.equal(villa.onDubizzle, true);
   assert.equal(villa.agentName, "Rinal");
   assert.equal(villa.source, "nexus");
+});
+
+test("a team leader sees their team's live listings too; a team member's card does not open for them", db, async () => {
+  await portal(await newUnit({ agent: ME, title: "Mine" }), { state: "live" });
+  await portal(await newUnit({ agent: COLLEAGUE, title: "My team's" }), { state: "live" });
+  const rows = await live({ ...STAFF, team: [COLLEAGUE] });
+  assert.deepEqual(rows.map((r) => [r.title, r.canOpen]).sort(), [["Mine", true], ["My team's", false]]);
 });
 
 test("draft, waiting, refused, off and closed listings and another business's are left out", db, async () => {
@@ -158,12 +168,12 @@ test("draft, waiting, refused, off and closed listings and another business's ar
 });
 
 test("it gives what the portals show, never the owner, the notes or the card's own reference", db, async () => {
-  const unit = await newUnit({ agent: COLLEAGUE, title: "Bright 2-bed", price: 165000, subCommunity: "Park Heights 2", permit: "71450" });
+  const unit = await newUnit({ agent: ME, title: "Bright 2-bed", price: 165000, subCommunity: "Park Heights 2", permit: "71450" });
   await portal(unit, { state: "live" });
   await portal(unit, { portal: "dubizzle", state: "live" });
   const [row] = await live();
   assert.deepEqual(Object.keys(row).sort(), [
-    "agentName", "bathrooms", "bedrooms", "canOpen", "community", "cover", "fresh", "onBayut", "onDubizzle", "permitNumber", "place", "priceAed",
+    "agentName", "bathrooms", "bedrooms", "canOpen", "community", "cover", "fresh", "offPlan", "onBayut", "onDubizzle", "permitNumber", "place", "priceAed",
     "propertyType", "purpose", "reference", "sizeSqft", "source", "title", "unitId", "updatedAt",
   ]);
   assert.equal(row.title, "Bright 2-bed");
@@ -178,7 +188,7 @@ test("it gives what the portals show, never the owner, the notes or the card's o
 });
 
 test("a listing brought in from Bayut uses Bayut's reference and photo", db, async () => {
-  const unit = await newUnit({ agent: COLLEAGUE });
+  const unit = await newUnit({ agent: ME });
   await fromBayut(unit, { bayut: "active", dubizzle: "active", ref: "SFS-1023" });
   const [row] = await live();
   assert.equal(row.source, "bayut");
@@ -202,7 +212,7 @@ test("a Nexus listing's cover is its first photo's public address, only while it
   assert.equal(row.cover, null, "its photos are not public once nobody wants it on a portal");
 });
 
-test("an admin sees the same list, and every card opens for them; newest change first", db, async () => {
+test("an admin sees every agent's, and every card opens for them; newest change first", db, async () => {
   const older = await newUnit({ agent: COLLEAGUE, minutesAgo: 60 });
   await portal(older, { state: "live" });
   const newer = await newUnit({ agent: ME, minutesAgo: 5 });
@@ -210,12 +220,10 @@ test("an admin sees the same list, and every card opens for them; newest change 
   const rows = await live(ADMIN);
   assert.deepEqual(rows.map((r) => r.unitId), [newer, older]);
   assert.ok(rows.every((r) => r.canOpen));
-  assert.deepEqual((await live()).map((r) => r.unitId), [newer, older]);
+  assert.deepEqual((await live()).map((r) => r.unitId), [newer], "the agent: theirs alone");
 });
 
-test("a preview that names nobody sees the list and opens none", db, async () => {
+test("a preview that names nobody sees none, as on the board (26 Dec 2026)", db, async () => {
   await portal(await newUnit({ agent: ME }), { state: "live" });
-  const rows = await live({ employeeId: null, seesAll: false });
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].canOpen, false);
+  assert.deepEqual(await live({ employeeId: null, seesAll: false }), []);
 });

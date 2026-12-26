@@ -33,6 +33,7 @@ import { PageLoading } from "@/app/kit/load-states";
 import { LeadFormsEditor, type TeamPick } from "./leads-view";
 import { LeadPanel, LeadTable } from "./leads-table";
 import { LeadReports, StatusWall, leadsShown, type LeadFilter, type StatusPick } from "./lead-status-view";
+import { OneLeads } from "./one-leads";
 import { ReportEmailCard } from "./report-email-card";
 import { FollowUpsCard } from "./follow-ups-card";
 import "../deck.css";
@@ -98,6 +99,9 @@ export default function LeadsPage() {
   }, []);
 
   const runsSettings = admin || isOperator || businessAdmin || rights.settings;
+
+  /** Real estate has one Leads screen with the owner's funnel (26 Dec 2026); the others keep theirs. */
+  const oneScreen = slug !== null && BUSINESSES_WITH_WORKFLOW.includes(slug);
 
   const load = useCallback(async () => {
     if (!slug) return;
@@ -176,7 +180,8 @@ export default function LeadsPage() {
                 </button>
               ))}
             </nav>
-            {tab === "leads" ? (
+            {tab === "leads" && oneScreen ? <OneLeads key={slug} slug={slug} /> : null}
+            {tab === "leads" && !oneScreen ? (
             <section className="wf-window-part">
               {/* REM's three lists (side menu, 17 Dec 2026), switched in place. */}
               <div className="kit-pills ld-views" role="group" aria-label="Which leads">
@@ -262,7 +267,7 @@ export default function LeadsPage() {
             {tab === "reports" ? (
               report ? (
                 <section className="wf-window-part">
-                  <LeadReports report={report} admin={admin || isOperator || businessAdmin || rights.team} />
+                  <LeadReports slug={slug} report={report} admin={admin || isOperator || businessAdmin || rights.team} />
                 </section>
               ) : (
                 <p className="wf-board-empty">The reports could not be loaded. Try again in a moment.</p>

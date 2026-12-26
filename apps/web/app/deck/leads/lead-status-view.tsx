@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   LEAD_STATUSES,
   LEAD_TEMPERATURES,
-  leadStatus,
+  leadStatus, statusesFor,
   shortAed,
   type CapturedLead,
   type LeadReport,
@@ -216,7 +216,7 @@ const dayLabel = (day: string) =>
  * they have sat there), new and closed leads by day, and for an admin how many
  * leads each agent received and passed on.
  */
-export function LeadReports({ report, admin }: { report: LeadReport; admin: boolean }) {
+export function LeadReports({ report, admin, slug }: { report: LeadReport; admin: boolean; slug?: string }) {
   const total = report.byStatus.reduce((a, s) => a + s.leads, 0);
   const rows = report.byStatus.filter((s) => s.leads > 0);
   const most = Math.max(1, ...report.agents.map((a) => Math.max(a.received, a.passedOn)));
@@ -244,7 +244,7 @@ export function LeadReports({ report, admin }: { report: LeadReport; admin: bool
             </thead>
             <tbody>
               {rows.map((s) => {
-                const def = leadStatus(s.status);
+                const def = leadStatus(s.status, statusesFor(slug));
                 return (
                   <tr key={s.status}>
                     <td>

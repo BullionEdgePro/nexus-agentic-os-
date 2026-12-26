@@ -22,7 +22,7 @@ async function sendTo(
   const mailbox = await resolveCampaignMailbox(org.id, null);
   if ("error" in mailbox) return { sentTo: [], error: mailbox.error };
   const report = await leadReport(org.id, { employeeId: null, seesAll: true }, DAYS);
-  const mail = renderLeadReportEmail(report, { business: org.name, periodLabel: PERIOD, leadsUrl: leadsUrl(org.slug) });
+  const mail = renderLeadReportEmail(report, { business: org.name, periodLabel: PERIOD, leadsUrl: leadsUrl(org.slug), slug: org.slug });
   const sentTo: string[] = [];
   const failures: string[] = [];
   for (const to of recipients) {

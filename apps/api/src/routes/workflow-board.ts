@@ -46,6 +46,7 @@ import {
   setPortalOrn,
   setUnitPortal,
   unitPhotoBytes,
+  staffAccess,
   unlinkUnit,
   updateDeal,
   updateUnit,
@@ -136,6 +137,17 @@ function viewerOf(scope: SessionScope): Viewer {
   return scope.role === "operator"
     ? { employeeId: null, seesAll: true }
     : { employeeId: scope.employeeId ?? null, seesAll: seesWholeBusiness(scope) };
+}
+
+/**
+ * The viewer for live listings, offers and proposals (26 Dec 2026): an agent
+ * sees only their own, a team leader their team's too. Read on each request.
+ */
+async function listingViewerOf(organizationId: string, scope: SessionScope): Promise<Viewer> {
+  const viewer = viewerOf(scope);
+  if (viewer.seesAll || !viewer.employeeId) return viewer;
+  const { ledTeamMemberIds } = await staffAccess(organizationId, viewer.employeeId);
+  return ledTeamMemberIds.length > 0 ? { ...viewer, team: ledTeamMemberIds } : viewer;
 }
 
 function actorOf(scope: SessionScope): Actor | null {
@@ -547,7 +559,7 @@ workflowBoardRoute.post("/:slug/workflow-board/deals/:id/units", async (c) => {
   if (!w.organization) return w.answer;
   const raw = await body(c);
   if (typeof raw.unitId !== "string" || !raw.unitId) return c.json({ error: "unitId is required." }, 400);
-  return answerCard(c, await linkUnit(w.organization.id, w.actor, w.viewer, c.req.param("id"), raw.unitId));
+  return answerCard(c, await linkUnit(w.organization.id, w.actor, await listingViewerOf(w.organization.id, scopeOf(c)), c.req.param("id"), raw.unitId));
 });
 
 workflowBoardRoute.delete("/:slug/workflow-board/deals/:id/units/:unitId", async (c) => {
@@ -716,7 +728,8 @@ workflowBoardRoute.post("/:slug/workflow-board/deals/:id/proposals", async (c) =
   if (!w.organization) return w.answer;
   const parsed = parseProposalOptions(await body(c));
   if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  const result = await createProposal(w.organization.id, w.actor, w.viewer, c.req.param("id"), parsed.options, todayIn(w.organization.timezone));
+  const viewer = await listingViewerOf(w.organization.id, scopeOf(c));
+  const result = await createProposal(w.organization.id, w.actor, viewer, c.req.param("id"), parsed.options, todayIn(w.organization.timezone));
   if (result === null) return c.json({ error: "Card not found" }, 404);
   if (result === "closed") return c.json({ error: CLOSED }, 409);
   if ("refused" in result) return c.json({ error: result.refused }, 422);
@@ -1054,14 +1067,14 @@ workflowBoardRoute.get("/:slug/workflow-board/bayut", async (c) => {
   });
 });
 
-// Bayut / dubizzle (8 Dec 2026), the owner: "all staff can seen it all live lising in both
-// website". Every open listing live on Bayut or dubizzle, for everyone at the business,
-// colleagues' included; only what the portals show. The viewer is the session's own.
+// The listings live on Bayut or dubizzle (8 Dec 2026), only what the portals show. Since
+// 26 Dec 2026 an agent gets only their own, a team leader their team's too, an admin every
+// one. The viewer is the session's own.
 workflowBoardRoute.get("/:slug/workflow-board/bayut/live", async (c) => {
   const { organization, answer } = await boardBusiness(c);
   if (!organization) return answer;
   const { agencyName } = await bayutConnectionView(organization.id);
-  const listings = await liveListings(organization.id, viewerOf(scopeOf(c)), {
+  const listings = await liveListings(organization.id, await listingViewerOf(organization.id, scopeOf(c)), {
     agencyName,
     photoUrl: (photoId) => `${apiBaseUrl()}/portal-photos/${photoId}.jpg`,
   });

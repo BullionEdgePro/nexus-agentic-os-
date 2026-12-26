@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { can, dashPeriod, leadActor, leadViewer, parseLeadForm, parseLeadGoals, parseLeadStatusChange, parseReportSchedule, parseSequence, type StaffAccess } from "@nexus/shared";
+import { BUSINESSES_WITH_WORKFLOW, can, dashPeriod, leadActor, leadViewer, parseLeadForm, parseLeadGoals, parseLeadStatusChange, parseReportSchedule, parseSequence, statusesFor } from "@nexus/shared";
 import {
   assignLead,
   capturedLeads,
@@ -18,13 +18,12 @@ import {
   saveSequence,
   setLeadStatus,
   setReportSchedule,
-  staffAccess,
   takeLead,
   updateLeadForm,
   type Actor,
   type Viewer,
 } from "@nexus/db";
-import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
+import { accessOf, actorOf, scopeOf } from "../lib/lead-access.js";
 import { apiBaseUrl, appBaseUrl } from "../lib/public-urls.js";
 import { sendLeadReportNow } from "../services/lead-report-mail.js";
 
@@ -35,26 +34,12 @@ import { sendLeadReportNow } from "../services/lead-report-mail.js";
  */
 export const leadsRoute = new Hono();
 
-const scopeOf = (c: Context) => (c.get("scope") as SessionScope | undefined) ?? { sub: "unknown", role: "employee" as const };
-const isAdmin = (scope: SessionScope) => scope.role === "operator" || seesWholeBusiness(scope);
-/**
- * What this caller may do here (REM teams and permission sets, 16 Dec 2026):
- * the owner and a business admin everything; other staff their permission
- * set's rights, and the leads of the team they lead. Read on each request, so
- * a change an admin makes applies at once.
- */
-async function accessOf(c: Context, org: { id: string }): Promise<StaffAccess> {
-  const scope = scopeOf(c);
-  if (isAdmin(scope)) return { employeeId: scope.role === "operator" ? null : scope.employeeId ?? null, admin: true, permissions: [], ledTeamMemberIds: [] };
-  const employeeId = scope.employeeId ?? null;
-  if (!employeeId || scope.organizationId !== org.id) return { employeeId, admin: false, permissions: [], ledTeamMemberIds: [] };
-  return { employeeId, admin: false, ...(await staffAccess(org.id, employeeId)) };
-}
 const viewerOf = async (c: Context, org: { id: string }): Promise<Viewer> => leadViewer(await accessOf(c, org));
 const changerOf = async (c: Context, org: { id: string }): Promise<Viewer> => leadActor(await accessOf(c, org));
 const runsSettings = async (c: Context, org: { id: string }) => can(await accessOf(c, org), "manage_lead_settings");
-const actorOf = (scope: SessionScope): Actor | null =>
-  scope.role === "operator" ? (scope.adminId ? { adminId: scope.adminId } : null) : scope.employeeId ? { employeeId: scope.employeeId } : null;
+/** Real estate keeps each move in the lead's history (26 Dec 2026). */
+const historyOf = (c: Context, org: { slug: string }): Actor | undefined =>
+  BUSINESSES_WITH_WORKFLOW.includes(org.slug) ? actorOf(scopeOf(c)) ?? undefined : undefined;
 
 async function business(c: Context) {
   const organization = await findOrganizationBySlug(c.req.param("slug") ?? "");
@@ -94,7 +79,7 @@ leadsRoute.get("/:slug/captured-leads", async (c) => {
 leadsRoute.post("/:slug/captured-leads/:id/take", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  return (await takeLead(org.id, await viewerOf(c, org), c.req.param("id")))
+  return (await takeLead(org.id, await viewerOf(c, org), c.req.param("id"), historyOf(c, org)))
     ? c.json({ ok: true })
     : c.json({ error: "Someone already took this lead." }, 409);
 });
@@ -110,9 +95,9 @@ leadsRoute.post("/:slug/captured-leads/:id/contacted", async (c) => {
 leadsRoute.post("/:slug/captured-leads/:id/status", async (c) => {
   const org = await business(c);
   if (!org) return c.json({ error: "Organization not found" }, 404);
-  const parsed = parseLeadStatusChange(await body(c));
+  const parsed = parseLeadStatusChange(await body(c), statusesFor(org.slug));
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  return (await setLeadStatus(org.id, await changerOf(c, org), c.req.param("id"), parsed.value))
+  return (await setLeadStatus(org.id, await changerOf(c, org), c.req.param("id"), parsed.value, historyOf(c, org)))
     ? c.json({ ok: true })
     : c.json({ error: "Lead not found" }, 404);
 });
@@ -136,7 +121,7 @@ leadsRoute.post("/:slug/captured-leads/:id/assign", async (c) => {
   if (typeof employeeId !== "string") return c.json({ error: "employeeId is required." }, 400);
   // Someone with the right hands on only leads they can see themselves.
   if (!access.admin && !(await leadVisible(org.id, leadViewer(access), c.req.param("id")))) return c.json({ error: "Lead or person not found" }, 404);
-  return (await assignLead(org.id, c.req.param("id"), employeeId)) ? c.json({ ok: true }) : c.json({ error: "Lead or person not found" }, 404);
+  return (await assignLead(org.id, c.req.param("id"), employeeId, historyOf(c, org))) ? c.json({ ok: true }) : c.json({ error: "Lead or person not found" }, 404);
 });
 
 leadsRoute.get("/:slug/lead-forms", async (c) => {

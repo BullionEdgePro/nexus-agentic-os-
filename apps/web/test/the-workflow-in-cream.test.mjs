@@ -98,7 +98,7 @@ test("a not-tracked step shows no figures; a partly step says what is missing", 
   assert.deepEqual(stepFigures("D1", sample().evidence)[0], { label: "New leads", value: "3" });
   const html = render(StepWindow, { step: byId("D2"), evidence: sample().evidence, origin: null, onClose() {} });
   assert.match(html, /budget, timeline and finance are not captured/i);
-  assert.match(html, /href="\/deck\/customers"/);
+  assert.match(html, /href="\/deck\/leads"/);
   assert.match(render(StepWindow, { step: byId("S4"), evidence: sample().evidence, origin: null, onClose() {} }), /No screen yet/);
   // A not-tracked step's window says what tracking it would need, and shows no figures.
   const report = render(StepWindow, { step: byId("D10"), evidence: sample().evidence, origin: null, onClose() {} });

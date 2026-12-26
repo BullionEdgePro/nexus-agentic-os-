@@ -50,8 +50,9 @@ test("a step more than 3 days past its day is too late: it is skipped, never sen
   assert.equal(stepTooLate(STEPS[1], created, new Date(created.getTime() + 5 * DAY + 60_000)), true);
 });
 
-test("closed, not interested and booked elsewhere are finished: no more follow-ups", () => {
-  assert.deepEqual([...LEAD_FINISHED].sort(), ["booked_elsewhere", "not_interested", "sale_closed"]);
+// Never answer, Agent and Junk joined on 26 Dec 2026 with the real-estate funnel.
+test("closed, lost, never answering, another agent and junk are finished: no more follow-ups", () => {
+  assert.deepEqual([...LEAD_FINISHED].sort(), ["agent", "booked_elsewhere", "junk", "never_answer", "not_interested", "sale_closed"]);
 });
 
 test("the email fills in the lead's name, listing and agent, escapes them, and ends with an unsubscribe link", () => {

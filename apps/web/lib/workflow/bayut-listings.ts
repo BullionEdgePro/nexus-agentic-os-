@@ -1,4 +1,4 @@
-import type { Board, BoardUnit } from "@nexus/shared";
+import type { Board, BoardUnit, LiveListing } from "@nexus/shared";
 import { bayutRefusalLine } from "./bayut-refusal";
 
 /**
@@ -22,32 +22,38 @@ const fromImport = (s: string | null | undefined): BayutWhere => (s === "active"
 const fromSync = (s: string | null | undefined): BayutWhere =>
   s === "live" ? "live" : s === "pending" ? "waiting" : s === "draft" ? "draft" : s === "refused" || s === "failed" ? "refused" : "off";
 
-/** Every open unit with a Bayut side, brought-in ones first, then by reference. */
-export function bayutRows(board: Board, photoSrc: (unitId: string, photoId: string) => string): BayutRow[] {
-  const rows: BayutRow[] = [];
-  for (const unit of board.units) {
-    if (unit.bayutImport) {
-      const box = unit.bayutImport;
-      rows.push({
-        unit,
-        source: "bayut",
-        bayut: box.gone ? "off" : fromImport(box.portals.bayut),
-        dubizzle: box.gone ? "off" : fromImport(box.portals.dubizzle),
-        cover: box.photos[0] ?? null,
-      });
-      continue;
-    }
-    const b = unit.portals.bayut;
-    const d = unit.portals.dubizzle;
-    if (!(b.wanted || d.wanted || b.state || d.state)) continue;
-    rows.push({
+type PhotoSrc = (unitId: string, photoId: string) => string;
+
+/** One unit with where it is on Bayut and dubizzle. */
+function rowOf(unit: BoardUnit, photoSrc: PhotoSrc): BayutRow {
+  const box = unit.bayutImport;
+  if (box) {
+    return {
       unit,
-      source: "nexus",
-      bayut: fromSync(b.state),
-      dubizzle: fromSync(d.state),
-      cover: unit.photos[0] ? photoSrc(unit.id, unit.photos[0].id) : null,
-    });
+      source: "bayut",
+      bayut: box.gone ? "off" : fromImport(box.portals.bayut),
+      dubizzle: box.gone ? "off" : fromImport(box.portals.dubizzle),
+      cover: box.photos[0] ?? null,
+    };
   }
+  return {
+    unit,
+    source: "nexus",
+    bayut: fromSync(unit.portals.bayut.state),
+    dubizzle: fromSync(unit.portals.dubizzle.state),
+    cover: unit.photos[0] ? photoSrc(unit.id, unit.photos[0].id) : null,
+  };
+}
+
+/** Whether it was ever put on Bayut or dubizzle, or switched on for them. */
+export function everSent(unit: BoardUnit): boolean {
+  const { bayut: b, dubizzle: d } = unit.portals;
+  return !!unit.bayutImport || b.wanted || d.wanted || !!b.state || !!d.state;
+}
+
+/** Every open unit with a Bayut side, brought-in ones first, then by reference. */
+export function bayutRows(board: Board, photoSrc: PhotoSrc): BayutRow[] {
+  const rows = board.units.filter(everSent).map((unit) => rowOf(unit, photoSrc));
   return rows.sort((a, b) => (a.source === b.source ? a.unit.reference.localeCompare(b.unit.reference) : a.source === "bayut" ? -1 : 1));
 }
 
@@ -103,6 +109,62 @@ export function bayutWhy(row: BayutRow): string | null {
   if (changed) return `Live, but Bayut refused the last change: ${bayutRefusalLine(changed.message)}`;
   const waiting = [bayut, dubizzle].find((p) => p.state === "pending" && p.message?.trim());
   if (waiting) return `Waiting for Bayut, but Bayut refused the last change: ${bayutRefusalLine(waiting.message)}`;
-  if (bayut.state === "failed" || dubizzle.state === "failed") return "Could not reach Bayut — Nexus tries again by itself.";
+  if (bayut.state === "failed" || dubizzle.state === "failed") return "Could not reach Bayut. Nexus tries again by itself.";
   return null;
+}
+
+// --- My properties (26 Dec 2026) -------------------------------------------------
+
+/** The page's tabs: Add property, All live, Sale, Rent, Not live. */
+export type PropertiesTab = "add" | "live" | "sale" | "rent" | "off";
+
+/** ?tab=add and ?tab=off; null otherwise (?purpose= names the live ones). */
+export function otherTabFromSearch(search: string): "add" | "off" | null {
+  const tab = new URLSearchParams(search).get("tab");
+  return tab === "add" || tab === "off" ? tab : null;
+}
+
+/** The address of a tab, keeping everything else in it (?business=). */
+export function tabAddress(at: { pathname: string; search: string; hash: string }, tab: PropertiesTab): string {
+  const params = new URLSearchParams(at.search);
+  params.delete("tab");
+  params.delete("purpose");
+  if (tab === "add" || tab === "off") params.set("tab", tab);
+  if (tab === "sale" || tab === "rent") params.set("purpose", tab);
+  const q = params.toString();
+  return `${at.pathname}${q ? `?${q}` : ""}${at.hash}`;
+}
+
+const NOT_LIVE_ORDER: BayutWhere[] = ["refused", "waiting", "draft", "off", "live"];
+const rank = (r: BayutRow) => Math.min(NOT_LIVE_ORDER.indexOf(r.bayut), NOT_LIVE_ORDER.indexOf(r.dubizzle));
+
+/** Every open unit that is not in the live list, one never sent to Bayut too: what needs a hand first. */
+export function notLiveRows(board: Board, live: LiveListing[], photoSrc: PhotoSrc): BayutRow[] {
+  const on = new Set(live.map((l) => l.unitId));
+  return board.units
+    .filter((u) => !on.has(u.id))
+    .map((u) => rowOf(u, photoSrc))
+    .sort((a, b) => rank(a) - rank(b) || a.unit.reference.localeCompare(b.unit.reference));
+}
+
+/** Why it is not live, in plain words: Bayut's reason when it gave one, else where it stands. */
+export function notLiveWhy(row: BayutRow): string {
+  const why = bayutWhy(row);
+  if (why) return why;
+  const { unit } = row;
+  const states = [row.bayut, row.dubizzle];
+  if (row.source === "bayut") {
+    if (unit.bayutImport?.gone) return "It is no longer on Bayut.";
+    return states.includes("draft") ? "Still a draft on Bayut." : "Switched off on Bayut.";
+  }
+  if (unit.pocket?.on) return "Pocket listing: kept off Bayut and dubizzle.";
+  if (states.includes("waiting")) return "Sent. Waiting for Bayut to publish it.";
+  if (states.includes("draft")) return "Still a draft on Bayut.";
+  const portals = [unit.portals.bayut, unit.portals.dubizzle];
+  // Bayut's own word on when it took it off (bayut-connection.ts).
+  const tookOff = portals.find((p) => p.state === "unpublished" && p.message?.startsWith("Bayut took it off"));
+  if (tookOff) return `${tookOff.message}.`;
+  if (portals.some((p) => p.state)) return "Taken off Bayut.";
+  if (portals.some((p) => p.wanted)) return "Switched on for Bayut, not sent yet. Open the card to see what is missing.";
+  return "Not sent to Bayut yet. Open the card to finish it.";
 }

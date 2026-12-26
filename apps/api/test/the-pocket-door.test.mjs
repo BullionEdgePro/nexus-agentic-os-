@@ -66,7 +66,7 @@ mock.module("@nexus/db", {
     setStageLimit: stub("setStageLimit"),
     stageLimits: stub("stageLimits"),
     closeUnit: stub("closeUnit"), createDeal: stub("createDeal"), updateDeal: stub("updateDeal"), moveDeal: stub("moveDeal"),
-    closeDeal: stub("closeDeal"), linkUnit: stub("linkUnit"), unlinkUnit: stub("unlinkUnit"), cardHistory: stub("cardHistory"),
+    closeDeal: stub("closeDeal"), linkUnit: stub("linkUnit"), staffAccess: async () => ({ permissions: [], ledTeamMemberIds: [] }), unlinkUnit: stub("unlinkUnit"), cardHistory: stub("cardHistory"),
     addUnitPhoto: stub("addUnitPhoto"), unitPhotoBytes: stub("unitPhotoBytes"), orderUnitPhotos: stub("orderUnitPhotos"),
     removeUnitPhoto: stub("removeUnitPhoto"), setUnitPortal: stub("setUnitPortal"),
     portalSettings: async () => ({ orn: null, feedToken: null, feedLastReadAt: null, feedLastReadBy: null }),

@@ -14,6 +14,8 @@ import {
 import { MyLinkPanel } from "./my-link";
 import { WorkingHoursPanel } from "./working-hours";
 import { SocialAccountsPanel } from "./social-accounts";
+import { workflowFor } from "@nexus/shared";
+import { useVisibleBusinesses } from "@/lib/business-tabs";
 import { fontVariables } from "@/lib/fonts";
 import "../deck.css";
 import "../activity/activity.css";
@@ -45,6 +47,10 @@ import { PageLoading } from "@/app/kit/load-states";
  * somebody merely forgot to set up, and a campaign sent in that belief.
  */
 export default function MyClientsPage() {
+  // A real-estate agent's people are on Leads (26 Dec 2026): this page keeps
+  // their link and QR, the number they send from, their hours and their socials.
+  const { mySlug } = useVisibleBusinesses();
+  const book = !mySlug || workflowFor(mySlug) === null;
   const [clients, setClients] = useState<MyClient[] | null>(null);
   const [channel, setChannel] = useState<MyChannel | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,19 +105,26 @@ export default function MyClientsPage() {
     <div className={`deck-root ${fontVariables}`}>
       <div className="act-root">
       <PageHead
-        title="My clients"
+        title={book ? "My clients" : "My link and hours"}
         about={
-          <>
-            People who are yours rather than the business&rsquo;s. Colleagues cannot see this list;
-            the owner can.
-          </>
+          book ? (
+            <>
+              People who are yours rather than the business&rsquo;s. Colleagues cannot see this list;
+              the owner can.
+            </>
+          ) : (
+            <>
+              Your link and QR code, the number you send from, your working hours and your socials. Your
+              people are on <a href="/deck/leads">Leads</a>.
+            </>
+          )
         }
       />
 
       {/* The book first (26 Nov 2026, staff-first piece 5): it is what this page
           is opened for; the link, the number and the hours are set up once and
           sit below it. */}
-      <section className="mc-book">
+      {book ? <section className="mc-book">
         <div className="mc-toolbar">
           <input
             type="search"
@@ -191,9 +204,9 @@ export default function MyClientsPage() {
             </tbody>
           </table>
         )}
-      </section>
+      </section> : null}
 
-      <MyLinkPanel />
+      <MyLinkPanel book={book} />
 
       {/* The connect cards moved to their own "Connections" tab, so a staff
           member managing their channels is not doing it buried under the client

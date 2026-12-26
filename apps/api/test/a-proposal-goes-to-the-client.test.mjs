@@ -136,7 +136,9 @@ test("the offered units that are ready go in; the others are named with the reas
   assert.deepEqual(made.leftOut, [{ unitId: expired, title: "Palm villa, permit lapsed", reason: "a permit that has not expired" }]);
 });
 
-test("a colleague's listing live on Bayut goes in as Bayut shows it", db, async () => {
+// Until 26 Dec 2026 a colleague's live listing went into any agent's proposal. The owner: an agent sees only
+// their own property, so an agent sends their own; an admin sends any.
+test("a colleague's listing live on Bayut goes in only for an admin, as Bayut shows it", db, async () => {
   const d = await deal();
   const theirs = await unit({ agent: RINAL, step: "S5", title: "Rinal's live villa" });
   await owner.query(`update property_units set bayut_import_id = '9001', bayut_import = $2 where id = $1`, [
@@ -144,7 +146,14 @@ test("a colleague's listing live on Bayut goes in as Bayut shows it", db, async 
     { bayutId: "9001", bayutReference: "SFS-1", portals: { bayut: "active", dubizzle: null }, photos: ["https://assets.bayut.com/1.jpg"], gone: false },
   ]);
   await offer(d, theirs);
-  const made = await make(d);
+  assert.deepEqual(await make(d), { refused: "The units on this deal are listed by another agent. Offer one of your own first." });
+  const mine = await unit();
+  await offer(d, mine);
+  const own = await make(d);
+  assert.deepEqual(own.proposal.unitIds, [mine]);
+  assert.deepEqual(own.leftOut, [{ unitId: theirs, title: "another agent's unit", reason: "its own agent, or an admin, to send it" }], "never its name");
+  assert.deepEqual((await make(d, {}, { ...asAisha, team: [RINAL] })).proposal.unitIds.sort(), [theirs, mine].sort(), "a team leader sends their team's");
+  const made = await make(d, { unitIds: [theirs] }, { employeeId: null, seesAll: true });
   assert.deepEqual(made.proposal.unitIds, [theirs]);
   const { view } = await lib.proposalView(made.token);
   assert.equal(view.units[0].title, "Rinal's live villa");

@@ -35,7 +35,10 @@ export function CustomerList({
   reloadKey: number;
   onOpen: (row: CustomerRow) => void;
 }) {
-  const [filter, setFilter] = useState<CustomerFilter>("all");
+  // ?filter=to_confirm: Leads sends here for the chats waiting to be told customer or private (26 Dec 2026).
+  const [filter, setFilter] = useState<CustomerFilter>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("filter") === "to_confirm" ? "to_confirm" : "all"
+  );
   const [data, setData] = useState<CustomerPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");

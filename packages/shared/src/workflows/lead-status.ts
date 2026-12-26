@@ -1,3 +1,5 @@
+import { BUSINESSES_WITH_WORKFLOW } from "./registry.js";
+
 /**
  * Lead statuses like REM CRM (16 Dec 2026): a status and a sub-status, hot /
  * warm / cold, and an AED amount, so Leads and the dashboard can show REM's
@@ -15,7 +17,13 @@ export type LeadStatusKey =
   | "negotiating"
   | "qualified"
   | "booked_elsewhere"
-  | "sale_closed";
+  | "sale_closed"
+  // The owner's own funnel (26 Dec 2026), below.
+  | "no_answer"
+  | "follow_up"
+  | "never_answer"
+  | "agent"
+  | "junk";
 
 export type LeadTemperature = "hot" | "warm" | "cold";
 
@@ -35,13 +43,49 @@ export const LEAD_STATUSES: readonly LeadStatusDef[] = [
   { key: "sale_closed", label: "Sale closed", colour: "#52525B", subs: ["Deposit paid", "Form F signed", "Transferred"] },
 ];
 
+/**
+ * A real-estate business's own funnel (26 Dec 2026), in the owner's words and
+ * order: "new lead, contacted (sub selection via WhatsApp, call, email), no
+ * answer, follow up, interested, never answer, not interested, negotiations,
+ * closed, agent, junk". Other businesses keep LEAD_STATUSES.
+ */
+export const LEAD_FUNNEL: readonly LeadStatusDef[] = [
+  { key: "uncontacted", label: "New lead", colour: "#0369A1", subs: [] },
+  { key: "contacted", label: "Contacted", colour: "#15803D", subs: ["WhatsApp", "Call", "Email"] },
+  { key: "no_answer", label: "No answer", colour: "#B45309", subs: [] },
+  { key: "follow_up", label: "Follow up", colour: "#6D28D9", subs: [] },
+  { key: "interested", label: "Interested", colour: "#0F766E", subs: ["Viewing scheduled", "Proposal sent", "Needs more options"] },
+  { key: "never_answer", label: "Never answer", colour: "#78350F", subs: [] },
+  { key: "not_interested", label: "Not interested", colour: "#B91C1C", subs: ["Budget too low", "Wrong area", "Already bought", "Just browsing", "Booked elsewhere"] },
+  { key: "negotiating", label: "Negotiations", colour: "#BE185D", subs: ["Offer made", "Counter offer", "Waiting for owner"] },
+  { key: "sale_closed", label: "Closed", colour: "#166534", subs: ["Deposit paid", "Form F signed", "Transferred", "Rented"] },
+  { key: "agent", label: "Agent", colour: "#3730A3", subs: [] },
+  { key: "junk", label: "Junk", colour: "#475569", subs: [] },
+];
+
+/** The statuses a business's leads move through: the funnel where it has a real-estate workflow, else REM's list. */
+export function statusesFor(slug: string | null | undefined): readonly LeadStatusDef[] {
+  return slug && BUSINESSES_WITH_WORKFLOW.includes(slug) ? LEAD_FUNNEL : LEAD_STATUSES;
+}
+
+/** Leads that are over: closed, lost, never answering, another agent or junk. */
+export const LEAD_FINISHED: ReadonlySet<LeadStatusKey> = new Set<LeadStatusKey>([
+  "sale_closed",
+  "not_interested",
+  "booked_elsewhere",
+  "never_answer",
+  "agent",
+  "junk",
+]);
+
 export const LEAD_TEMPERATURES: readonly LeadTemperature[] = ["hot", "warm", "cold"];
 
-const BY_KEY = new Map(LEAD_STATUSES.map((s) => [s.key as string, s]));
+/** Every status either list has, REM's words first. */
+const EVERY = new Map([...LEAD_FUNNEL, ...LEAD_STATUSES].map((s) => [s.key as string, s]));
 
-/** The status for a key; an unknown key reads as un-contacted. */
-export function leadStatus(key: string | null | undefined): LeadStatusDef {
-  return BY_KEY.get(key ?? "") ?? LEAD_STATUSES[0];
+/** The status for a key, in a business's own words when its list is given; an unknown key reads as the first one. */
+export function leadStatus(key: string | null | undefined, list: readonly LeadStatusDef[] = LEAD_STATUSES): LeadStatusDef {
+  return list.find((s) => s.key === key) ?? EVERY.get(key ?? "") ?? list[0];
 }
 
 export type LeadStatusChange = {
@@ -49,17 +93,31 @@ export type LeadStatusChange = {
   subStatus?: string | null;
   temperature?: LeadTemperature | null;
   amountAed?: number | null;
+  /** When to follow up (26 Dec 2026); null clears it. */
+  followUpAt?: string | null;
+  /** What the person wrote in the window the move opens. */
+  comment?: string | null;
 };
+
+/** The longest comment on a lead (lead_notes, migration 144). */
+export const LEAD_COMMENT_MAX = 2000;
+
+/** A comment as it is kept: trimmed, or null for none. */
+export function leadComment(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (text.length > LEAD_COMMENT_MAX) return { ok: false, error: `Keep the comment under ${LEAD_COMMENT_MAX.toLocaleString("en-US")} characters.` };
+  return { ok: true, value: text || null };
+}
 
 const MAX_AED = 1e11;
 
 /** Checks a status change sent by a screen. Only the fields sent are changed. */
-export function parseLeadStatusChange(raw: unknown): { ok: true; value: LeadStatusChange } | { ok: false; error: string } {
+export function parseLeadStatusChange(raw: unknown, list: readonly LeadStatusDef[] = LEAD_STATUSES): { ok: true; value: LeadStatusChange } | { ok: false; error: string } {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const value: LeadStatusChange = {};
   if ("status" in r) {
-    if (typeof r.status !== "string" || !BY_KEY.has(r.status)) return { ok: false, error: "Pick one of the statuses." };
-    const def = BY_KEY.get(r.status)!;
+    const def = list.find((s) => s.key === r.status);
+    if (!def) return { ok: false, error: "Pick one of the statuses." };
     value.status = def.key;
     const sub = r.subStatus;
     if (sub === undefined || sub === null || sub === "") value.subStatus = null;
@@ -83,7 +141,22 @@ export function parseLeadStatusChange(raw: unknown): { ok: true; value: LeadStat
       value.amountAed = Math.round(n);
     }
   }
+  if ("followUpAt" in r) {
+    const f = r.followUpAt;
+    if (f === null || f === "") value.followUpAt = null;
+    else {
+      const at = typeof f === "string" ? new Date(f) : null;
+      // Ten years either way: a slip of the finger in the year box is caught, a missed day is not.
+      if (!at || Number.isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 10 * 366 * 86_400_000) return { ok: false, error: "Pick a day and time to follow up." };
+      value.followUpAt = at.toISOString();
+    }
+  }
   if (Object.keys(value).length === 0) return { ok: false, error: "Nothing to change." };
+  if ("comment" in r) {
+    const c = leadComment(r.comment);
+    if (!c.ok) return c;
+    if (c.value) value.comment = c.value;
+  }
   return { ok: true, value };
 }
 
@@ -96,12 +169,17 @@ export type LeadReport = {
 
 export type LeadTotal = { count: number; amountAed: number };
 
+/** A zero for every status either list has. */
+export function emptyLeadTotals(): Record<LeadStatusKey, LeadTotal> {
+  return Object.fromEntries([...EVERY.keys()].map((k) => [k, { count: 0, amountAed: 0 }])) as Record<LeadStatusKey, LeadTotal>;
+}
+
 /** REM's tiles: a count and an AED total for every status, and for All. */
 export function leadTotals(leads: ReadonlyArray<{ status: string; amountAed: number | null }>): {
   all: LeadTotal;
   byStatus: Record<LeadStatusKey, LeadTotal>;
 } {
-  const byStatus = Object.fromEntries(LEAD_STATUSES.map((s) => [s.key, { count: 0, amountAed: 0 }])) as Record<LeadStatusKey, LeadTotal>;
+  const byStatus = emptyLeadTotals();
   const all = { count: 0, amountAed: 0 };
   for (const l of leads) {
     const t = byStatus[leadStatus(l.status).key];

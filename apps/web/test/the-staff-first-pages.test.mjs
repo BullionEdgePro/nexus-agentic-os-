@@ -78,9 +78,10 @@ test("Knowledge on a phone: Remove beside the title, the facts on one line under
 
 test("My clients: the ⓘ header, and the book before the set-up panels", () => {
   const P = page("my-clients");
-  assert.match(P, /<PageHead\s+title="My clients"\s+about=/);
+  // Real estate keeps its people on Leads (26 Dec 2026): there the page is the link and hours alone.
+  assert.match(P, /<PageHead\s+title=\{book \? "My clients" : "My link and hours"\}\s+about=/);
   assert.doesNotMatch(P, /<header className="mc-head">\s*<h1>My clients<\/h1>\s*<p>/, "the long header is still there");
-  assert.ok(P.indexOf('<section className="mc-book">') < P.indexOf("<MyLinkPanel />"), "the book comes after the panels");
+  assert.ok(P.indexOf('<section className="mc-book">') < P.indexOf("<MyLinkPanel book={book} />"), "the book comes after the panels");
   assert.ok(P.indexOf('<section className="mc-book">') < P.indexOf("<ChannelPanel channel={channel} />"));
   assert.match(P, /import "\.\.\/activity\/activity\.css";/, "PageHead's styles are not imported");
   // The page's margins came from `.deck-root:has(> .mc-head)`; without that header it sits in

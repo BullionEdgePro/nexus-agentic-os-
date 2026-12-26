@@ -28,6 +28,7 @@ mock.module("@nexus/db", {
     ensureWebsiteLeadForm: async (org, actor) => (calls.push(["form", "Website enquiries", "Website", actor]), "form-1"),
     publicWebsite: async (slug) => (builds++, slug === SFS.slug ? site : null),
     websitePhoto: async (slug, unit, photo) => (unit === U && photo === PH ? new Uint8Array([1, 2, 3]) : null),
+    websiteProjectName: async (slug, id) => (id === U ? "Lagoon Views" : null),
     websiteUnitTitle: async (slug, unit) => (unit === U ? "2BR in Marina" : null),
     captureLead: async (token, lead, about) => (calls.push(["lead", token, lead.name, lead.message]), (unitTold = about?.unitId ?? null), { assignedTo: null, source: "Website", returningCustomer: false }),
   },
@@ -126,4 +127,24 @@ test("an enquiry over the sender's limit is refused before the site is built", a
   assert.equal(res.status, 429);
   assert.equal(builds, 0);
   assert.equal(calls.length, 0);
+});
+
+test("the page carries the first 24 off-plan projects and how many there are; the rest are asked for (26 Dec 2026)", async () => {
+  site = { ...site, offPlan: Array.from({ length: 60 }, (_, i) => ({ id: String(i), name: `P${i}` })) };
+  const page = await (await pub("GET", "/sfs-international")).json();
+  assert.equal(page.offPlan.length, 24);
+  assert.equal(page.offPlanTotal, 60);
+  const all = await pub("GET", "/sfs-international/off-plan");
+  assert.equal(all.status, 200);
+  assert.equal((await all.json()).projects.length, 60);
+  assert.equal(builds, 1, "both come from the one built page");
+  assert.equal((await pub("GET", "/nope/off-plan")).status, 404);
+});
+
+test("an enquiry about an off-plan project names it, only when the website shows it (26 Dec 2026)", async () => {
+  await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233", message: "Any 2 beds?", projectId: U });
+  assert.deepEqual(calls.at(-1), ["lead", TOKEN, "Sara", "About the off-plan project Lagoon Views: Any 2 beds?"]);
+  assert.equal(unitTold, null);
+  await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233", message: "Hi", projectId: PH });
+  assert.equal(calls.at(-1)[3], "Hi");
 });

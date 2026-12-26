@@ -1,0 +1,83 @@
+/* The off-plan search and card (26 Dec 2026), used by the CRM (dark theme too)
+   and by the agency website. The colours are each page's own: the website's
+   --s-* names, else the console's. */
+.site-page, .deck-root {
+  --o-ink: var(--s-ink, var(--ink));
+  --o-quiet: var(--s-slate, var(--slate));
+  --o-line: var(--s-line, var(--hairline));
+  --o-paper: var(--s-paper, var(--paper));
+  --o-wash: var(--s-pill, var(--pebble));
+}
+.ops { display: grid; gap: 12px; margin-bottom: 14px; }
+.ops-top { display: flex; gap: 8px; }
+.ops input, .ops select {
+  min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--o-line); border-radius: 10px;
+  background: var(--o-paper); color: var(--o-ink); font: inherit; font-size: 14px; font-weight: 400;
+}
+.ops input:focus-visible, .ops select:focus-visible, .ops-pill:focus-visible, .ops-chip:focus-visible, .ops-clear:focus-visible { outline: 3px solid #1C9EEB; outline-offset: 1px; }
+.ops .ops-words { flex: 1; }
+.ops .ops-toggle { display: none; }
+.ops-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.ops-field { display: grid; gap: 4px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--o-quiet); }
+.ops-field select, .ops-field input { width: 100%; }
+.ops-beds { grid-column: span 2; }
+.ops-beds > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.ops-pill {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 40px; padding: 0 13px; border: 0; border-radius: 999px;
+  background: var(--o-wash); color: var(--o-ink); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.ops-pill[aria-pressed="true"] { background: #0A66C2; color: #fff; }
+.ops-quicks { display: flex; flex-wrap: wrap; gap: 4px 28px; }
+.ops-quicks:empty { display: none; }
+.ops-quick { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 3px 3px 5px; scrollbar-width: thin; }
+.ops-quick .ops-pill { flex: none; }
+.ops-quick-label { flex: none; margin-right: 4px; font-size: 12.5px; font-weight: 600; color: var(--o-quiet); }
+.ops-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ops-chip { min-height: 32px; padding: 0 12px; border: 1px solid #0A66C2; border-radius: 999px; background: transparent; color: var(--o-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.ops-clear { min-height: 32px; border: 0; background: none; color: var(--o-ink); font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.ops-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ops .ops-count { margin: 0; font-size: 14px; }
+.ops-count span { color: var(--o-quiet); }
+.ops-sort { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--o-quiet); }
+.ops-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 18px 0 4px; font-size: 13px; }
+.ops-more span { color: var(--o-quiet); }
+
+.op-grid { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 16px; }
+.op-grid > li { display: flex; min-width: 0; }
+.opc { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--o-line); border-radius: 16px; background: var(--o-paper); }
+.opc-sold_out .opc-photo, .opc-completed .opc-photo { opacity: .6; }
+.opc-photo { position: relative; aspect-ratio: 16 / 10; background: linear-gradient(135deg, #0A4879, #1C9EEB); }
+.opc-photo.none { aspect-ratio: auto; height: 84px; }
+.opc-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.opc-status { position: absolute; top: 10px; left: 10px; padding: 4px 11px; border-radius: 999px; background: #0A66C2; color: #fff; font-size: 12px; font-weight: 700; }
+.opc-launching .opc-status { background: #C9A96E; color: #052844; }
+.opc-sold_out .opc-status { background: #BE123C; }
+.opc-completed .opc-status { background: #475569; }
+.opc-body { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 14px 16px 16px; }
+.opc .opc-name { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; color: var(--o-ink); overflow-wrap: anywhere; }
+.opc .opc-quiet { margin: 0; font-size: 13px; color: var(--o-quiet); overflow-wrap: anywhere; }
+.opc .opc-price { margin: 4px 0 2px; font-size: 18px; font-weight: 800; color: var(--o-ink); }
+.opc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 4px 0; }
+.opc-facts dt { font-size: 12px; color: var(--o-quiet); }
+.opc-facts dd { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.op-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--o-wash); }
+.op-seg-booking { background: #C9A96E; }
+.op-seg-construction { background: #0A4879; }
+.op-seg-handover { background: #0A66C2; }
+.op-seg-postHandover { background: #1C9EEB; }
+.opc .opc-plan { margin: 0; font-size: 12.5px; color: var(--o-ink); }
+.opc-built { display: grid; gap: 4px; margin-top: 4px; font-size: 12.5px; font-weight: 600; }
+.opc-built progress { appearance: none; -webkit-appearance: none; width: 100%; height: 8px; border: 0; border-radius: 999px; overflow: hidden; background: var(--o-wash); }
+.opc-built progress::-webkit-progress-bar { background: var(--o-wash); }
+.opc-built progress::-webkit-progress-value { background: #0F9D6E; }
+.opc-built progress::-moz-progress-bar { background: #0F9D6E; }
+.opc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 10px; }
+
+@media (max-width: 640px) {
+  .ops .ops-toggle { display: inline-flex; }
+  .ops-fields { display: none; grid-template-columns: 1fr 1fr; }
+  .ops-fields.open { display: grid; }
+  .ops input, .ops select { font-size: 16px; }
+  .ops-sort { flex: 1 1 100%; }
+  .ops-sort select { flex: 1; }
+}

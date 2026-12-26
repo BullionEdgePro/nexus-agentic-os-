@@ -1,15 +1,14 @@
-// The Bayut / dubizzle tab (8 Dec 2026). The owner: "make the bayut tab
-// bayut/duzbizzle so all staff can seen it all live lising in both website".
-// The tab is called "Bayut / dubizzle", and the page has a list of every
-// listing of the business live on Bayut or dubizzle — colleagues' too — with a
-// search and Bayut/dubizzle filters. A card opens only for the one who lists it
-// (an admin: every one); a colleague's says who lists it.
+// The live listings (8 Dec 2026; "My properties" since 26 Dec 2026). On 8 Dec the
+// owner had all staff see every live listing here. On 26 Dec: "keep all listings in
+// one like (my properties)... same individual agent should only see their own property
+// and all agents listings can be in admin or main crm". Whose listings come is the
+// server's (everyone-sees-the-live-listings); this is how the list shows them, with a
+// search and Bayut/dubizzle filters, and who lists each one for an admin.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { readFileSync } from "node:fs";
-import { NAV } from "@/lib/nav";
 import { getLiveListings } from "@/lib/api";
 import { LiveListingsSection, liveCounts, liveShown } from "@/app/deck/bayut/live-listings";
 
@@ -28,28 +27,26 @@ const render = (props) =>
   renderToStaticMarkup(createElement(LiveListingsSection, { cardHref: (id) => `/deck/workflow?card=${id}`, ...props }))
     .replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
 
-test("the tab is called Bayut / dubizzle, and the page says so", () => {
-  const door = NAV.find((n) => n.href === "/deck/bayut");
-  assert.equal(door?.label, "Bayut / dubizzle");
-  assert.equal(door?.operatorOnly, undefined, "every staff member has it");
-  assert.match(readFileSync(new URL("../app/deck/bayut/page.tsx", import.meta.url), "utf8"), /<h1>Bayut \/ dubizzle/);
+test("the page is called My properties, for an agent and an admin", () => {
+  const page = readFileSync(new URL("../app/deck/bayut/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<h1[^>]*>\s*My properties/);
 });
 
-test("every live listing is listed, colleagues' too, with what the portals show", () => {
-  const html = render({ listings: ALL });
-  assert.match(html, /Live on Bayut and dubizzle/);
-  assert.match(html, /3 live/);
+test("each live listing shows what the portals show, and who lists it for an admin", () => {
+  const html = render({ listings: ALL, showAgents: true });
+  assert.match(html, /3 listings/);
   assert.match(html, /Bright 2-bed in Park Heights/);
   assert.match(html, /Villa with pool/);
   assert.match(html, /Studio in JVC/);
   assert.match(html, /AED 150,000 \/ year/);
   assert.match(html, /AED 4,200,000(?! \/ year)/);
-  assert.match(html, /2 bed · 1,200 sq ft/);
+  assert.match(html, /2 bed · 2 bath · 1,200 sq ft/);
   assert.match(html, /Studio/);
   assert.match(html, /Park Heights, Dubai Hills Estate/);
   assert.match(html, /Ref SFS-D3197111/);
   assert.match(html, /Permit 71450/);
   assert.match(html, /Listed by Rinal/);
+  assert.doesNotMatch(render({ listings: [MINE] }), /Listed by/, "an agent's own list does not repeat their name");
   assert.match(html, /src="https:\/\/api\.example\/portal-photos\/p1\.jpg"/);
 });
 
@@ -67,7 +64,7 @@ test("Bayut and dubizzle filters and a search narrow the list", () => {
   assert.deepEqual(liveShown(ALL, "bayut", "").map((l) => l.unitId), ["u1", "u2"]);
   assert.deepEqual(liveShown(ALL, "dubizzle", "").map((l) => l.unitId), ["u1", "u3"]);
   assert.deepEqual(liveShown(ALL, "all", "rinal").map((l) => l.unitId), ["u2"]);
-  assert.deepEqual(liveShown(ALL, "all", "jvc studio").map((l) => l.unitId), ["u3"]);
+  assert.deepEqual(liveShown(ALL, "all", "jvc aqib").map((l) => l.unitId), ["u3"]);
   assert.deepEqual(liveShown(ALL, "all", "sfs-1023").map((l) => l.unitId), ["u2"]);
   const html = render({ listings: ALL });
   assert.match(html, />All · 3</);

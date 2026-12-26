@@ -12,7 +12,7 @@ import {
   type ProposalView,
 } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
-import { LIVE_ON_A_PORTAL } from "./live-listings.js";
+import { LIVE_ON_A_PORTAL, SEES_LISTING } from "./live-listings.js";
 import { listingContext } from "./portal-listings.js";
 import { SEES_DEAL, unitsWhere, type Actor, type Viewer } from "./workflow-board.js";
 
@@ -42,6 +42,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EVERYONE: Viewer = { employeeId: null, seesAll: true };
 const VIEW_EVERY_MINUTES = 10;
 const NOTHING_OFFERED = "Offer a unit to this deal first.";
+// An agent sends only their own listings (26 Dec 2026); a colleague's is left out without its name.
+const NOT_YOURS = { title: "another agent's unit", reason: "its own agent, or an admin, to send it" };
+const ONLY_OTHERS = "The units on this deal are listed by another agent. Offer one of your own first.";
 
 const actorIds = (actor: Actor): [string | null, string | null] =>
   "employeeId" in actor ? [actor.employeeId, null] : [null, actor.adminId];
@@ -63,6 +66,15 @@ async function liveIds(organizationId: string, ids: string[]): Promise<Set<strin
   const { rows } = await getPool().query<{ id: string }>(
     `select u.id from property_units u where u.organization_id = $1 and u.id = any($2::uuid[]) and u.closed_at is null and ${LIVE_ON_A_PORTAL}`,
     [organizationId, ids]
+  );
+  return new Set(rows.map((r) => String(r.id)));
+}
+
+/** Which of these units this viewer may send: an agent their own, a team leader their team's too, an admin any. */
+async function sendableBy(organizationId: string, viewer: Viewer, ids: string[]): Promise<Set<string>> {
+  const { rows } = await getPool().query<{ id: string }>(
+    `select u.id from property_units u where u.organization_id = $1 and u.id = any($5::uuid[]) and ${SEES_LISTING}`,
+    [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? [], ids]
   );
   return new Set(rows.map((r) => String(r.id)));
 }
@@ -162,10 +174,14 @@ export async function createProposal(
     const offeredIds = offered.map((r) => String(r.unit_id));
     const wanted = options.unitIds ? offeredIds.filter((u) => options.unitIds!.includes(u)) : offeredIds;
     if (wanted.length === 0) return { refused: NOTHING_OFFERED };
-    const { units, leftOut } = await sendable(organizationId, wanted, deal.purpose, today);
+    const theirs = await sendableBy(organizationId, viewer, wanted);
+    const own = wanted.filter((u) => theirs.has(u));
+    if (own.length === 0) return { refused: ONLY_OTHERS };
+    const { units, leftOut } = await sendable(organizationId, own, deal.purpose, today);
     if (units.length === 0) {
       return { refused: `None of the offered units can be sent yet: ${[...new Set(leftOut.map((l) => l.reason))].join("; ")}.` };
     }
+    leftOut.push(...wanted.filter((u) => !theirs.has(u)).map((unitId) => ({ unitId, ...NOT_YOURS })));
     const kept = units.slice(0, PROPOSAL_MAX_UNITS).map((u) => u.id);
     const [employeeId, adminId] = actorIds(actor);
     const token = randomBytes(32).toString("base64url");

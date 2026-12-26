@@ -32,6 +32,13 @@ export type BayutImportBox = {
   photos: string[];
   /** Bayut's own last change (ISO); a change here is what copies the listing again. */
   updatedAt: string | null;
+  /**
+   * Bayut's completion_status as it gives it, and whether that means off-plan
+   * (26 Dec 2026). The box is saved again on every sync, so cards from before
+   * get both on the next one; no new version is needed.
+   */
+  completion?: string | null;
+  offPlan?: boolean;
   /** BAYUT_IMPORT_VERSION when it was read; missing on cards from before 6 Dec 2026. */
   v?: number;
 };
@@ -179,6 +186,17 @@ function portalsOf(v: unknown): Record<BayutPortal, BayutImportState> {
   return out;
 }
 
+/**
+ * Not completed yet, by Bayut's completion_status ("completed" or
+ * "under-construction"). When it gives none, off-plan details with a sale type
+ * (new or resale) say the same.
+ */
+function offPlanOf(item: Json): boolean {
+  const status = text(item.completion_status)?.toLowerCase().replace(/[\s_]+/g, "-") ?? null;
+  if (status) return ["under-construction", "off-plan", "offplan", "not-completed", "incomplete"].includes(status);
+  return isObj(item.offplan_details) && text(item.offplan_details.sale_type) !== null;
+}
+
 function photosOf(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
   const images = v
@@ -264,6 +282,8 @@ export function fromBayutListing(item: unknown): BayutImportCard | null {
       permitStatus: cut(text(permit?.status), 100),
       photos: photosOf(item.images),
       updatedAt: iso(item.updated_at),
+      completion: cut(text(item.completion_status), 60),
+      offPlan: offPlanOf(item),
       v: BAYUT_IMPORT_VERSION,
     },
   };

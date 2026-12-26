@@ -3,7 +3,7 @@
  * morning or every Monday and up to five addresses; from 8:00 business time
  * the lead report goes out once from the business mailbox (migration 128).
  */
-import { LEAD_STATUSES, shortAed, type LeadReport } from "./lead-status.js";
+import { leadStatus, shortAed, statusesFor, type LeadReport } from "./lead-status.js";
 
 export type ReportFrequency = "off" | "daily" | "weekly";
 export const REPORT_FREQUENCIES: readonly ReportFrequency[] = ["off", "daily", "weekly"];
@@ -73,15 +73,17 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** The report as an email: a subject, a plain-text body and REM-styled HTML (navy head, status rows with AED). */
 export function renderLeadReportEmail(
   report: LeadReport,
-  ctx: { business: string; periodLabel: string; leadsUrl: string }
+  ctx: { business: string; periodLabel: string; leadsUrl: string; slug?: string }
 ): { subject: string; text: string; html: string } {
   const shown = report.byStatus.filter((s) => s.leads > 0);
   const totalLeads = report.byStatus.reduce((n, s) => n + s.leads, 0);
   const totalAed = report.byStatus.reduce((n, s) => n + s.amountAed, 0);
   const newLeads = report.days.reduce((n, d) => n + d.newLeads, 0);
   const closed = report.days.reduce((n, d) => n + d.closed, 0);
-  const label = (key: string) => LEAD_STATUSES.find((s) => s.key === key)?.label ?? key;
-  const colour = (key: string) => LEAD_STATUSES.find((s) => s.key === key)?.colour ?? "#475569";
+  // The business's own words: real estate has its own funnel (26 Dec 2026).
+  const list = statusesFor(ctx.slug);
+  const label = (key: string) => leadStatus(key, list).label;
+  const colour = (key: string) => leadStatus(key, list).colour;
   const subject = `${ctx.business} leads report — ${ctx.periodLabel}`;
   const headline = `${plural(newLeads, "new lead", "new leads")}, ${plural(closed, "sale closed", "sales closed")}`;
 

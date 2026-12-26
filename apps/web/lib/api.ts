@@ -23,7 +23,12 @@ import type {
   DealProposal,
   CapturedLead,
   LeadReport,
+  LeadBoard,
+  LeadBoardFilter,
+  LeadNote,
   LeadStatusChange,
+  LeadStatusKey,
+  SalesDashboard,
   CalendarEntry,
   CalendarView,
   Label,
@@ -48,7 +53,10 @@ import type {
   TeamFields,
   OffPlanFields,
   OffPlanProject,
+  OffPlanRowProblem,
+  OffPlanSheetRaw,
 } from "@nexus/shared";
+import { leadBoardQuery } from "@nexus/shared";
 
 export type { ConversationNote, InboxSettings, TimelineItem } from "@nexus/shared";
 import type { SignedOutReason } from "./return-path";
@@ -3212,6 +3220,14 @@ export function saveOffPlanProject(slug: BusinessSlug, id: string | null, fields
     body: JSON.stringify(fields),
   });
 }
+/** Many projects from a spreadsheet at once, and which ones the website shows (26 Dec 2026, admins). */
+export type OffPlanLoadResult = { added: number; updated: number; skipped: number; problems: OffPlanRowProblem[] };
+export function loadOffPlanProjects(slug: BusinessSlug, rows: OffPlanSheetRaw[]): Promise<OffPlanLoadResult> {
+  return request(`/api/organizations/${slug}/offplan-projects/import`, { method: "POST", body: JSON.stringify({ rows }) });
+}
+export function setOffPlanOnWebsite(slug: BusinessSlug, id: string, on: boolean): Promise<{ project: OffPlanProject }> {
+  return request(`/api/organizations/${slug}/offplan-projects/${encodeURIComponent(id)}/website`, { method: "PUT", body: JSON.stringify({ on }) });
+}
 export function deleteOffPlanProject(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/offplan-projects/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
@@ -3274,6 +3290,38 @@ export function markLeadContacted(slug: BusinessSlug, leadId: string): Promise<{
 /** REM statuses (16 Dec 2026): move a lead, mark it hot / warm / cold, or set its AED amount. */
 export function setLeadStatus(slug: BusinessSlug, leadId: string, change: LeadStatusChange): Promise<{ ok: true }> {
   return request(`/api/organizations/${slug}/captured-leads/${encodeURIComponent(leadId)}/status`, { method: "POST", body: JSON.stringify(change) });
+}
+/** One Leads screen (26 Dec 2026), real estate only: the board or list, one lead with its history, comments, adding one. */
+export type LeadDetail = {
+  lead: CapturedLead;
+  notes: LeadNote[];
+  conversationId: string | null;
+  others: { id: string; title: string; status: LeadStatusKey; at: string }[];
+  canChange: boolean;
+};
+export function getLeadBoard(
+  slug: BusinessSlug,
+  filter: LeadBoardFilter,
+  opts: { per?: number; list?: boolean; limit?: number } = {}
+): Promise<{ board: LeadBoard; me: string | null; admin: boolean; rights: LeadRights }> {
+  const q = leadBoardQuery(filter);
+  if (opts.list) q.set("mode", "list");
+  if (opts.per) q.set("per", String(opts.per));
+  if (opts.limit) q.set("limit", String(opts.limit));
+  return request(`/api/organizations/${slug}/lead-board?${q}`);
+}
+export function getLeadDetail(slug: BusinessSlug, leadId: string): Promise<LeadDetail> {
+  return request(`/api/organizations/${slug}/lead-board/${encodeURIComponent(leadId)}`);
+}
+export function addLeadComment(slug: BusinessSlug, leadId: string, body: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/lead-board/${encodeURIComponent(leadId)}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+}
+export function addLead(slug: BusinessSlug, lead: { name: string; phone: string; email: string; comment: string; employeeId: string }): Promise<{ leadId: string } | { already: string }> {
+  return request(`/api/organizations/${slug}/lead-board`, { method: "POST", body: JSON.stringify(lead) });
+}
+/** The simple dashboard (26 Dec 2026): scoped like Leads. */
+export function getSalesDashboard(slug: BusinessSlug): Promise<{ dashboard: SalesDashboard; canSetGoals: boolean }> {
+  return request(`/api/organizations/${slug}/sales-dashboard`);
 }
 /** REM's lead reports (16 Dec 2026). */
 /** REM's scheduled email report (16 Dec 2026): admins only. */

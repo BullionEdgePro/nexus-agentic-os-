@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { fontVariables } from "@/lib/fonts";
 import { SiteView, type SitePage } from "./site-view";
+import "../../deck/off-plan/offplan-search.css";
 import "../site.css";
 
 /**

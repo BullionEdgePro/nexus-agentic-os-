@@ -16,7 +16,9 @@ mock.module("@nexus/db", {
   exports: {
     findOrganizationBySlug: async (slug) => (slug === SFS.slug ? SFS : null),
     listOffPlan: async () => (calls.push(["list"]), [project]),
-    saveOffPlan: async (org, id, fields) => (calls.push(["save", id, fields.name]), fields.name === "Taken" ? "taken" : { ...project, ...fields, id: id ?? P }),
+    saveOffPlan: async (org, id, fields) => (calls.push(["save", id, fields.name]), fields.name === "Taken" ? "taken" : !fields.plan ? "needs_plan" : { ...project, ...fields, id: id ?? P }),
+    loadOffPlanRows: async (org, rows) => (calls.push(["load", rows.map((r) => r.value.name)]), { added: rows.length, updated: 0, problems: [] }),
+    setOffPlanOnWebsite: async (org, id, on) => (calls.push(["website", id, on]), { ...project, onWebsite: on }),
     deleteOffPlan: async (org, id) => (calls.push(["delete", id]), true),
   },
 });
@@ -64,4 +66,36 @@ test("deleting with an id that is not one is a 404, and never reaches the databa
   const res = await send(ADMIN, "DELETE", "/sfs-international/offplan-projects/not-an-id");
   assert.equal(res.status, 404);
   assert.deepEqual(calls.filter((c) => c[0] === "delete"), []);
+});
+
+test("many projects at once: an admin only, up to 1,000, and each row left out says why (26 Dec 2026)", async () => {
+  const path = "/sfs-international/offplan-projects/import";
+  assert.equal((await send(STAFF, "POST", path, { rows: [{ name: "A" }] })).status, 403);
+  assert.equal((await send(ADMIN, "POST", path, { rows: [] })).status, 400);
+  assert.equal((await send(ADMIN, "POST", path, {})).status, 400);
+  assert.equal((await send(ADMIN, "POST", path, { rows: Array.from({ length: 1001 }, (_, i) => ({ name: `P${i}` })) })).status, 400);
+  assert.deepEqual(calls, []);
+  const res = await send(ADMIN, "POST", path, { rows: [{ line: 2, name: "A" }, { line: 3, name: "" }, { line: 4, name: "a" }] });
+  assert.equal(res.status, 200);
+  const got = await res.json();
+  assert.deepEqual([got.added, got.updated, got.skipped], [1, 0, 2]);
+  assert.deepEqual(got.problems.map((p) => p.line), [3, 4]);
+  assert.deepEqual(calls, [["load", ["A"]]]);
+});
+
+test("the website switch: an admin only, on or off (26 Dec 2026)", async () => {
+  const path = `/sfs-international/offplan-projects/${P}/website`;
+  assert.equal((await send(STAFF, "PUT", path, { on: false })).status, 403);
+  assert.equal((await send(ADMIN, "PUT", path, { on: "no" })).status, 400);
+  assert.equal((await send(ADMIN, "PUT", "/sfs-international/offplan-projects/not-an-id/website", { on: true })).status, 404);
+  assert.equal((await send(ADMIN, "PUT", path, { on: false })).status, 200);
+  assert.deepEqual(calls, [["website", P, false]]);
+});
+
+test("a project added by hand needs its payment plan (26 Dec 2026)", async () => {
+  const { plan: _plan, ...bare } = fields;
+  assert.equal((await send(ADMIN, "POST", "/sfs-international/offplan-projects", bare)).status, 400);
+  const changed = await send(ADMIN, "PUT", `/sfs-international/offplan-projects/${P}`, { ...fields, plan: null });
+  assert.equal(changed.status, 400);
+  assert.match((await changed.json()).error, /payment plan/);
 });

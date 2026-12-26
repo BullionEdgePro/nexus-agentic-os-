@@ -1,3 +1,4 @@
+import type { LeadOrigin } from "./lead-board.js";
 import type { LeadStatusKey, LeadTemperature } from "./lead-status.js";
 /**
  * Lead capture and routing (16 Dec 2026): the rules both sides share — who
@@ -342,6 +343,11 @@ export type CapturedLead = {
   /** The lead's own AED amount, else the asking price of the listing it asked about. */
   amountAed: number | null;
   statusChangedAt: string;
+  /** One Leads list (26 Dec 2026): where it came from, whether it is a past enquiry, when to follow up, and its newest comment. */
+  origin?: LeadOrigin;
+  past?: boolean;
+  followUpAt?: string | null;
+  note?: { author: string; body: string; at: string } | null;
   /** Where a JurisPrime lead came from (22 Dec 2026); absent for every other business. */
   ad?: LeadAdSource;
 };

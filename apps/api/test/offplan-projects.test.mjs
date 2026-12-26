@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OFFPLAN_STATUSES, offPlanShown, offPlanShareText, parseOffPlan, planLabel } from "@nexus/shared";
+import { NO_OFFPLAN_FILTER, OFFPLAN_STATUSES, offPlanShown, offPlanShareText, parseOffPlan, planLabel } from "@nexus/shared";
 
 const good = {
   name: " Lagoon Views ",
@@ -58,7 +58,7 @@ const projects = [
   { ...parseOffPlan({ ...good, name: "Creek Tower", developer: "Emaar", area: "Dubai Creek Harbour", handover: "2027-Q4", startingPriceAed: 2100000, plan: { booking: 20, construction: 60, handover: 20, postHandover: 0, postHandoverMonths: 0 } }).value, id: "p2" },
   { ...parseOffPlan({ ...good, name: "JVC Gardens", developer: "Binghatti", area: "JVC", handover: "2029-Q1", startingPriceAed: 750000, status: "sold_out", plan: { booking: 5, construction: 45, handover: 50, postHandover: 0, postHandoverMonths: 0 } }).value, id: "p3" },
 ];
-const all = { q: "", area: "all", plan: "any", handoverBy: null, maxPriceAed: null, hideSoldOut: false };
+const all = { ...NO_OFFPLAN_FILTER, status: "all" };
 const names = (f) => offPlanShown(projects, { ...all, ...f }).map((p) => p.name);
 
 test("the filters: payment plan, area, handover by, budget, search, sold out", () => {
@@ -68,9 +68,9 @@ test("the filters: payment plan, area, handover by, budget, search, sold out", (
   assert.deepEqual(names({ area: "JVC" }), ["JVC Gardens"]);
   assert.deepEqual(names({ handoverBy: 2027 }), ["Creek Tower"]);
   assert.deepEqual(names({ handoverBy: 2028 }), ["Lagoon Views", "Creek Tower"]);
-  assert.deepEqual(names({ maxPriceAed: 1300000 }), ["Lagoon Views", "JVC Gardens"]);
+  assert.deepEqual(names({ priceMax: 1300000 }), ["Lagoon Views", "JVC Gardens"]);
   assert.deepEqual(names({ q: "emaar" }), ["Creek Tower"]);
-  assert.deepEqual(names({ hideSoldOut: true }), ["Lagoon Views", "Creek Tower"]);
+  assert.deepEqual(names({ status: "open" }), ["Lagoon Views", "Creek Tower"]);
 });
 
 test("the WhatsApp text: the project, the plan, the price, the brochure", () => {

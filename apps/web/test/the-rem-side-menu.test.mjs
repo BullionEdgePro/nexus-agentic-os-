@@ -3,9 +3,9 @@
  * ("for side dashboard side panel you also do this all? and all features has
  * inside of it"): named sections that fold, a coloured tile on every door, a
  * pin on hover, a logo with a pill, and a profile foot with the version and a
- * changelog. Every door opens a real Nexus page or tab -- Pool and Data leads
- * are the Leads list narrowed, Sale and Rental listings the Bayut page
- * filtered, Create property the Add a unit form. Nexus keeps its own logo.
+ * changelog. Every door opens a real Nexus page or tab. Nexus keeps its own logo.
+ * Since 26 Dec 2026 (the owner's list) Pool leads, Data leads, Sale and Rental
+ * listings and Create property are parts of the one Leads and one Properties page.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -39,15 +39,10 @@ test("REM's doors, each landing on a real Nexus page or tab", () => {
   const expected = [
     ["/", "Dashboard", "Main"],
     ["/deck/leads", "Leads", "Clients management"],
-    ["/deck/leads?view=pool", "Pool leads", "Clients management"],
-    ["/deck/leads?view=data", "Data leads", "Clients management"],
     ["/deck/leads?tab=settings", "Statuses & tags", "Clients management"],
-    ["/deck/bayut", "Bayut / dubizzle", "Real estate management"],
-    ["/deck/bayut?purpose=sale", "Sale listings", "Real estate management"],
-    ["/deck/bayut?purpose=rent", "Rental listings", "Real estate management"],
-    ["/deck/workflow?add=unit", "Create property", "Real estate management"],
+    ["/deck/bayut", "My properties", "Real estate management"],
     ["/deck/off-plan", "Off-plan", "Real estate management"],
-    ["/deck/off-plan?new=1", "Create off-plan project", "Real estate management"],
+    ["/deck/off-plan?new=1", "Add off-plan", "Real estate management"],
     ["/deck/website", "Website", "Real estate management"],
     ["/deck/agreements", "Agreements", "Document builder"],
     ["/deck/agreements?new=1", "Create new template", "Document builder"],
@@ -65,7 +60,7 @@ test("REM's doors, each landing on a real Nexus page or tab", () => {
 
 test("each role is offered only doors it can open", () => {
   const staff = nav.visibleNav("employee", "sfs-international").map((i) => i.href);
-  for (const href of ["/deck/leads?view=pool", "/deck/leads?view=data", "/deck/leads?tab=reports", "/deck/bayut?purpose=sale", "/deck/workflow?add=unit", "/deck/connections#mb-title", "/deck/whats-new"]) {
+  for (const href of ["/deck/leads", "/deck/leads?tab=reports", "/deck/bayut", "/deck/connections#mb-title", "/deck/whats-new"]) {
     assert.ok(staff.includes(href), `SFS staff miss ${href}`);
   }
   // Admin-only forms and settings stay off a staff menu.
@@ -76,7 +71,7 @@ test("each role is offered only doors it can open", () => {
   const other = nav.visibleNav("employee", "zipicka").map((i) => i.href);
   assert.ok(!other.some((h) => /leads|bayut|off-plan|workflow|agreements|mb-title/.test(h)), other.join(" "));
   const admin = nav.visibleNav("operator", null).map((i) => i.href);
-  for (const href of ["/deck/leads?tab=settings", "/deck/off-plan?new=1", "/deck/agreements?new=1", "/deck/team#tr-sets", "/deck/workflow?add=unit"]) {
+  for (const href of ["/deck/leads?tab=settings", "/deck/off-plan?new=1", "/deck/agreements?new=1", "/deck/team#tr-sets"]) {
     assert.ok(admin.includes(href), `admin misses ${href}`);
   }
   assert.ok(!admin.includes("/deck/connections#mb-title"), "an admin has no Bayut seat of their own to connect");
@@ -86,12 +81,13 @@ test("each role is offered only doors it can open", () => {
 
 test("the highlighted door follows the address, query and all", () => {
   const { activeHref } = nav;
-  assert.equal(activeHref("/deck/leads", "?view=pool"), "/deck/leads?view=pool");
-  assert.equal(activeHref("/deck/leads", "?view=data&business=sfs-international"), "/deck/leads?view=data");
+  assert.equal(activeHref("/deck/leads", "?tab=settings&business=sfs-international"), "/deck/leads?tab=settings");
+  // An old bookmark of Pool leads or Sale listings still lights its page's door.
+  assert.equal(activeHref("/deck/leads", "?view=pool"), "/deck/leads");
   assert.equal(activeHref("/deck/leads", "?tab=reports"), "/deck/leads?tab=reports");
   assert.equal(activeHref("/deck/leads", ""), "/deck/leads");
   assert.equal(activeHref("/deck/leads", "?view=everything"), "/deck/leads");
-  assert.equal(activeHref("/deck/bayut", "?purpose=rent"), "/deck/bayut?purpose=rent");
+  assert.equal(activeHref("/deck/bayut", "?purpose=rent"), "/deck/bayut");
   // A #hash door never steals the highlight from its page.
   assert.equal(activeHref("/deck/team", ""), "/deck/team");
   assert.equal(activeHref("/deck/tasks"), "/deck/tasks");

@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import {
   captureLead,
   ensureWebsiteLeadForm,
@@ -7,6 +8,7 @@ import {
   publicWebsite,
   saveWebsiteSettings,
   websitePhoto,
+  websiteProjectName,
   websiteSettings,
   websiteUnitTitle,
 } from "@nexus/db";
@@ -14,6 +16,7 @@ import { parseLeadInput, parseWebsiteSettings } from "@nexus/shared";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { clientKey } from "../lib/login-throttle.js";
 import { LEADS_PER_SENDER, overPublicLimit } from "../lib/public-limit.js";
+import { cachedWebsitePage, forgetWebsitePages } from "../lib/website-page-cache.js";
 import { notifyNewLead } from "../services/push-dispatcher.js";
 
 /**
@@ -75,21 +78,10 @@ websiteRoute.put("/:slug/website", async (c) => {
  * enquiries must not rebuild it on every request. The owner's save drops the
  * copy, so a change shows at once.
  */
-const PAGE_TTL_MS = 60_000;
-const pages = new Map<string, { at: number; site: Promise<Awaited<ReturnType<typeof publicWebsite>>> }>();
-function websitePage(slug: string) {
-  const hit = pages.get(slug);
-  if (hit && Date.now() - hit.at < PAGE_TTL_MS) return hit.site;
-  if (pages.size > 500) pages.clear();
-  const site = publicWebsite(slug);
-  pages.set(slug, { at: Date.now(), site });
-  site.catch(() => pages.delete(slug));
-  return site;
-}
-export function forgetWebsitePages(slug?: string) {
-  if (slug) pages.delete(slug);
-  else pages.clear();
-}
+const websitePage = (slug: string) => cachedWebsitePage(slug, () => publicWebsite(slug));
+export { forgetWebsitePages };
+/** The page itself carries this many off-plan projects; the browser asks for the rest (26 Dec 2026). */
+const PROJECTS_ON_PAGE = 24;
 
 const PHOTO = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/i;
 const notFound = (c: Context) => c.json({ error: "This website is not available." }, 404);
@@ -100,7 +92,15 @@ websitePublicRoute.get("/:slug", async (c) => {
   // The form's key stays here: the page posts enquiries to this route instead.
   const { leadToken, ...page } = site;
   c.header("Cache-Control", "public, max-age=60");
-  return c.json({ ...page, takesEnquiries: leadToken !== null });
+  return c.json({ ...page, offPlan: page.offPlan.slice(0, PROJECTS_ON_PAGE), offPlanTotal: page.offPlan.length, takesEnquiries: leadToken !== null });
+});
+
+// Every off-plan project the site shows, for its search (26 Dec 2026).
+websitePublicRoute.get("/:slug/off-plan", compress(), async (c) => {
+  const site = await websitePage(c.req.param("slug"));
+  if (!site) return notFound(c);
+  c.header("Cache-Control", "public, max-age=60");
+  return c.json({ projects: site.offPlan });
 });
 
 websitePublicRoute.get("/:slug/photos/:unitId/:file", async (c) => {
@@ -125,7 +125,9 @@ websitePublicRoute.post("/:slug/enquiry", bodyLimit({ maxSize: 32 * 1024, onErro
   const site = await websitePage(slug);
   if (!site?.leadToken) return notFound(c);
   const about = typeof body.unitId === "string" ? await websiteUnitTitle(slug, body.unitId) : null;
-  const message = about ? `About ${about}: ${parsed.lead.message ?? "I'm interested."}` : parsed.lead.message;
+  // An off-plan project is checked the same way: only one the site shows is named (26 Dec 2026).
+  const project = !about && typeof body.projectId === "string" ? await websiteProjectName(slug, body.projectId) : null;
+  const message = project ? `About the off-plan project ${project}: ${parsed.lead.message ?? "I'm interested."}` : about ? `About ${about}: ${parsed.lead.message ?? "I'm interested."}` : parsed.lead.message;
   const got = await captureLead(site.leadToken, { ...parsed.lead, message: message ? message.slice(0, 2000) : null }, { unitId: about ? (body.unitId as string) : null });
   if (got === null) return notFound(c);
   if ("limited" in got) return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);

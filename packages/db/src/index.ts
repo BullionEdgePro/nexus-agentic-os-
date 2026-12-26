@@ -60,6 +60,8 @@ export * from "./bayut-import.js";
 export * from "./pocket-listings.js";
 export * from "./proposals.js";
 export * from "./lead-capture.js";
+export * from "./lead-board.js";
+export * from "./sales-dashboard.js";
 export * from "./lead-report-schedule.js";
 export * from "./rem-dashboard.js";
 export * from "./bayut-history.js";

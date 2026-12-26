@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useFindShortcut } from "@/lib/find-shortcut";
-import { bayutPermitWords, type Board } from "@nexus/shared";
+import { useState } from "react";
+import type { Board, BusinessSlug, LiveListing } from "@nexus/shared";
 import type { BayutStatusData } from "@/lib/api";
-import type { LiveListing } from "@nexus/shared";
+import { bayutCounts, bayutRows, notLiveRows, type PropertiesTab } from "@/lib/workflow/bayut-listings";
 import { LiveListingsSection } from "./live-listings";
-import { WHERE_WORD, bayutCounts, bayutRows, bayutWhy, canTakeOff, rowMatches, type BayutRow } from "@/lib/workflow/bayut-listings";
+import { NotLiveSection } from "./not-live";
+import { AddProperty } from "./add-property";
 
 /** Profolio, Bayut's own dashboard (5 Dec 2026): opened in a new tab, never driven by Nexus. */
 export const BAYUT_PROFOLIO_URL = "https://www.bayut.com/profolio";
@@ -20,7 +20,6 @@ const when = (iso: string, timezone: string) => {
     timeZone: timezone,
   })}`;
 };
-const aed = (n: number | null) => (n === null ? "—" : `AED ${Math.round(n).toLocaleString("en-US")}`);
 
 /** The connection, in one line. Staff are not shown the token's ending, nor told to paste one. */
 export function connectionLine(s: BayutStatusData, timezone: string, admin = true): string {
@@ -29,41 +28,53 @@ export function connectionLine(s: BayutStatusData, timezone: string, admin = tru
     return admin ? "Bayut is not connected. Paste the API token in Portal settings on the Workflow board." : "Bayut is not connected yet. Ask an admin to connect Bayut.";
   }
   if (b.checkError) return `Bayut token saved, but the last check did not pass: ${b.checkError}`;
-  const ending = admin ? ` — token ending ${b.tokenEnding ?? "····"}` : "";
+  const ending = admin ? `, token ending ${b.tokenEnding ?? "····"}` : "";
   // The last time Bayut answered (6 Dec 2026): the token check, or a later good read of the listings.
   const readAt = s.bayutImport?.ranAt ?? null;
   const last = [b.checkedAt, readAt].filter((t): t is string => !!t).sort((x, y) => Date.parse(y) - Date.parse(x))[0];
   return `Connected to ${b.agencyName ?? "Bayut"}${ending}${last ? `, checked ${when(last, timezone)}` : ""}`;
 }
 
+const NO_AGENT = "none";
+const ANY_AGENT = "";
+const agentKey = (name: string | null) => (name === null ? NO_AGENT : `agent:${name}`);
+
 export function BayutListingsView({
+  slug,
   settings,
   board,
   timezone,
   message,
+  connectionMessage = "",
   photoSrc,
   cardHref,
   canSwitch = true,
   seesAll = canSwitch,
   live,
-  purpose = null,
+  tab = "live",
+  onTab,
   onImport,
   onCheckNow,
   onRefresh,
   onTakeOff,
 }: {
+  slug: BusinessSlug;
   settings: BayutStatusData;
   board: Board;
   /** An admin's: the switch. Staff see it, and their own listings only (5 Dec 2026). */
   canSwitch?: boolean;
   /** Every listing of the business, not only the viewer's: an admin's, and their business's admin's (8 Dec 2026). */
   seesAll?: boolean;
-  /** Every listing of the business live on Bayut or dubizzle (8 Dec 2026); null while it loads, undefined to leave it out. */
-  live?: LiveListing[] | null;
-  /** Sale or rental only, when the side menu asked (17 Dec 2026). */
-  purpose?: "sale" | "rent" | null;
+  /** The listings live on Bayut or dubizzle this viewer may see (26 Dec 2026: an agent their own); null while it loads. */
+  live: LiveListing[] | null;
+  /** The tab open, kept in the address by the page (26 Dec 2026). */
+  tab?: PropertiesTab;
+  onTab: (tab: PropertiesTab) => void;
   timezone: string;
+  /** What a listing's own action answered. */
   message: string;
+  /** What the switch or Check Bayut now answered, shown beside them. */
+  connectionMessage?: string;
   photoSrc: (unitId: string, photoId: string) => string;
   cardHref: (unitId: string) => string;
   onImport: (on: boolean) => void;
@@ -72,27 +83,127 @@ export function BayutListingsView({
   /** Resolves true once Bayut took it off. */
   onTakeOff: (unitId: string) => Promise<boolean>;
 }) {
-  const [query, setQuery] = useState("");
-  const searchBox = useRef<HTMLInputElement>(null);
-  useFindShortcut(searchBox);
-  const [asking, setAsking] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [agent, setAgent] = useState(ANY_AGENT);
+  // Kept once opened, so a half-filled form is still there after a look at another tab.
+  const [addOpened, setAddOpened] = useState(tab === "add");
+  if (tab === "add" && !addOpened) setAddOpened(true);
+  const [saved, setSaved] = useState<{ text: string; unitId: string } | null>(null);
+
   const rows = bayutRows(board, photoSrc);
+  const byUnit = new Map(rows.map((r) => [r.unit.id, r]));
   const counts = bayutCounts(rows);
-  const shown = rows.filter((r) => rowMatches(r, query));
+  const notLive = live ? notLiveRows(board, live, photoSrc) : [];
   const connected = settings.bayut.saved && !settings.bayut.checkError;
   const imp = settings.bayutImport;
 
-  async function takeOff(row: BayutRow) {
-    setBusy(true);
-    const done = await onTakeOff(row.unit.id);
-    setBusy(false);
-    if (done) setAsking(null);
-  }
+  // An admin sees whose each one is; a team leader too, whose list holds their team's.
+  const showAgents = seesAll || (live ?? []).some((l) => !l.canOpen);
+  const inTab =
+    tab === "off" ? notLive.map((r) => r.unit.agent?.name ?? null) : (live ?? []).filter((l) => tab === "live" || l.purpose === tab).map((l) => l.agentName);
+  const everyAgent = [...new Set([...(live ?? []).map((l) => l.agentName), ...notLive.map((r) => r.unit.agent?.name ?? null)])].sort((a, b) =>
+    a === null ? 1 : b === null ? -1 : a.localeCompare(b)
+  );
+  const picked = (name: string | null) => !showAgents || agent === ANY_AGENT || agent === agentKey(name);
+  const liveOf = live?.filter((l) => picked(l.agentName)) ?? null;
+
+  const TABS: [PropertiesTab, string, number | null][] = [
+    ["add", "Add property", null],
+    ["live", "All live", live?.length ?? null],
+    ["sale", "Sale", live?.filter((l) => l.purpose === "sale").length ?? null],
+    ["rent", "Rent", live?.filter((l) => l.purpose === "rent").length ?? null],
+    ["off", "Not live", live ? notLive.length : null],
+  ];
+  const emptyLive =
+    showAgents && agent !== ANY_AGENT
+      ? "This agent has none here."
+      : `${
+          seesAll
+            ? `Nothing is live${tab === "sale" ? " for sale" : tab === "rent" ? " for rent" : ""} on Bayut or dubizzle right now.`
+            : `None of your listings is live${tab === "sale" ? " for sale" : tab === "rent" ? " for rent" : ""} right now. A listing is yours when you made it in Nexus or Bayut names you as its agent.`
+        }${!imp.on && canSwitch && settings.bayut.saved ? " Turn on “Bring our Bayut listings onto the board” under Bayut connection to see the ones already on Bayut." : ""}`;
 
   return (
     <>
-      <section className="wf-window-part wf-bayut-top">
+      {connected ? null : <p className="wf-board-portal-warn mp-warn">{connectionLine(settings, timezone, canSwitch)}</p>}
+      <nav className="rem-tabs mp-tabs" role="tablist" aria-label="My properties">
+        {TABS.map(([key, label, n]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`${tab === key ? "on" : ""}${key === "add" ? " mp-tab-add" : ""}`} onClick={() => (setSaved(null), onTab(key))}>
+            {key === "add" ? <span aria-hidden="true">+ </span> : null}
+            {label}
+            {n === null ? null : <span className="mp-n"> {n}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {saved ? (
+        <p className="wf-board-status mp-status" role="status">
+          {saved.text}{" "}
+          <a href={cardHref(saved.unitId)}>Open the card</a>
+        </p>
+      ) : message ? (
+        <p className="wf-board-status mp-status" role="status">
+          {message}
+        </p>
+      ) : null}
+
+      {addOpened ? (
+        <div hidden={tab !== "add"}>
+          <AddProperty
+            slug={slug}
+            isOwner={canSwitch}
+            onDone={(text, unitId) => {
+              setSaved({ text, unitId });
+              setAddOpened(false);
+              onRefresh();
+              // A draft, or on its way to Bayut: either way it is under Not live until Bayut shows it.
+              onTab("off");
+            }}
+            onDismiss={() => {
+              setAddOpened(false);
+              onTab("live");
+            }}
+          />
+        </div>
+      ) : null}
+
+      {tab !== "add" && showAgents && everyAgent.length > 0 ? (
+        <label className="mp-agent-pick">
+          <span>Agent</span>
+          <select value={agent} onChange={(e) => setAgent(e.target.value)}>
+            <option value={ANY_AGENT}>All agents ({inTab.length})</option>
+            {everyAgent.map((name) => (
+              <option key={agentKey(name)} value={agentKey(name)}>
+                {name ?? "No agent"} ({inTab.filter((n) => n === name).length})
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
+      {tab === "add" ? null : tab === "off" ? (
+        <NotLiveSection
+          rows={notLive.filter((r) => picked(r.unit.agent?.name ?? null))}
+          showAgents={showAgents}
+          empty={showAgents && agent !== ANY_AGENT ? "This agent has none here." : "Everything is live. Drafts and listings Bayut refused show here."}
+          cardHref={cardHref}
+          onTakeOff={onTakeOff}
+        />
+      ) : (
+        <LiveListingsSection
+          listings={liveOf}
+          cardHref={cardHref}
+          purpose={tab === "live" ? null : tab}
+          rows={byUnit}
+          showAgents={showAgents}
+          empty={emptyLive}
+          onTakeOff={onTakeOff}
+        />
+      )}
+
+      <details className="wf-window-part wf-bayut-top mp-bayut">
+        <summary>
+          Bayut connection <span>{connected ? "Connected" : "Needs attention"}</span>
+        </summary>
         <p className={connected ? "wf-board-status" : "wf-board-portal-warn"}>{connectionLine(settings, timezone, canSwitch)}</p>
         {settings.bayut.saved ? (
           <>
@@ -114,130 +225,49 @@ export function BayutListingsView({
                   ? `${imp.cards} ${imp.cards === 1 ? "card" : "cards"} brought in from Bayut${imp.ranAt ? ` · last read ${when(imp.ranAt, timezone)}` : " · reading Bayut now"}. Checked every 2 minutes.`
                   : "Off: only units made in Nexus show here. On: every listing on your Bayut account becomes a card on Rent units or Sale units, kept up to date from Bayut."}
             </p>
-            <div className="kit-pills">
+          </>
+        ) : null}
+        <ul className="wf-bayut-counts" aria-label="Bayut listings on the board">
+          <li>
+            <strong>{counts.liveBayut}</strong> live on Bayut
+          </li>
+          <li>
+            <strong>{counts.liveDubizzle}</strong> live on dubizzle
+          </li>
+          <li>
+            <strong>{counts.draft}</strong> draft
+          </li>
+          <li>
+            <strong>{counts.off}</strong> off
+          </li>
+          <li>
+            <strong>{counts.fromBayut}</strong> from Bayut · <strong>{counts.all - counts.fromBayut}</strong> made in Nexus
+          </li>
+        </ul>
+        <div className="kit-pills">
+          {settings.bayut.saved ? (
+            <>
               <button type="button" className="kit-pill" disabled={!connected} onClick={onCheckNow}>
                 Check Bayut now
               </button>
               <button type="button" className="kit-pill quiet" onClick={onRefresh}>
                 Refresh
               </button>
-            </div>
-          </>
-        ) : null}
-        {message ? (
+            </>
+          ) : null}
+          <a className="kit-pill quiet" href={BAYUT_PROFOLIO_URL} target="_blank" rel="noreferrer noopener">
+            Open Profolio ↗
+          </a>
+          <a className="kit-pill quiet" href={BAYUT_PROFOLIO_LISTINGS_URL} target="_blank" rel="noreferrer noopener">
+            Profolio listings ↗
+          </a>
+        </div>
+        {connectionMessage ? (
           <p className="wf-board-status" role="status">
-            {message}
+            {connectionMessage}
           </p>
         ) : null}
-      </section>
-
-      <ul className="wf-bayut-counts" aria-label="Bayut listings on the board">
-        <li>
-          <strong>{counts.liveBayut}</strong> live on Bayut
-        </li>
-        <li>
-          <strong>{counts.liveDubizzle}</strong> live on dubizzle
-        </li>
-        <li>
-          <strong>{counts.draft}</strong> draft
-        </li>
-        <li>
-          <strong>{counts.off}</strong> off
-        </li>
-        <li>
-          <strong>{counts.fromBayut}</strong> from Bayut · <strong>{counts.all - counts.fromBayut}</strong> made in Nexus
-        </li>
-      </ul>
-
-      {live !== undefined ? <LiveListingsSection listings={live} cardHref={cardHref} purpose={purpose} /> : null}
-
-      <section className="wf-window-part">
-        <h2 className="wf-live-title">{seesAll ? "Every Bayut listing on the board" : "Your listings"}</h2>
-        <label htmlFor="bayut-search" className="wf-bayut-search-label">
-          Search
-        </label>
-        <input
-          id="bayut-search"
-          ref={searchBox}
-          className="wf-bayut-search"
-          type="search"
-          placeholder="Reference, building, agent, Bayut ref or permit (Ctrl+F)"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {rows.length === 0 ? (
-          <p className="wf-board-empty">
-            {seesAll
-              ? `No Bayut listings on the board yet.${imp.on || !canSwitch ? "" : " Turn on “Bring our Bayut listings onto the board” to see the ones already on Bayut."}`
-              : "None of your listings are on Bayut. A listing shows here when you made it in Nexus or Bayut names you as its agent."}
-          </p>
-        ) : shown.length === 0 ? (
-          <p className="wf-board-empty">Nothing matches “{query}”.</p>
-        ) : (
-          <ul className="wf-bayut-list">
-            {shown.map((row) => {
-              const u = row.unit;
-              const ref = u.bayutImport?.bayutReference ?? u.bayutImport?.bayutId ?? null;
-              const why = bayutWhy(row);
-              return (
-                <li key={u.id} className="wf-bayut-row">
-                  {row.cover ? (
-                    <img src={row.cover} alt="" loading="lazy" referrerPolicy="no-referrer" className="wf-bayut-cover" />
-                  ) : (
-                    <span className="wf-bayut-cover wf-bayut-nocover" aria-hidden="true" />
-                  )}
-                  <div className="wf-bayut-main">
-                    <a href={cardHref(u.id)} className="wf-bayut-ref" dir="auto">
-                      {u.reference}
-                    </a>
-                    <span className="wf-bayut-title" dir="auto">
-                      {u.title ?? "No title"}
-                    </span>
-                    <span className="wf-bayut-meta">
-                      {aed(u.priceAed)}
-                      {u.purpose === "rent" ? " / year" : ""} · {u.agent?.name ?? "No agent"}
-                      {ref ? ` · Bayut ref ${ref}` : ""}
-                      {u.permitNumber ? ` · Permit ${u.permitNumber}` : " · No permit yet"}
-                      {bayutPermitWords(u.bayutImport?.permitStatus) ? ` · ${bayutPermitWords(u.bayutImport?.permitStatus)}` : ""}
-                    </span>
-                    {why ? (
-                      <span className="wf-board-portal-warn wf-bayut-why" dir="auto">
-                        {why}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="wf-bayut-where">
-                    <span className={`wf-bayut-chip is-${row.bayut}`}>Bayut: {WHERE_WORD[row.bayut]}</span>
-                    <span className={`wf-bayut-chip is-${row.dubizzle}`}>dubizzle: {WHERE_WORD[row.dubizzle]}</span>
-                    <span className="wf-bayut-source">{row.source === "bayut" ? "From Bayut" : "Made in Nexus"}</span>
-                  </div>
-                  <div className="wf-bayut-actions">
-                    {canTakeOff(row) ? (
-                      asking === u.id ? (
-                        <div className="wf-from-bayut-confirm" role="group" aria-label={`Take ${u.reference} off Bayut`}>
-                          <p>Take it off Bayut? It stops showing at once. No credits are used.</p>
-                          <button type="button" className="kit-pill wf-from-bayut-yes" disabled={busy} onClick={() => void takeOff(row)}>
-                            {busy ? "Taking it off…" : "Yes, take it off"}
-                          </button>{" "}
-                          <button type="button" className="kit-pill quiet" disabled={busy} onClick={() => setAsking(null)}>
-                            Keep it
-                          </button>
-                        </div>
-                      ) : (
-                        <button type="button" className="kit-pill quiet" onClick={() => setAsking(u.id)}>
-                          Take off Bayut
-                        </button>
-                      )
-                    ) : row.source === "nexus" ? (
-                      <span className="wf-board-empty">Switch it off on the card</span>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      </details>
     </>
   );
 }

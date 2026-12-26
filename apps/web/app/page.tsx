@@ -7,11 +7,12 @@ import TeamWorkspace from "./deck/team/team-workspace";
 import { ConsoleShell } from "./console-shell";
 import { MyDay } from "./my-day";
 import { BUSINESSES_WITH_DESK, BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
-import { RemDashboard } from "./dashboard/rem-dashboard";
+import { SalesDashboard } from "./dashboard/sales-dashboard";
 import { DeskDashboard } from "./dashboard/desk-dashboard";
 import { ChatDashboard } from "./dashboard/chat-dashboard";
 import "./kit/kit.css";
 import "./dashboard/rem-dashboard.css";
+import "./dashboard/sales-dashboard.css";
 
 /**
  * nexusagenticos.com — the only front door.
@@ -60,13 +61,15 @@ export default async function Home() {
           The workspace below is a good screen and was the wrong first one: it
           opens with a form, and a form asks a person for work rather than
           showing them theirs. It keeps its place directly under this. */}
-      {/* REM's dashboard first (17 Dec 2026) for the real-estate business; My
+      {/* The simple dashboard first (26 Dec 2026) for the real-estate business; My
           Day follows without its own greeting and agenda, which the dashboard
           now carries. */}
       {BUSINESSES_WITH_WORKFLOW.includes(session.organizationSlug) ? (
         <>
-          <RemDashboard slug={session.organizationSlug as BusinessSlug} />
-          <MyDay compact />
+          <div className="sd-home">
+            <SalesDashboard slug={session.organizationSlug as BusinessSlug} />
+          </div>
+          <MyDay compact simple />
         </>
       ) : BUSINESSES_WITH_DESK.includes(session.organizationSlug) ? (
         // Juris Prime's own dashboard, from the Client Desk (19 Dec 2026).
@@ -81,13 +84,16 @@ export default async function Home() {
           <MyDay compact />
         </>
       )}
-      <TeamWorkspace
-        lockedTo={{
-          slug: session.organizationSlug as BusinessSlug,
-          employeeId: session.employeeId,
-          fullName: session.sub,
-        }}
-      />
+      {/* Not for real estate (26 Dec 2026): its people and its "log a lead" form are on Leads. */}
+      {BUSINESSES_WITH_WORKFLOW.includes(session.organizationSlug) ? null : (
+        <TeamWorkspace
+          lockedTo={{
+            slug: session.organizationSlug as BusinessSlug,
+            employeeId: session.employeeId,
+            fullName: session.sub,
+          }}
+        />
+      )}
       </ConsoleShell>
     );
   }

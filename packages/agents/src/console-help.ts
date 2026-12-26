@@ -168,14 +168,24 @@ THIS FIRM'S FILES: one lane, Litigation
 const PROPERTY_FACTS = `
 REAL ESTATE SCREENS
 - Workflow: the board of units and deals, one card per unit with its stage, permit
-  number, photos and documents. "Create property" opens its Add a unit form.
+  number, photos and documents.
 - Clients: the property owners and their units.
-- Leads: enquiries from forms, ads and Bayut. Pool leads are the ones nobody has
-  taken yet; Data leads are past Bayut enquiries. Lead reports sums them up.
-- Bayut / dubizzle: the live listings, and putting one up or taking it off. Sale
-  listings and Rental listings are the same page, already filtered.
+- Leads: every enquiry in one place, from Bayut, dubizzle, the website, forms,
+  chats, or added by hand. Each agent sees only their own; an admin sees all and
+  can give a lead to an agent. This business has no Customers, My clients, Pool
+  leads or Data leads screen: those people are all on Leads.
+- To change a lead's status, drag its card to another column (or onto a status in
+  the strip on top), or use "Move to" on the card. A window opens for a comment.
+  The statuses: New lead, Contacted (WhatsApp, Call or Email), No answer, Follow
+  up, Interested, Never answer, Not interested, Negotiations, Closed, Agent, Junk.
+- Lead reports sums the leads up.
+- My properties: the listings, with tabs for Add
+  property, All live, Sale, Rent and Not live. Each agent sees only their own.
+- Their own link, QR code and working hours: My settings, then "Open my link and
+  hours". Where these notes say My clients, this business means that page.
 - Real estate integrations: "Connect my Bayut", on Connections.
-- Off-plan: projects with payment plans to send to clients.
+- Off-plan: new projects with payment plans, with a search by area, developer,
+  price, bedrooms, handover and payment plan, to send to clients.
 - Website: the agency website with the live listings, to share.
 - Agreements: Form A, B and F and the business's own forms, sent for e-signing.
 `.trim();
@@ -191,7 +201,7 @@ SCREENS ONLY THE OWNER CAN OPEN
 - Agent settings (what the assistant is told to be) and Agent quality.
 - Staff work: one person's chats and work.
 - User roles and Teams: permission sets, on Team & rules.
-- Statuses & tags, Create off-plan project, Create new template: set-up for the
+- Statuses & tags, Add off-plan, Create new template: set-up for the
   real estate business.
 The Desk belongs to the Juris Prime businesses and ABR. The real estate screens
 belong to SFS International.

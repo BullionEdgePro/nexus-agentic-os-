@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { buyingCosts, mortgageMonthly } from "@nexus/shared";
+import { useEffect, useMemo, useState } from "react";
+import { NO_OFFPLAN_FILTER, buyingCosts, mortgageMonthly, offPlanShown, type OffPlanFilter, type PublicOffPlan } from "@nexus/shared";
+import { OffPlanCard, OffPlanSearch, useSteps } from "@/app/deck/off-plan/offplan-search";
 
 /**
  * The agency website (16 Dec 2026, like REM's agency site): the business's own
  * advert-ready listings, its off-plan projects still selling, a mortgage
- * calculator and an enquiry form that lands in Leads. English only.
+ * calculator and an enquiry form that lands in Leads. English only. Since 26
+ * Dec 2026 the off-plan projects have the CRM's search, and a buyer can enquire
+ * about one.
  */
 
 export type SiteListing = {
@@ -26,18 +29,8 @@ export type SiteListing = {
   photoIds: string[];
   agent: { name: string; brn: string; whatsapp: string | null };
   permitNumber: string;
-};
-export type SiteOffPlan = {
-  id: string;
-  name: string;
-  developer: string | null;
-  area: string;
-  handover: string;
-  startingPriceAed: number | null;
-  bedrooms: string | null;
-  status: string;
-  plan: { booking: number; construction: number; handover: number; postHandover: number; postHandoverMonths: number };
-  brochureUrl: string | null;
+  /** Not completed yet, Bayut says (26 Dec 2026). */
+  offPlan?: boolean;
 };
 export type SitePage = {
   businessName: string;
@@ -46,9 +39,13 @@ export type SitePage = {
   orn: string | null;
   takesEnquiries: boolean;
   listings: SiteListing[];
-  offPlan: SiteOffPlan[];
+  /** The newest 24 of them; offPlanTotal says how many there are. */
+  offPlan: PublicOffPlan[];
+  offPlanTotal: number;
 };
-export type SiteFilter = { purpose: "any" | "sale" | "rent"; minBeds: number; maxPriceAed: number | null; q: string };
+/** What an enquiry is about: a listing or an off-plan project. */
+type About = { title: string; unitId?: string; projectId?: string };
+export type SiteFilter = { purpose: "any" | "sale" | "rent" | "off-plan"; minBeds: number; maxPriceAed: number | null; q: string };
 
 const aed = (n: number) => `AED ${Math.round(n).toLocaleString("en-US")}`;
 
@@ -56,7 +53,7 @@ export function siteListingsShown(listings: SiteListing[], f: SiteFilter): SiteL
   const q = f.q.trim().toLowerCase();
   return listings.filter(
     (u) =>
-      (f.purpose === "any" || u.purpose === f.purpose) &&
+      (f.purpose === "any" || (f.purpose === "off-plan" ? u.offPlan === true : u.purpose === f.purpose)) &&
       (f.minBeds === 0 || (u.bedrooms ?? 0) >= f.minBeds) &&
       (f.maxPriceAed === null || u.priceAed <= f.maxPriceAed) &&
       (!q || [u.title, u.community, u.subCommunity ?? "", u.propertyType].some((s) => s.toLowerCase().includes(q)))
@@ -87,7 +84,7 @@ export function SiteListings({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={`${apiUrl}/site/${encodeURIComponent(slug)}/photos/${u.id}/${u.photoIds[0]}.jpg`} alt={u.title} loading="lazy" />
               ) : null}
-              <span className="site-tag">{u.purpose === "rent" ? "For rent" : "For sale"}</span>
+              <span className="site-tag">{u.offPlan ? "Off-plan" : u.purpose === "rent" ? "For rent" : "For sale"}</span>
             </div>
             <div className="site-card-body">
               <p className="site-price">
@@ -123,39 +120,67 @@ export function SiteListings({
   );
 }
 
-function OffPlanList({ projects }: { projects: SiteOffPlan[] }) {
+/**
+ * The off-plan projects with the CRM's own search (26 Dec 2026). The page
+ * arrives with the newest 24; the rest are fetched once it is open, so a
+ * thousand projects do not slow it down.
+ */
+const OFFPLAN_STATUS_PICKS = ["open", "selling", "launching"] as const;
+export function SiteOffPlanSection({
+  first,
+  total,
+  slug,
+  apiUrl,
+  onEnquire,
+}: {
+  first: PublicOffPlan[];
+  total: number;
+  slug: string;
+  apiUrl: string;
+  /** Null when the site takes no enquiries. */
+  onEnquire: ((p: PublicOffPlan) => void) | null;
+}) {
+  const [all, setAll] = useState(first);
+  const [state, setState] = useState<"ready" | "loading" | "failed">(total > first.length ? "loading" : "ready");
+  const [filter, setFilter] = useState<OffPlanFilter>(NO_OFFPLAN_FILTER);
+  useEffect(() => {
+    if (total <= first.length) return;
+    let left = false;
+    fetch(`${apiUrl}/site/${encodeURIComponent(slug)}/off-plan`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ projects: PublicOffPlan[] }>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => !left && (setAll(r.projects), setState("ready")))
+      .catch(() => !left && setState("failed"));
+    return () => {
+      left = true;
+    };
+  }, [apiUrl, slug, total, first.length]);
+  const shown = useMemo(() => offPlanShown(all, filter), [all, filter]);
+  const [steps, more] = useSteps(shown.length, filter);
+  const note =
+    state === "loading" ? `Loading all ${total.toLocaleString("en-US")} projects…` : state === "failed" ? `These are the newest ${all.length} of ${total.toLocaleString("en-US")}. Refresh the page to see the rest.` : undefined;
   return (
-    <div className="site-grid">
-      {projects.map((p) => {
-        const plan = [
-          p.plan.booking ? `${p.plan.booking}% on booking` : "",
-          p.plan.construction ? `${p.plan.construction}% during construction` : "",
-          p.plan.handover ? `${p.plan.handover}% on handover` : "",
-          p.plan.postHandover ? `${p.plan.postHandover}% after handover over ${p.plan.postHandoverMonths} months` : "",
-        ].filter(Boolean);
-        const [y, q] = p.handover.split("-");
-        return (
-          <article key={p.id} className="site-card site-offplan">
-            <div className="site-card-body">
-              <span className="site-tag site-tag-gold">{p.status === "launching" ? "Launching soon" : "Selling"}</span>
-              <h3>{p.name}</h3>
-              <p className="site-place">{[p.developer, p.area].filter(Boolean).join(" · ")}</p>
-              <p className="site-price">{p.startingPriceAed !== null ? `From ${aed(p.startingPriceAed)}` : "Price on request"}</p>
-              <p className="site-facts">
-                <span>Handover {q} {y}</span>
-                {p.bedrooms ? <span>{p.bedrooms} beds</span> : null}
-              </p>
-              <p className="site-plan">{plan.join(" · ")}</p>
-              {p.brochureUrl ? (
-                <a className="site-link" href={p.brochureUrl} target="_blank" rel="noopener noreferrer">
-                  Brochure
-                </a>
-              ) : null}
-            </div>
-          </article>
-        );
-      })}
-    </div>
+    <section id="off-plan" className="site-section">
+      <h2>Off-plan projects</h2>
+      <OffPlanSearch projects={all} filter={filter} onChange={setFilter} shown={shown.length} statuses={OFFPLAN_STATUS_PICKS} note={note} />
+      {shown.length === 0 ? (
+        <p className="site-empty">No projects match. Try fewer filters, or send us a message below.</p>
+      ) : (
+        <ul className="op-grid">
+          {shown.slice(0, steps).map((p) => (
+            <li key={p.id}>
+              <OffPlanCard project={p}>
+                {onEnquire ? (
+                  <button type="button" className="site-btn" onClick={() => onEnquire(p)}>
+                    Enquire
+                  </button>
+                ) : null}
+              </OffPlanCard>
+            </li>
+          ))}
+        </ul>
+      )}
+      {more}
+    </section>
   );
 }
 
@@ -210,9 +235,13 @@ export function MortgageCalculator({ initialPrice = 1_500_000 }: { initialPrice?
   );
 }
 
-function EnquiryForm({ slug, apiUrl, about, onClear }: { slug: string; apiUrl: string; about: SiteListing | null; onClear: () => void }) {
+function EnquiryForm({ slug, apiUrl, about, onClear }: { slug: string; apiUrl: string; about: About | null; onClear: () => void }) {
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
+  // Enquire pressed on another one after sending: the form comes back for it.
+  useEffect(() => {
+    if (about) setState((s) => (s === "sent" ? "idle" : s));
+  }, [about]);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget).entries());
@@ -227,7 +256,7 @@ function EnquiryForm({ slug, apiUrl, about, onClear }: { slug: string; apiUrl: s
       res = await fetch(`${apiUrl}/site/${encodeURIComponent(slug)}/enquiry`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...data, unitId: about?.id }),
+        body: JSON.stringify({ ...data, unitId: about?.unitId, projectId: about?.projectId }),
       });
     } catch {
       // The browser's own words ("Failed to fetch") mean nothing to a buyer.
@@ -280,10 +309,11 @@ function EnquiryForm({ slug, apiUrl, about, onClear }: { slug: string; apiUrl: s
 
 export function SiteView({ site, slug, apiUrl }: { site: SitePage; slug: string; apiUrl: string }) {
   const [filter, setFilter] = useState<SiteFilter>({ purpose: "any", minBeds: 0, maxPriceAed: null, q: "" });
-  const [about, setAbout] = useState<SiteListing | null>(null);
+  const [about, setAbout] = useState<About | null>(null);
   const shown = useMemo(() => siteListingsShown(site.listings, filter), [site.listings, filter]);
-  const enquire = (u: SiteListing) => {
-    setAbout(u);
+  const hasOffPlanUnits = site.listings.some((u) => u.offPlan);
+  const enquire = (what: About) => {
+    setAbout(what);
     document.getElementById("contact")?.scrollIntoView({ behavior: "smooth" });
   };
   return (
@@ -306,9 +336,9 @@ export function SiteView({ site, slug, apiUrl }: { site: SitePage; slug: string;
           <h2>Properties</h2>
           <div className="site-filters" role="search">
             <div className="site-pills" role="group" aria-label="Buy or rent">
-              {(["any", "sale", "rent"] as const).map((p) => (
+              {(hasOffPlanUnits ? (["any", "sale", "rent", "off-plan"] as const) : (["any", "sale", "rent"] as const)).map((p) => (
                 <button key={p} type="button" aria-pressed={filter.purpose === p} onClick={() => setFilter({ ...filter, purpose: p })}>
-                  {p === "any" ? "All" : p === "sale" ? "Buy" : "Rent"}
+                  {p === "any" ? "All" : p === "sale" ? "Buy" : p === "rent" ? "Rent" : "Off-plan"}
                 </button>
               ))}
             </div>
@@ -338,15 +368,18 @@ export function SiteView({ site, slug, apiUrl }: { site: SitePage; slug: string;
               <p className="site-count">
                 {shown.length} of {site.listings.length} {site.listings.length === 1 ? "property" : "properties"}
               </p>
-              <SiteListings listings={shown} slug={slug} apiUrl={apiUrl} onEnquire={enquire} />
+              <SiteListings listings={shown} slug={slug} apiUrl={apiUrl} onEnquire={(u) => enquire({ title: u.title, unitId: u.id })} />
             </>
           )}
         </section>
         {site.offPlan.length > 0 ? (
-          <section id="off-plan" className="site-section">
-            <h2>Off-plan projects</h2>
-            <OffPlanList projects={site.offPlan} />
-          </section>
+          <SiteOffPlanSection
+            first={site.offPlan}
+            total={site.offPlanTotal}
+            slug={slug}
+            apiUrl={apiUrl}
+            onEnquire={site.takesEnquiries ? (p) => enquire({ title: p.name, projectId: p.id }) : null}
+          />
         ) : null}
         <section id="mortgage" className="site-section">
           <MortgageCalculator initialPrice={site.listings.find((u) => u.purpose === "sale")?.priceAed ?? 1_500_000} />

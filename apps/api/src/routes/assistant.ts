@@ -14,7 +14,7 @@ import {
   type HelpTurn,
   type Attachment,
 } from "@nexus/agents";
-import { withoutMarks } from "@nexus/shared";
+import { withoutMarks, workflowFor } from "@nexus/shared";
 import type { SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 import { countHelperUse } from "../lib/helper-use.js";
@@ -226,7 +226,7 @@ async function describeCaller(scope: SessionScope) {
       facts.push(
         employee.whatsappNumber
           ? `Their WhatsApp number IS on file, so customers can be handed to them.`
-          : `They have NO WhatsApp number on file, so customers who come through their link cannot be handed to them. Tell them to set it on My clients → Your link.`
+          : `They have NO WhatsApp number on file, so customers who come through their link cannot be handed to them. Tell them to set it on ${workflowFor(organization?.slug ?? "") !== null ? "My settings → Open my link and hours" : "My clients → Your link"}.`
       );
     }
 

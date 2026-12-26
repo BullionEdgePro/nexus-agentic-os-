@@ -82,6 +82,8 @@ mock.module("@nexus/db", {
     moveDeal: stub("moveDeal"),
     closeDeal: stub("closeDeal"),
     linkUnit: stub("linkUnit"),
+    // Who they lead (26 Dec 2026): a team leader's live listings hold their team's.
+    staffAccess: async () => answers.staffAccess ?? { permissions: [], ledTeamMemberIds: [] },
     unlinkUnit: stub("unlinkUnit"),
     cardHistory: stub("cardHistory"),
     addUnitPhoto: stub("addUnitPhoto"),
@@ -748,8 +750,8 @@ test("the Bayut status: staff see the connection and the switch, never the token
   assert.equal((await json(PREVIEW, "GET", "/bayut")).status, 200, "a preview looks");
 });
 
-// Bayut / dubizzle (8 Dec 2026): every staff member sees every live listing of the business.
-test("everyone at the business gets its live listings, as themselves; covers at the public photo address", async () => {
+// 8 Dec 2026, then 26 Dec 2026: asked as themselves, so an agent gets their own (liveListings decides).
+test("everyone at the business gets the live listings they may see, as themselves; covers at the public photo address", async () => {
   answers.bayutConnectionView = SAVED;
   answers.liveListings = [{ unitId: "u1", canOpen: false, title: "Rinal's villa" }];
   const staff = await json(STAFF, "GET", "/bayut/live");
@@ -765,6 +767,10 @@ test("everyone at the business gets its live listings, as themselves; covers at 
   assert.equal((await json(ADMIN, "GET", "/bayut/live")).status, 200);
   assert.equal(called("liveListings")[1][1].seesAll, true, "an admin sees every card");
   assert.equal((await json(PREVIEW, "GET", "/bayut/live")).status, 200, "a preview looks");
+
+  answers.staffAccess = { permissions: [], ledTeamMemberIds: ["emp-rinal"] };
+  await json(STAFF, "GET", "/bayut/live");
+  assert.deepEqual(called("liveListings")[3][1], { employeeId: "emp-aisha", seesAll: false, team: ["emp-rinal"] }, "a team leader carries their team");
 });
 
 test("the switch on saves and runs a cycle at once; off only saves; the settings carry the summary", async () => {

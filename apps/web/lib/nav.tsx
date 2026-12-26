@@ -58,6 +58,12 @@ export interface NavItem {
    * team, app/ai-team-tab.tsx). Otherwise a door like any other: search finds it.
    */
   inHeader?: boolean;
+  /**
+   * Not for a real-estate business (26 Dec 2026): everyone there is a lead on
+   * the one Leads screen. The owner: "remove Pool leads, Data leads, My
+   * clients, Customers and all leads comes to lead segment".
+   */
+  notWithWorkflow?: boolean;
   /** What staff call the same screen, when it differs (Inbox is "Chat"). */
   staffLabel?: string;
 }
@@ -190,6 +196,7 @@ export const NAV: NavItem[] = [
   {
     href: "/deck/my-clients",
     label: "My clients",
+    notWithWorkflow: true,
     // A single person with a card: the book you keep, as against Customers,
     // which is the whole business's list.
     icon: (
@@ -246,6 +253,7 @@ export const NAV: NavItem[] = [
   {
     href: "/deck/customers",
     label: "Customers",
+    notWithWorkflow: true,
     // ONE person, where Team is two. The distinction the icons carry is the one
     // this deck was missing entirely until the screen existed: the people you
     // serve, as against the people who serve them.
@@ -494,12 +502,13 @@ export const NAV: NavItem[] = [
   },
   {
     href: "/deck/bayut",
-    label: "Bayut / dubizzle",
+    label: "My properties",
+    // Each agent's own listings, every one for an admin (26 Dec 2026): Add property,
+    // All live, Sale, Rent and Not live are tabs of the one page.
     needsWorkflow: true,
     // Every Bayut listing on the board, the switch that brings the account's
     // Bayut listings in, and "Take off Bayut" (5 Dec 2026). Staff use it too,
-    // for the listings they list; the switch stays an admin's. Since 8 Dec 2026
-    // everyone also sees every listing live on Bayut or dubizzle, colleagues' too.
+    // for the listings they list; the switch stays an admin's.
     icon: (
       <svg viewBox="0 0 24 24" {...stroke}>
         <path d="M4 11.5L12 5l8 6.5" />
@@ -566,33 +575,6 @@ export const NAV: NavItem[] = [
   // form of its page (lib/menu-links.ts reads the address), so nothing here is a
   // second copy of a screen. A #hash door scrolls to its part of the page.
   {
-    href: "/deck/leads?view=pool",
-    label: "Pool leads",
-    needsWorkflow: true,
-    // Live leads nobody has yet: the ones a person may take.
-    icon: (
-      <svg viewBox="0 0 24 24" {...stroke}>
-        <circle cx="12" cy="12" r="8.5" />
-        <circle cx="9" cy="10.5" r="1.6" />
-        <circle cx="15" cy="10.5" r="1.6" />
-        <path d="M7.5 15.5c1.2 1.3 2.7 2 4.5 2s3.3-.7 4.5-2" />
-      </svg>
-    ),
-  },
-  {
-    href: "/deck/leads?view=data",
-    label: "Data leads",
-    needsWorkflow: true,
-    // The past enquiries brought in from each agent's Bayut history.
-    icon: (
-      <svg viewBox="0 0 24 24" {...stroke}>
-        <ellipse cx="12" cy="5.5" rx="7" ry="2.6" />
-        <path d="M5 5.5v13c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-13" />
-        <path d="M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6" />
-      </svg>
-    ),
-  },
-  {
     href: "/deck/leads?tab=settings",
     label: "Statuses & tags",
     needsWorkflow: true,
@@ -607,44 +589,8 @@ export const NAV: NavItem[] = [
     ),
   },
   {
-    href: "/deck/bayut?purpose=sale",
-    label: "Sale listings",
-    needsWorkflow: true,
-    icon: (
-      <svg viewBox="0 0 24 24" {...stroke}>
-        <path d="M3.5 11 12 4l8.5 7" />
-        <path d="M5.5 9.5V20h13V9.5" />
-        <path d="M14 12.2c-.4-.7-1.2-1.1-2.1-1.1-1.2 0-2 .6-2 1.5 0 2 4.2 1 4.2 3.1 0 .9-.9 1.6-2.2 1.6-1 0-1.9-.5-2.3-1.2M12 10v1.1M12 17.3v1" />
-      </svg>
-    ),
-  },
-  {
-    href: "/deck/bayut?purpose=rent",
-    label: "Rental listings",
-    needsWorkflow: true,
-    icon: (
-      <svg viewBox="0 0 24 24" {...stroke}>
-        <circle cx="8" cy="15" r="4.2" />
-        <path d="m11 12 8.5-8.5M16.5 6.5l2.2 2.2M14.3 8.7l1.6 1.6" />
-      </svg>
-    ),
-  },
-  {
-    href: "/deck/workflow?add=unit",
-    label: "Create property",
-    needsWorkflow: true,
-    // Workflow's Add a unit form: the owner, then the unit (SFS staff CRM piece 3).
-    icon: (
-      <svg viewBox="0 0 24 24" {...stroke}>
-        <path d="M3.5 11 12 4l8.5 7" />
-        <path d="M5.5 9.5V20h13V9.5" />
-        <path d="M12 11.5v6M9 14.5h6" />
-      </svg>
-    ),
-  },
-  {
     href: "/deck/off-plan?new=1",
-    label: "Create off-plan project",
+    label: "Add off-plan",
     needsWorkflow: true,
     // Who may add a project is the page's answer (canEdit); the door is the admin's.
     operatorOnly: true,
@@ -766,11 +712,11 @@ export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   { title: "Main", hrefs: ["/", "/inbox", "/deck/team-chat", "/deck/operators", "/deck/calendar", "/deck/tasks", "/deck/bookings", "/deck/desk"] },
   {
     title: "Clients management",
-    hrefs: ["/deck/workflow", "/deck/board", "/deck/leads", "/deck/leads?view=pool", "/deck/leads?view=data", "/deck/leads?tab=settings", "/deck/my-clients", "/deck/customers", "/deck/clients"],
+    hrefs: ["/deck/workflow", "/deck/board", "/deck/leads", "/deck/leads?tab=settings", "/deck/my-clients", "/deck/customers", "/deck/clients"],
   },
   {
     title: "Real estate management",
-    hrefs: ["/deck/bayut", "/deck/bayut?purpose=sale", "/deck/bayut?purpose=rent", "/deck/workflow?add=unit", "/deck/off-plan", "/deck/off-plan?new=1", "/deck/website"],
+    hrefs: ["/deck/bayut", "/deck/off-plan", "/deck/off-plan?new=1", "/deck/website"],
   },
   { title: "Document builder", hrefs: ["/deck/agreements", "/deck/agreements?new=1"] },
   { title: "Reports", hrefs: ["/deck/leads?tab=reports", "/deck/activity", "/deck/forecast", "/deck/quality"] },
@@ -805,11 +751,13 @@ export function visibleNav(role: "operator" | "employee", mySlug: string | null,
           // where it keeps one. With none picked, the whole menu, as before.
           NAV.filter((item) => !item.staffOnly || (item.focusToo === true && (!item.needsDesk || deskFor(picked) !== null)))
             .filter((item) => !item.needsWorkflow || workflowFor(picked) !== null)
+            .filter((item) => !item.notWithWorkflow || workflowFor(picked) === null)
             .filter((item) => !item.needsDesk || deskFor(picked) !== null)
         : NAV.filter((item) => !item.staffOnly)
       : NAV.filter((item) => !item.operatorOnly || (businessAdmin && item.businessAdminToo))
           // Real-estate screens only for staff whose business has a workflow drawn.
           .filter((item) => !item.needsWorkflow || (mySlug !== null && workflowFor(mySlug) !== null))
+          .filter((item) => !item.notWithWorkflow || mySlug === null || workflowFor(mySlug) === null)
           // The client desk only for staff whose business keeps one (1 Dec 2026).
           .filter((item) => !item.needsDesk || (mySlug !== null && deskFor(mySlug) !== null));
   return items.map((item) => ({ ...item, label: (role === "employee" && item.staffLabel) || item.label }));
@@ -919,8 +867,8 @@ export function toneOf(href: string): string {
  * Which nav entry an address belongs to.
  *
  * The most specific match wins: `/deck/tasks` highlights Tasks rather than the
- * Dashboard ("/" is a prefix of everything), and `/deck/leads?view=pool`
- * highlights Pool leads rather than Leads -- a door with a query wins only when
+ * Dashboard ("/" is a prefix of everything), and `/deck/leads?tab=reports`
+ * highlights Lead reports rather than Leads -- a door with a query wins only when
  * every one of its parameters is in the address. A #hash door (a part of a
  * page) never takes the highlight from its page.
  */

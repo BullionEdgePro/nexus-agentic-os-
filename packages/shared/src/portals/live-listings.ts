@@ -1,7 +1,6 @@
 /**
- * A listing live on Bayut or dubizzle, as everyone at the business sees it
- * (8 Dec 2026). The owner: "make the bayut tab bayut/duzbizzle so all staff can
- * seen it all live lising in both website".
+ * A listing live on Bayut or dubizzle (8 Dec 2026). Since 26 Dec 2026 an agent
+ * is given only their own (a team leader their team's too), an admin every one.
  *
  * Only what the portals show anyway: never the owner, the notes or the card's
  * own reference (which names the unit number). `canOpen` says whether the card
@@ -36,6 +35,8 @@ export type LiveListing = {
   /** A public image address, or null. */
   cover: string | null;
   updatedAt: string;
+  /** For sale and, Bayut says, not completed yet (26 Dec 2026). */
+  offPlan: boolean;
 };
 
 /**

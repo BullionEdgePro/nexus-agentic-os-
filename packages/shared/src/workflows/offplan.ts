@@ -2,8 +2,9 @@
  * REM-style off-plan projects (16 Dec 2026, migration 131). A business keeps
  * its own list of off-plan projects - name, developer, area, handover, a
  * starting price and the payment plan - and staff filter it by what a buyer
- * asks for and send one to a customer. No outside project database: each
- * business types its own.
+ * asks for and send one to a customer. Bayut gives a CRM no project list, so
+ * each business types its own or loads a spreadsheet (26 Dec 2026, migration
+ * 145: types, photo, % complete, size, the full location, on the website or not).
  */
 
 export type OffPlanStatus = "launching" | "selling" | "sold_out" | "completed";
@@ -14,6 +15,18 @@ export const OFFPLAN_STATUSES: readonly { key: OffPlanStatus; label: string }[] 
   { key: "completed", label: "Completed" },
 ];
 const STATUS_KEYS = new Set<string>(OFFPLAN_STATUSES.map((s) => s.key));
+
+export type OffPlanType = "apartment" | "villa" | "townhouse" | "penthouse" | "duplex" | "office" | "other";
+export const OFFPLAN_TYPES: readonly { key: OffPlanType; label: string }[] = [
+  { key: "apartment", label: "Apartments" },
+  { key: "villa", label: "Villas" },
+  { key: "townhouse", label: "Townhouses" },
+  { key: "penthouse", label: "Penthouses" },
+  { key: "duplex", label: "Duplexes" },
+  { key: "office", label: "Offices" },
+  { key: "other", label: "Other" },
+];
+const TYPE_KEYS = new Set<string>(OFFPLAN_TYPES.map((t) => t.key));
 
 /** Shares of the price, in whole percent, that together make 100. */
 export type PaymentPlan = { booking: number; construction: number; handover: number; postHandover: number; postHandoverMonths: number };
@@ -27,11 +40,49 @@ export type OffPlanFields = {
   startingPriceAed: number | null;
   bedrooms: string | null;
   status: OffPlanStatus;
-  plan: PaymentPlan;
+  /** Null only on a project from a spreadsheet that gave none: "Plan on request". */
+  plan: PaymentPlan | null;
   brochureUrl: string | null;
   notes: string | null;
+  propertyTypes: OffPlanType[];
+  /** A photo's https address, or null. */
+  coverUrl: string | null;
+  percentComplete: number | null;
+  sizeFromSqft: number | null;
+  /** The full location, for search and the map: "Sobha Hartland 2, MBR City, Dubai". */
+  locationText: string | null;
+  /** The project's own page, for the team only. */
+  sourceUrl: string | null;
+  onWebsite: boolean;
 };
-export type OffPlanProject = OffPlanFields & { id: string };
+export type OffPlanSource = "own" | "sheet" | "dev_connect";
+export type OffPlanProject = OffPlanFields & { id: string; source: OffPlanSource; externalRef: string | null; createdAt: string };
+
+/** What anyone may see of a project: the website gets these fields and no others. */
+export type PublicOffPlan = Pick<
+  OffPlanProject,
+  | "id" | "name" | "developer" | "area" | "locationText" | "handover" | "startingPriceAed" | "bedrooms" | "status" | "plan"
+  | "brochureUrl" | "propertyTypes" | "coverUrl" | "percentComplete" | "sizeFromSqft"
+>;
+export const publicOffPlan = (p: OffPlanProject): PublicOffPlan => ({
+  id: p.id,
+  name: p.name,
+  developer: p.developer,
+  area: p.area,
+  locationText: p.locationText,
+  handover: p.handover,
+  startingPriceAed: p.startingPriceAed,
+  bedrooms: p.bedrooms,
+  status: p.status,
+  plan: p.plan,
+  brochureUrl: p.brochureUrl,
+  propertyTypes: p.propertyTypes,
+  coverUrl: p.coverUrl,
+  percentComplete: p.percentComplete,
+  sizeFromSqft: p.sizeFromSqft,
+});
+/** The website shows a project that is switched on and still to be sold. */
+export const offPlanOnWebsite = (p: OffPlanProject): boolean => p.onWebsite && (p.status === "launching" || p.status === "selling");
 
 const text = (v: unknown, max: number): string | null | undefined => {
   if (v === null || v === undefined) return null;
@@ -45,7 +96,20 @@ const share = (v: unknown): number | null => {
   return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 100 ? n : null;
 };
 
-export function parseOffPlan(raw: unknown): { ok: true; value: OffPlanFields } | { ok: false; error: string } {
+/** An https address up to 1,000 characters; null when empty, undefined when it is not one. */
+const httpsLink = (v: unknown): string | null | undefined => {
+  const t = text(v, 1000);
+  return t && !/^https:\/\/[^\s"'<>]+$/i.test(t) ? undefined : t;
+};
+/** A whole number in range; null when empty, undefined when it is not one. */
+const wholeOrNull = (v: unknown, min: number, max: number): number | null | undefined => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "string" ? Number(v.replace(/[,\s]/g, "")) : v;
+  return typeof n === "number" && Number.isFinite(n) && Math.round(n) >= min && Math.round(n) <= max ? Math.round(n) : undefined;
+};
+
+/** planOptional: a spreadsheet row, or a project that came from one, may have no payment plan. */
+export function parseOffPlan(raw: unknown, { planOptional = false }: { planOptional?: boolean } = {}): { ok: true; value: OffPlanFields } | { ok: false; error: string } {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const name = text(r.name, 120);
   if (!name) return { ok: false, error: "Give the project a name (up to 120 characters)." };
@@ -71,8 +135,9 @@ export function parseOffPlan(raw: unknown): { ok: true; value: OffPlanFields } |
   const status = r.status ?? "selling";
   if (typeof status !== "string" || !STATUS_KEYS.has(status)) return { ok: false, error: "Pick the project's status from the list." };
 
-  const p = r.plan && typeof r.plan === "object" ? (r.plan as Record<string, unknown>) : {};
-  const plan = { booking: share(p.booking ?? 0), construction: share(p.construction ?? 0), handover: share(p.handover ?? 0), postHandover: share(p.postHandover ?? 0) };
+  const noPlan = planOptional && (r.plan === null || r.plan === undefined);
+  const p = noPlan ? { booking: 100 } : r.plan && typeof r.plan === "object" ? (r.plan as Record<string, unknown>) : {};
+  const plan: Record<"booking" | "construction" | "handover" | "postHandover", number | null> = { booking: share(p.booking ?? 0), construction: share(p.construction ?? 0), handover: share(p.handover ?? 0), postHandover: share(p.postHandover ?? 0) };
   if (Object.values(plan).some((v) => v === null)) return { ok: false, error: "Each part of the payment plan is a whole percent from 0 to 100." };
   const total = plan.booking! + plan.construction! + plan.handover! + plan.postHandover!;
   if (total !== 100) return { ok: false, error: `The payment plan must add up to 100%. It adds up to ${total}% now.` };
@@ -85,6 +150,19 @@ export function parseOffPlan(raw: unknown): { ok: true; value: OffPlanFields } |
     return { ok: false, error: "The brochure link must start with https://." };
   }
 
+  const types = r.propertyTypes ?? [];
+  if (!Array.isArray(types) || types.some((t) => typeof t !== "string" || !TYPE_KEYS.has(t))) return { ok: false, error: "Pick the property types from the list." };
+  const coverUrl = httpsLink(r.coverUrl);
+  if (coverUrl === undefined) return { ok: false, error: "The photo link must start with https://." };
+  const sourceUrl = httpsLink(r.sourceUrl);
+  if (sourceUrl === undefined) return { ok: false, error: "The project page link must start with https://." };
+  const percentComplete = wholeOrNull(r.percentComplete, 0, 100);
+  if (percentComplete === undefined) return { ok: false, error: "How much is built is a percent from 0 to 100." };
+  const sizeFromSqft = wholeOrNull(r.sizeFromSqft, 1, 1_000_000);
+  if (sizeFromSqft === undefined) return { ok: false, error: "The size is a number of sq ft above 0." };
+  const locationText = text(r.locationText, 200);
+  if (locationText === undefined) return { ok: false, error: "Keep the full location under 200 characters." };
+
   return {
     ok: true,
     value: {
@@ -95,15 +173,23 @@ export function parseOffPlan(raw: unknown): { ok: true; value: OffPlanFields } |
       startingPriceAed,
       bedrooms,
       status: status as OffPlanStatus,
-      plan: { booking: plan.booking!, construction: plan.construction!, handover: plan.handover!, postHandover: plan.postHandover!, postHandoverMonths: plan.postHandover! > 0 ? months : 0 },
+      plan: noPlan ? null : { booking: plan.booking!, construction: plan.construction!, handover: plan.handover!, postHandover: plan.postHandover!, postHandoverMonths: plan.postHandover! > 0 ? months : 0 },
       brochureUrl: brochure,
       notes,
+      propertyTypes: OFFPLAN_TYPES.map((t) => t.key).filter((k) => types.includes(k)),
+      coverUrl,
+      percentComplete,
+      sizeFromSqft,
+      locationText,
+      sourceUrl,
+      onWebsite: r.onWebsite !== false,
     },
   };
 }
 
 /** "10% booking · 50% during construction · 40% after handover over 24 months". */
-export function planLabel(plan: PaymentPlan): string {
+export function planLabel(plan: PaymentPlan | null): string {
+  if (!plan) return "Plan on request";
   const parts: string[] = [];
   if (plan.booking) parts.push(`${plan.booking}% booking`);
   if (plan.construction) parts.push(`${plan.construction}% during construction`);
@@ -115,29 +201,21 @@ export function planLabel(plan: PaymentPlan): string {
 /** "2028-Q2" -> "Q2 2028". */
 export const handoverLabel = (h: string | null): string => (h ? `${h.slice(5)} ${h.slice(0, 4)}` : "To be announced");
 
-export type OffPlanPlanFilter = "any" | "post_handover" | "booking_10";
-export type OffPlanFilter = {
-  q: string;
-  area: string;
-  plan: OffPlanPlanFilter;
-  /** Handover in or before this year. */
-  handoverBy: number | null;
-  maxPriceAed: number | null;
-  hideSoldOut: boolean;
-};
+/** "60/40": paid by the end of construction, then on or after handover. Null with no plan. */
+export const planSplit = (plan: PaymentPlan | null): string | null =>
+  plan ? `${plan.booking + plan.construction}/${plan.handover + plan.postHandover}` : null;
 
-export function offPlanShown<T extends OffPlanFields>(projects: T[], f: OffPlanFilter): T[] {
-  const q = f.q.trim().toLowerCase();
-  return projects.filter((p) => {
-    if (f.area !== "all" && p.area !== f.area) return false;
-    if (f.plan === "post_handover" && p.plan.postHandover === 0) return false;
-    if (f.plan === "booking_10" && p.plan.booking > 10) return false;
-    if (f.handoverBy !== null && (!p.handover || Number(p.handover.slice(0, 4)) > f.handoverBy)) return false;
-    if (f.maxPriceAed !== null && (p.startingPriceAed === null || p.startingPriceAed > f.maxPriceAed)) return false;
-    if (f.hideSoldOut && (p.status === "sold_out" || p.status === "completed")) return false;
-    if (q && ![p.name, p.developer, p.area, p.bedrooms].some((v) => v && v.toLowerCase().includes(q))) return false;
-    return true;
-  });
+/** "Apartments & Penthouses". */
+export function typesLabel(types: readonly OffPlanType[]): string {
+  const words = OFFPLAN_TYPES.filter((t) => types.includes(t.key)).map((t) => t.label);
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} & ${words[words.length - 1]}`;
+}
+
+/** Google Maps, searching for where the project is. */
+export function offPlanMapUrl(p: Pick<OffPlanProject, "name" | "area" | "locationText">): string {
+  const place = p.locationText ?? p.area ?? p.name;
+  const placed = /dubai|abu dhabi|sharjah|ajman|ras al|umm al|fujairah|\buae\b/i.test(place) ? place : `${place}, Dubai`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placed)}`;
 }
 
 /** The message an agent sends a customer about one project. */

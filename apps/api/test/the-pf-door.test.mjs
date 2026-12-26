@@ -70,6 +70,7 @@ mock.module("@nexus/db", {
     moveDeal: stub("moveDeal"),
     closeDeal: stub("closeDeal"),
     linkUnit: stub("linkUnit"),
+    staffAccess: async () => ({ permissions: [], ledTeamMemberIds: [] }),
     unlinkUnit: stub("unlinkUnit"),
     cardHistory: stub("cardHistory"),
     addUnitPhoto: stub("addUnitPhoto"),

@@ -32,7 +32,7 @@ export const REAL_ESTATE_WORKFLOW: Workflow = {
       does: "Contacts in total; added in the period; with a lead source recorded.",
       missing: "Which contacts are property owners.",
       activity: null,
-      link: { href: "/deck/customers", label: "Customers" },
+      link: { href: "/deck/leads", label: "Leads" },
       next: [{ to: "S2" }],
     },
     {
@@ -45,7 +45,7 @@ export const REAL_ESTATE_WORKFLOW: Workflow = {
       does: "One contact per number; opted out of re-engagement; marked \"not a customer\"; contacts scored in the period.",
       missing: "Consent captured for owner outreach.",
       activity: null,
-      link: { href: "/deck/customers", label: "Customers" },
+      link: { href: "/deck/leads", label: "Leads" },
       next: [{ to: "S3" }],
     },
     {
@@ -177,7 +177,7 @@ export const REAL_ESTATE_WORKFLOW: Workflow = {
       does: "Leads scored; hot (high or urgent); sales pitches filtered out.",
       missing: "Budget, timeline and finance are not captured.",
       activity: null,
-      link: { href: "/deck/customers", label: "Customers" },
+      link: { href: "/deck/leads", label: "Leads" },
       next: [{ to: "D4" }, { to: "D3", label: "cold" }],
     },
     {

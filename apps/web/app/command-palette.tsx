@@ -1,5 +1,6 @@
 "use client";
 
+import { workflowFor } from "@nexus/shared";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuScope, visibleNav } from "@/lib/nav";
 import { focusHref, useFocusBusiness } from "@/lib/focus-business";
@@ -36,8 +37,9 @@ type ClientHit = { kind: "client"; href: string; label: string; sub: string | nu
 type ActionHit = { kind: "action"; href: string; label: string; sub?: string; shortcut?: string; run: () => void };
 type Hit = ActionHit | ScreenHit | ClientHit;
 
-const clientHref = (c: MyClient) =>
-  `/deck/my-clients?q=${encodeURIComponent(c.displayName || c.waId)}`;
+/** A person's own client: on Leads for real estate (26 Dec 2026), in My clients elsewhere. */
+const clientHref = (c: MyClient, slug: string | null) =>
+  `${slug && workflowFor(slug) !== null ? "/deck/leads" : "/deck/my-clients"}?q=${encodeURIComponent(c.displayName || c.waId)}`;
 
 export function CommandPalette({ role, mySlug = null }: { role: "operator" | "employee"; mySlug?: string | null }) {
   const [open, setOpen] = useState(false);
@@ -93,11 +95,11 @@ export function CommandPalette({ role, mySlug = null }: { role: "operator" | "em
     () =>
       clients.map((c) => ({
         kind: "client",
-        href: clientHref(c),
+        href: clientHref(c, mySlug),
         label: c.displayName || c.waId,
         sub: c.company || (c.displayName ? `+${c.waId}` : null),
       })),
-    [clients]
+    [clients, mySlug]
   );
 
   // One flat list so the arrow keys move through screens and people alike.

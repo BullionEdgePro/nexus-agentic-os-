@@ -4,7 +4,8 @@
  * an open deal's wants, tells that deal's agent — once for each deal, listing
  * and kind (a second drop to a new price tells again). A listing not on a
  * portal, a closed deal, a deal with no wants or no agent, and a unit already
- * offered to the deal tell nobody.
+ * offered to the deal tell nobody. Since 26 Dec 2026 nor does a colleague's
+ * listing: an agent sees only their own, so the listings here are Aisha's own.
  *
  * Real database: set AUDIT_TEST_OWNER_URL and AUDIT_TEST_APP_URL (125 applied),
  * run with --test-concurrency=1.
@@ -20,7 +21,7 @@ const db = { skip: !(OWNER_URL && APP_URL) && "set AUDIT_TEST_OWNER_URL and AUDI
 const id = (n) => `12512514-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const SFS = id(1);
 const AISHA = id(11); // the buyer's agent
-const BILAL = id(12); // the listing's agent
+const BILAL = id(12); // another agent
 const SARA = id(31);
 const OMAR = id(32);
 const LINA = id(33);
@@ -69,7 +70,7 @@ before(async () => {
     owner.query(
       `insert into property_units (id, organization_id, step, reference, community, building, property_type, bedrooms, purpose, price_aed, agent_employee_id, title, created_at)
        values ($1, $2, 'S7', $3, 'Dubai Marina', $4, 'apartment', 2, 'sale', $5, $6, $7, now() - $8::interval)`,
-      [uid, SFS, ref, building, price, BILAL, `2 bed in ${building}`, age]
+      [uid, SFS, ref, building, price, AISHA, `2 bed in ${building}`, age]
     );
   await unit(FITS, "MA-1", 1400000, "Marina Gate 1");
   await unit(OFFLINE, "MA-2", 1400000, "Marina Gate 2");
@@ -118,6 +119,20 @@ test("a price drop that brings a listing into the budget tells again, with the o
   assert.equal((await lib.takeMatchAlerts(SFS, TZ)).length, 1, "a second drop, to a new price, tells again");
   await owner.query(`update property_units set price_aed = 1500000 where id = $1`, [OLD]);
   assert.deepEqual(await lib.takeMatchAlerts(SFS, TZ), [], "a rise tells nobody");
+});
+
+test("a colleague's listing tells nobody, unless the deal's agent is the business's admin (26 Dec 2026)", db, async () => {
+  const THEIRS = id(55);
+  await owner.query(
+    `insert into property_units (id, organization_id, step, reference, community, building, property_type, bedrooms, purpose, price_aed, agent_employee_id, title)
+     values ($1, $2, 'S7', 'MA-5', 'Dubai Marina', 'Marina Gate 5', 'apartment', 2, 'sale', 1400000, $3, '2 bed in Marina Gate 5')`,
+    [THEIRS, SFS, BILAL]
+  );
+  await live(THEIRS);
+  assert.deepEqual(await lib.takeMatchAlerts(SFS, TZ), []);
+  await owner.query(`update employees set is_business_admin = true where id = $1`, [AISHA]);
+  assert.deepEqual((await lib.takeMatchAlerts(SFS, TZ)).map((a) => a.unitId), [THEIRS]);
+  await owner.query(`update employees set is_business_admin = false where id = $1`, [AISHA]);
 });
 
 test("a unit already offered to the deal is never sent as a match", db, async () => {

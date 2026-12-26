@@ -156,13 +156,8 @@ const TAB_API = {
   "/deck/quality": "/api/quality",
   // The REM-style menu (17 Dec 2026) opens the same screens at a view, a tab
   // or a form: each reads what its screen reads.
-  "/deck/leads?view=pool": "/api/organizations/",
-  "/deck/leads?view=data": "/api/organizations/",
   "/deck/leads?tab=settings": "/api/organizations/",
   "/deck/leads?tab=reports": "/api/organizations/",
-  "/deck/bayut?purpose=sale": "/api/organizations/",
-  "/deck/bayut?purpose=rent": "/api/organizations/",
-  "/deck/workflow?add=unit": "/api/organizations/",
   "/deck/off-plan?new=1": "/api/organizations/",
   "/deck/agreements?new=1": "/api/organizations/",
   "/deck/connections#mb-title": "/api/connections",
@@ -263,7 +258,9 @@ test("a route claiming to refuse employees in its handler really does", () => {
 
 test("an admins' screen refuses ordinary staff in its handler, and the menu marks it for admins", () => {
   for (const [href, file] of Object.entries(HANDLER_ADMINS_ONLY)) {
-    const source = read("apps", "api", "src", "routes", file);
+    const route = read("apps", "api", "src", "routes", file);
+    // leads.ts asks through the check the lead routes share (26 Dec 2026).
+    const source = /from "\.\.\/lib\/lead-access\.js"/.test(route) && /accessOf\(/.test(route) ? route + read("apps", "api", "src", "lib", "lead-access.ts") : route;
     assert.match(source, /seesWholeBusiness\(/, `${href}: ${file} never asks whether this is the business's admin`);
     assert.match(source, /403/, `${href}: ${file} asks and does not refuse`);
     const entry = NAV.slice(NAV.indexOf(`href: "${href}"`), NAV.indexOf("}", NAV.indexOf(`href: "${href}"`)));

@@ -18,15 +18,15 @@ import {
 } from "@nexus/shared";
 import { getPool, withSavepoint, withTenant } from "./client.js";
 import { contactServedBy } from "./contacts.js";
-import { LIVE_ON_A_PORTAL } from "./live-listings.js";
+import { LIVE_ON_A_PORTAL, SEES_LISTING } from "./live-listings.js";
 
 /**
  * The workflow board's records (3 Nov 2026): SFS staff move units through the
  * supply steps and deals through the demand steps of the boss's workflow.
  *
- * WHO SEES WHAT. Units are the business's inventory: every staff member sees
- * and works every unit, but an owner's name only shows to someone whose book
- * holds that customer. A deal is seen by whoever holds its customer in their
+ * WHO SEES WHAT. A staff member sees and works the units they list or made (5
+ * and 26 Dec 2026), an admin every one; an owner's name only shows to someone
+ * whose book holds that customer. A deal is seen by whoever holds its customer in their
  * book (`contacts.owner_employee_id`) or is assigned it, and by an operator;
  * everyone else sees a count per step. Visibility is worked out on every read,
  * so a customer moved to a colleague's book takes the deal with them.
@@ -42,7 +42,7 @@ import { LIVE_ON_A_PORTAL } from "./live-listings.js";
  */
 
 /** Who is looking: an operator sees all; "View as staff" has no employeeId. */
-/** team: REM teams (16 Dec 2026) — the staff whose leads a team leader also sees; leads only. */
+/** team: REM teams (16 Dec 2026): the staff whose leads, and since 26 Dec live listings, a team leader also sees. */
 export type Viewer = { employeeId: string | null; seesAll: boolean; team?: string[] };
 /** Who is acting: always exactly one person. */
 export type Actor = { employeeId: string } | { adminId: string };
@@ -1032,14 +1032,14 @@ export async function linkUnit(
     const deal = await readDeal(organizationId, viewer, dealId, true);
     if (!deal) return null;
     if (deal.closed) return "closed";
-    // A unit the viewer lists, or any open listing live on Bayut or dubizzle:
-    // everyone at the business sees those (8 Dec 2026), so anyone may offer one (matchmaking, 16 Dec 2026).
+    // A unit the viewer lists. A team leader also a live listing of their team's. Until
+    // 26 Dec 2026 any live listing: an agent now sees, and offers, only their own.
     if (!/^[0-9a-f-]{36}$/i.test(unitId)) return null;
     const unit = await readUnit(organizationId, viewer, unitId);
     if (!unit) {
       const { rows } = await getPool().query(
-        `select 1 from property_units u where u.organization_id = $1 and u.id = $2 and u.closed_at is null and ${LIVE_ON_A_PORTAL}`,
-        [organizationId, unitId]
+        `select 1 from property_units u where u.organization_id = $1 and u.id = $5 and u.closed_at is null and ${SEES_LISTING} and ${LIVE_ON_A_PORTAL}`,
+        [...viewArgs(organizationId, viewer), viewer.team ?? [], unitId]
       );
       if (!rows[0]) return null;
     }

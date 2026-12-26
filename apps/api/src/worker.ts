@@ -31,6 +31,7 @@ import {
 } from "./queue/scheduled-messages-queue.js";
 import { processScheduledMessageSweep } from "./queue/scheduled-messages-processor.js";
 import { notifyNewLead, startPushDispatcher } from "./services/push-dispatcher.js";
+import { sweepLeads } from "./services/lead-sweep.js";
 import { HQ_CHECKS_QUEUE, scheduleHqChecks } from "./queue/hq-checks-queue.js";
 import { processHqChecksJob } from "./queue/hq-checks-processor.js";
 import { LEAD_REPORT_QUEUE, scheduleLeadReportEmails } from "./queue/lead-report-queue.js";
@@ -208,6 +209,18 @@ const leadPassOn = setInterval(() => {
     .catch((err) => logger.warn({ err }, "Lead pass-on failed"));
 }, 5 * 60 * 1000);
 leadPassOn.unref();
+
+// One Leads screen (26 Dec 2026): people who chat with a real-estate business
+// become leads, and an agent hears when a follow-up they set is due.
+let leadSweepOn = false;
+const leadSweep = setInterval(() => {
+  if (leadSweepOn) return;
+  leadSweepOn = true;
+  sweepLeads()
+    .catch((err) => logger.warn({ err }, "Lead sweep failed"))
+    .finally(() => { leadSweepOn = false; });
+}, 60 * 1000);
+leadSweep.unref();
 
 // Business HQ: every business's website checked at 06:00 Dubai time, plus
 // "Check now". One at a time: the checks call PageSpeed and RDAP, which rate-limit.

@@ -10,9 +10,9 @@ import { getBoard } from "./workflow-board.js";
  * deal's agent. Each deal, listing and kind is told once — a price drop once
  * for each new price — so a run every ten minutes never repeats itself.
  *
- * Only listings live on a portal: those every agent may offer (the rule for
- * offering a colleague's listing). A unit already offered to the deal is never
- * a match. Nothing is sent from here: the caller pushes what this returns.
+ * Only listings live on a portal, and only the deal's agent's own (26 Dec 2026:
+ * an agent sees only their own property; a business admin every one). A unit
+ * already offered to the deal is never a match. Nothing is sent from here: the caller pushes what this returns.
  *
  * Spec: docs/superpowers/specs/2026-12-16-listing-plus-design.md
  */
@@ -38,16 +38,19 @@ type Fresh = {
   title: string | null;
   updated_at: Date;
   dropped: boolean;
+  agent_employee_id: string | null;
+  created_by_employee_id: string | null;
 };
 
 const SEES_ALL = { employeeId: null, seesAll: true } as const;
 const aed = (n: number) => `AED ${Math.round(n).toLocaleString("en-US")}`;
 
 export async function takeMatchAlerts(organizationId: string, timezone: string): Promise<MatchAlertDue[]> {
-  const fresh = await withTenant(organizationId, async () => {
+  const { fresh, admins } = await withTenant(organizationId, async () => {
     const { rows } = await getPool().query<Fresh>(
       `select u.id, u.purpose, u.price_aed::text as price_aed, u.price_before_drop_aed::text as price_before_drop_aed,
               u.property_type, u.bedrooms, u.building, u.sub_community, u.community, u.title, u.updated_at,
+              u.agent_employee_id, u.created_by_employee_id,
               (u.price_dropped_at > now() - interval '1 day' and u.price_aed < u.price_before_drop_aed) as dropped
          from property_units u
         where u.organization_id = $1 and u.closed_at is null and u.purpose is not null
@@ -56,7 +59,8 @@ export async function takeMatchAlerts(organizationId: string, timezone: string):
                or (u.price_dropped_at > now() - interval '1 day' and u.price_aed < u.price_before_drop_aed))`,
       [organizationId]
     );
-    return rows;
+    const { rows: admin } = await getPool().query<{ id: string }>(`select id from employees where organization_id = $1 and is_business_admin`, [organizationId]);
+    return { fresh: rows, admins: new Set(admin.map((a) => String(a.id))) };
   });
   if (fresh.length === 0) return [];
 
@@ -93,7 +97,12 @@ export async function takeMatchAlerts(organizationId: string, timezone: string):
       unitIds: deal.unitIds,
     };
     if (!hasWants(wants)) continue;
-    for (const m of matchUnits(wants, candidates)) {
+    const agentId = deal.agent.id;
+    const theirs = candidates.filter((c) => {
+      const f = byId.get(c.unitId)!;
+      return admins.has(agentId) || f.agent_employee_id === agentId || f.created_by_employee_id === agentId;
+    });
+    for (const m of matchUnits(wants, theirs)) {
       const f = byId.get(m.candidate.unitId)!;
       const kind = f.dropped ? "price_drop" : "new";
       // A new listing is told once whatever its price; a drop once for each new price.

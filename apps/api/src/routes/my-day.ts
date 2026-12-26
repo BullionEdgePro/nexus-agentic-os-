@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { workflowFor } from "@nexus/shared";
 import {
   listTasks,
   listBookings,
@@ -89,6 +90,8 @@ myDayRoute.get("/day", async (c) => {
 
   // ---- the nudges -----------------------------------------------------
   const nudges: Nudge[] = [];
+  // Real estate has no My clients (26 Dec 2026): the same page is their link and hours.
+  const linkPage = workflowFor(organization.slug) !== null ? "My link and hours" : "My clients";
 
   if (!employee.whatsappNumber) {
     // The quietest failure on the platform: their link works, brings people in,
@@ -98,7 +101,7 @@ myDayRoute.get("/day", async (c) => {
       severity: "warn",
       text:
         "You have no WhatsApp number on file, so customers who come through your link " +
-        "cannot be handed to you. Set it on My clients — the field is on the same panel " +
+        `cannot be handed to you. Set it on ${linkPage} — the field is on the same panel ` +
         "that explains it.",
       href: "/deck/my-clients",
     });
@@ -110,7 +113,7 @@ myDayRoute.get("/day", async (c) => {
       severity: "info",
       text:
         "Nobody has come through your link yet. It only works where people can see it — a bio, a signature, " +
-        "a story. Copy it from My clients.",
+        `a story. Copy it from ${linkPage}.`,
       href: "/deck/my-clients",
     });
   }

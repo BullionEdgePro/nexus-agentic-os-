@@ -35,7 +35,8 @@ import { getMyLink, readableError, updateMe, type MyLink } from "@/lib/api";
  * see — no record, no answer while they sleep, nothing to hand over when they
  * leave, and no way to know which post worked.
  */
-export function MyLinkPanel() {
+/** `book`: false for real estate (26 Dec 2026), whose people are on Leads. */
+export function MyLinkPanel({ book = true }: { book?: boolean } = {}) {
   const [link, setLink] = useState<MyLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -61,7 +62,7 @@ export function MyLinkPanel() {
           <p className="lnk-what">
             Put this on your Instagram, TikTok, LinkedIn, email signature — anywhere you already send
             people. Whoever taps it messages the company number, the assistant answers them and
-            passes them straight to your WhatsApp, and they land in <strong>your</strong> client book
+            passes them straight to your WhatsApp, and they land in <strong>your</strong> {book ? "client book" : "Leads"}{" "}
             at the same moment.
           </p>
 

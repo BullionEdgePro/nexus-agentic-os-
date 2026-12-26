@@ -28,6 +28,9 @@ import { BusinessBrand } from "./business-brand";
  * the most leads. Admins see the whole business, leaders their team, staff
  * their own. Our own words; REM's layout. Audit:
  * docs/superpowers/specs/2026-12-17-rem-dashboard-audit.md
+ *
+ * Not drawn since 26 Dec 2026: the owner asked for a simpler one
+ * (sales-dashboard.tsx), which shares the small parts below.
  */
 
 // ---- formatting ------------------------------------------------------------------------
@@ -224,7 +227,7 @@ function TrendChart({ weeks, weeklyGoal }: { weeks: Dashboard["trajectory"]; wee
 
 // ---- goals --------------------------------------------------------------------------------
 
-function GoalsForm({ goals, onSave, onCancel }: { goals: LeadGoals; onSave: (g: Record<keyof LeadGoals, string>) => Promise<void>; onCancel: () => void }) {
+export function GoalsForm({ goals, onSave, onCancel }: { goals: LeadGoals; onSave: (g: Record<keyof LeadGoals, string>) => Promise<void>; onCancel: () => void }) {
   const [v, setV] = useState({
     newLeads: goals.newLeads?.toString() ?? "",
     closedLeads: goals.closedLeads?.toString() ?? "",

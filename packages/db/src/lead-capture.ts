@@ -18,7 +18,7 @@ import {
   type LeadMode,
   type RotationSeat,
 } from "@nexus/shared";
-import { jsonForDb, LEAD_STATUSES, leadStatus, type LeadReport, type LeadStatusChange, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
+import { emptyLeadTotals, jsonForDb, leadStatus, statusesFor, type LeadOrigin, type LeadReport, type LeadStatusChange, type LeadStatusKey, type LeadTotal } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { listServices, openFile } from "./client-desk.js";
 import { contactServedBy } from "./contacts.js";
@@ -220,7 +220,7 @@ export async function captureLead(
   });
 }
 
-type Extra = {
+export type LeadExtra = {
   /** Whose lead it is, when the lead itself says so: the listing's agent, or the agent it was sent to on Bayut. */
   preferred: string | null;
   externalId: string | null;
@@ -240,7 +240,7 @@ type Extra = {
    */
   viaForm?: { jurisPrime: boolean };
 };
-const NO_EXTRA: Extra = { preferred: null, externalId: null, unitId: null, channel: null };
+export const NO_EXTRA: LeadExtra = { preferred: null, externalId: null, unitId: null, channel: null };
 
 /**
  * One lead into a rule (form): the customer found or made, the agent chosen —
@@ -249,7 +249,7 @@ const NO_EXTRA: Extra = { preferred: null, externalId: null, unitId: null, chann
  * rule — and the lead kept. Null when `externalId` was kept already.
  * The caller runs it inside withTenant.
  */
-async function recordLead(organizationId: string, f: LeadFormView, input: LeadInput, extra: Extra): Promise<Captured | null> {
+export async function recordLead(organizationId: string, f: LeadFormView, input: LeadInput, extra: LeadExtra): Promise<Captured | null> {
     // One customer at a time (QA 16 Dec): two posts of the same lead at once found no customer and both made one.
     await getPool().query(`select pg_advisory_xact_lock(hashtext($1))`, [`lead:${organizationId}:${input.phone ?? input.email}`]);
     if (extra.externalId) {
@@ -551,11 +551,43 @@ export async function captureBayutEnquiries(organizationId: string, enquiries: B
   });
 }
 
-/** A lead's AED: what someone typed (or cleared), else its listing's price (REM polish, 17 Dec 2026). */
-const LEAD_AMOUNT = `case when l.amount_set then l.amount_aed else coalesce(l.amount_aed, u.price_aed) end`;
+/** Who did it, by name, for a lead's history: the staff member, else the admin (26 Dec 2026). */
+export async function actorName(organizationId: string, by: Actor): Promise<string> {
+  const [employeeId, adminId] = actorIds(by);
+  const { rows } = await getPool().query<{ name: string | null }>(
+    `select coalesce((select full_name from employees where organization_id = $1 and id = $2::uuid),
+                     (select coalesce(nullif(trim(full_name), ''), 'Admin') from admins where id = $3::uuid)) as name`,
+    [organizationId, employeeId, adminId]
+  );
+  return rows[0]?.name ?? "Admin";
+}
 
-const LEAD_SELECT = `
-  select l.id, f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
+export type LeadNoteFields = { kind: "comment" | "status" | "given" | "added"; body?: string | null; from?: string | null; to?: string | null; sub?: string | null };
+
+/** One line in a lead's history. The caller runs it inside withTenant, after checking the lead is theirs to change. */
+export async function noteLead(organizationId: string, leadId: string, by: Actor, n: LeadNoteFields): Promise<void> {
+  const [employeeId, adminId] = actorIds(by);
+  await getPool().query(
+    `insert into lead_notes (organization_id, lead_id, employee_id, admin_id, author, kind, body, from_status, to_status, sub_status)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [organizationId, leadId, employeeId, adminId, await actorName(organizationId, by), n.kind, n.body ?? null, n.from ?? null, n.to ?? null, n.sub ?? null]
+  );
+}
+
+/** A lead's AED: what someone typed (or cleared), else its listing's price (REM polish, 17 Dec 2026). */
+export const LEAD_AMOUNT = `case when l.amount_set then l.amount_aed else coalesce(l.amount_aed, u.price_aed) end`;
+
+/** What brought a lead (26 Dec 2026): a chat or an enquiry from a portal counts as that portal. */
+export const LEAD_ORIGIN = `case
+    when l.source ilike 'dubizzle%' then 'dubizzle'
+    when f.code = 'bayut' or l.source ilike 'bayut%' then 'bayut'
+    when f.code = 'chats' then 'chat'
+    when f.code = 'hand' then 'hand'
+    else 'form' end`;
+
+export const LEAD_SELECT = `
+  select l.id, ${LEAD_ORIGIN} as origin, l.from_history, l.follow_up_at, ln.author as note_author, ln.body as note_body, ln.created_at as note_at,
+         f.name as form_name, l.source, l.name, l.phone, l.email, l.message, l.contact_id, l.returning_customer, f.mode, f.agent_ids,
          l.channel, l.unit_id, coalesce(u.title, u.reference) as unit_title,
          l.assigned_employee_id, e.full_name as assigned_name, l.assigned_at, l.contacted_at, l.created_at,
          l.status, l.sub_status, l.temperature, ${LEAD_AMOUNT} as amount_aed, l.status_changed_at,
@@ -567,7 +599,10 @@ const LEAD_SELECT = `
     left join employees e on e.id = l.assigned_employee_id
     left join property_units u on u.id = l.unit_id and u.organization_id = l.organization_id
     left join desk_services ds on ds.id = l.service_id and ds.organization_id = l.organization_id
-    left join client_files cf on cf.id = l.file_id and cf.organization_id = l.organization_id`;
+    left join client_files cf on cf.id = l.file_id and cf.organization_id = l.organization_id
+    left join lateral (select n.author, n.body, n.created_at from lead_notes n
+                        where n.lead_id = l.id and n.body is not null and n.kind in ('comment', 'status') and (n.employee_id is not null or n.admin_id is not null)
+                        order by n.created_at desc limit 1) ln on true`;
 
 /** A JurisPrime lead's ad, consent and file, from a LEAD_SELECT row (22 Dec 2026). */
 function adSource(r: Record<string, any>): LeadAdSource {
@@ -595,7 +630,7 @@ function adSource(r: Record<string, any>): LeadAdSource {
  * is: showing them all to everyone put colleagues' Bayut leads on every staff
  * account (the owner, 26 Dec 2026).
  */
-const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
+export const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
                or l.assigned_employee_id = ${emp}::uuid
                or l.assigned_employee_id = any(${team}::uuid[])
                or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or ${emp}::uuid = any(f.agent_ids))))`;
@@ -624,7 +659,7 @@ export async function capturedLeadTotals(organizationId: string, viewer: Viewer,
         group by l.status`,
       [organizationId, viewer.seesAll, viewer.employeeId, viewer.team ?? []]
     );
-    const byStatus = Object.fromEntries(LEAD_STATUSES.map((s) => [s.key, { count: 0, amountAed: 0 }])) as Record<LeadStatusKey, LeadTotal>;
+    const byStatus = emptyLeadTotals();
     const all = { count: 0, amountAed: 0 };
     for (const r of rows) {
       const t = byStatus[leadStatus(r.status).key];
@@ -651,36 +686,44 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, opts
     // Only a JurisPrime business's leads say where they came from; every other business's list is as before.
     const { rows: org } = await getPool().query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
     const withAd = org[0] ? isJurisPrime(org[0].slug) : false;
-    return rows.map((r) => ({
-      ...(withAd ? { ad: adSource(r) } : {}),
-      id: String(r.id),
-      formName: r.form_name,
-      source: r.source,
-      name: r.name,
-      phone: r.phone,
-      email: r.email,
-      message: r.message,
-      contactId: r.contact_id ? String(r.contact_id) : null,
-      returningCustomer: r.returning_customer,
-      mode: r.mode,
-      assignedTo: r.assigned_employee_id ? { id: String(r.assigned_employee_id), name: r.assigned_name } : null,
-      assignedAt: iso(r.assigned_at),
-      contactedAt: iso(r.contacted_at),
-      createdAt: iso(r.created_at)!,
-      canTake:
-        r.assigned_employee_id === null &&
-        viewer.employeeId !== null &&
-        r.mode === "open" &&
-        ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)),
-      unit: r.unit_id ? { id: String(r.unit_id), title: r.unit_title ?? "" } : null,
-      channel: r.channel ?? null,
-      status: r.status,
-      subStatus: r.sub_status ?? null,
-      temperature: r.temperature ?? null,
-      amountAed: r.amount_aed == null ? null : Number(r.amount_aed),
-      statusChangedAt: iso(r.status_changed_at)!,
-    }));
+    return rows.map((r) => ({ ...(withAd ? { ad: adSource(r) } : {}), ...toLead(r, viewer) }));
   });
+}
+
+/** A LEAD_SELECT row as every screen gets it. */
+export function toLead(r: Record<string, any>, viewer: Viewer): CapturedLead {
+  return {
+    id: String(r.id),
+    formName: r.form_name,
+    source: r.source,
+    name: r.name,
+    phone: r.phone,
+    email: r.email,
+    message: r.message,
+    contactId: r.contact_id ? String(r.contact_id) : null,
+    returningCustomer: r.returning_customer,
+    mode: r.mode,
+    assignedTo: r.assigned_employee_id ? { id: String(r.assigned_employee_id), name: r.assigned_name } : null,
+    assignedAt: iso(r.assigned_at),
+    contactedAt: iso(r.contacted_at),
+    createdAt: iso(r.created_at)!,
+    canTake:
+      r.assigned_employee_id === null &&
+      viewer.employeeId !== null &&
+      r.mode === "open" &&
+      ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)),
+    unit: r.unit_id ? { id: String(r.unit_id), title: r.unit_title ?? "" } : null,
+    channel: r.channel ?? null,
+    status: r.status,
+    subStatus: r.sub_status ?? null,
+    temperature: r.temperature ?? null,
+    amountAed: r.amount_aed == null ? null : Number(r.amount_aed),
+    statusChangedAt: iso(r.status_changed_at)!,
+    origin: r.origin as LeadOrigin,
+    past: r.from_history === true,
+    followUpAt: iso(r.follow_up_at),
+    note: r.note_body ? { author: r.note_author, body: r.note_body, at: iso(r.note_at)! } : null,
+  };
 }
 
 /** Gives the lead (and a customer it brought in) to an agent. The caller runs it inside withTenant. */
@@ -709,7 +752,7 @@ async function give(organizationId: string, leadId: string, employeeId: string, 
 }
 
 /** Everyone can take it: the first in the form's pool to press wins. */
-export async function takeLead(organizationId: string, viewer: Viewer, leadId: string): Promise<boolean> {
+export async function takeLead(organizationId: string, viewer: Viewer, leadId: string, by?: Actor): Promise<boolean> {
   if (!viewer.employeeId || !UUID.test(leadId)) return false;
   return withTenant(organizationId, async () => {
     const { rows } = await getPool().query(
@@ -718,14 +761,20 @@ export async function takeLead(organizationId: string, viewer: Viewer, leadId: s
           and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids))`,
       [organizationId, leadId, viewer.employeeId]
     );
-    return rows.length > 0 && give(organizationId, leadId, viewer.employeeId!, true);
+    if (!rows.length || !(await give(organizationId, leadId, viewer.employeeId!, true))) return false;
+    if (by) await noteLead(organizationId, leadId, by, { kind: "given", body: "Took this lead" });
+    return true;
   });
 }
 
 /** An admin gives a lead to someone on the staff. */
-export async function assignLead(organizationId: string, leadId: string, employeeId: string): Promise<boolean> {
+export async function assignLead(organizationId: string, leadId: string, employeeId: string, by?: Actor): Promise<boolean> {
   if (!UUID.test(leadId) || !UUID.test(employeeId)) return false;
-  return withTenant(organizationId, () => give(organizationId, leadId, employeeId, false));
+  return withTenant(organizationId, async () => {
+    if (!(await give(organizationId, leadId, employeeId, false))) return false;
+    if (by) await noteLead(organizationId, leadId, by, { kind: "given", body: `Given to ${(await employeeName(organizationId, employeeId))?.name ?? "someone"}` });
+    return true;
+  });
 }
 
 /** Whether a lead is one this viewer can see as held (theirs, their team's, or any for an admin). REM rights, 16 Dec 2026. */
@@ -761,11 +810,13 @@ export async function markLeadContacted(organizationId: string, viewer: Viewer, 
 
 /**
  * Moves a lead (REM statuses, 16 Dec 2026): its holder or an admin sets the
- * status and sub-status, hot / warm / cold, or the AED amount. Only the fields
- * sent change. Any status but Un-contacted counts as contacted, so the
- * pass-on sweep leaves it alone.
+ * status and sub-status, hot / warm / cold, the AED amount or the day to follow
+ * up. Only the fields sent change. Any status but the first counts as
+ * contacted, so the pass-on sweep leaves it alone; a move with no new
+ * follow-up day clears the old one. With `by`, the move and its comment are
+ * kept in the lead's history (26 Dec 2026).
  */
-export async function setLeadStatus(organizationId: string, viewer: Viewer, leadId: string, change: LeadStatusChange): Promise<boolean> {
+export async function setLeadStatus(organizationId: string, viewer: Viewer, leadId: string, change: LeadStatusChange, by?: Actor): Promise<boolean> {
   if (!UUID.test(leadId)) return false;
   const sets: string[] = [];
   const args: unknown[] = [organizationId, leadId, viewer.seesAll, viewer.employeeId, viewer.team ?? []];
@@ -776,25 +827,36 @@ export async function setLeadStatus(organizationId: string, viewer: Viewer, lead
   if (change.status !== undefined) {
     const p = arg(change.status);
     sets.push(
-      `status_changed_at = case when status is distinct from ${p}::text then now() else status_changed_at end`,
+      `status_changed_at = case when l.status is distinct from ${p}::text then now() else l.status_changed_at end`,
       `status = ${p}::text`,
       `sub_status = ${arg(change.subStatus ?? null)}::text`,
-      `contacted_at = case when ${p}::text <> 'uncontacted' then coalesce(contacted_at, now()) else contacted_at end`
+      `contacted_at = case when ${p}::text <> 'uncontacted' then coalesce(l.contacted_at, now()) else l.contacted_at end`
     );
   }
   if (change.temperature !== undefined) sets.push(`temperature = ${arg(change.temperature)}::text`);
   if (change.amountAed !== undefined) sets.push(`amount_aed = ${arg(change.amountAed)}::numeric`, `amount_set = true`);
+  const followUp = change.followUpAt !== undefined ? change.followUpAt : change.status !== undefined ? null : undefined;
+  if (followUp !== undefined) sets.push(`follow_up_at = ${arg(followUp)}::timestamptz`, `follow_up_reminded_at = null`);
   if (!sets.length) return false;
   return withTenant(organizationId, async () => {
-    const { rowCount } = await getPool().query(
-      `update captured_leads set ${sets.join(", ")}
-        where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid or assigned_employee_id = any($5::uuid[]))`,
+    const { rows } = await getPool().query<{ was: string; was_sub: string | null }>(
+      `with old as (select id, status, sub_status from captured_leads
+                     where organization_id = $1 and id = $2 and ($3::boolean or assigned_employee_id = $4::uuid or assigned_employee_id = any($5::uuid[]))
+                       for update)
+       update captured_leads l set ${sets.join(", ")} from old where l.id = old.id
+       returning old.status as was, old.sub_status as was_sub`,
       args
     );
-    return (rowCount ?? 0) > 0;
+    if (!rows[0]) return false;
+    const moved = change.status !== undefined && (change.status !== rows[0].was || (change.subStatus ?? null) !== rows[0].was_sub);
+    if (by && (moved || change.comment)) {
+      await noteLead(organizationId, leadId, by, moved
+        ? { kind: "status", body: change.comment, from: rows[0].was, to: change.status, sub: change.subStatus }
+        : { kind: "comment", body: change.comment });
+    }
+    return true;
   });
 }
-
 
 /**
  * REM's lead reports (16 Dec 2026): how many leads sit in each status, their
@@ -818,7 +880,8 @@ export async function leadReport(organizationId: string, viewer: Viewer, days: n
       args
     );
     const found = new Map(status.rows.map((r) => [r.status as string, r]));
-    const byStatus = LEAD_STATUSES.map((s) => {
+    const { rows: org } = await pool.query<{ slug: string }>(`select slug from organizations where id = $1`, [organizationId]);
+    const byStatus = statusesFor(org[0]?.slug).map((s) => {
       const r = found.get(s.key);
       return { status: s.key, leads: r ? r.leads : 0, amountAed: r ? Number(r.amount) : 0, avgHours: r ? Math.round(Number(r.hours) * 10) / 10 : 0 };
     });

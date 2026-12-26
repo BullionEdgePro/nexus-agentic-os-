@@ -1,6 +1,6 @@
 /**
- * The listing finder (16 Dec 2026): every listing live on Bayut or dubizzle,
- * filtered by rent or sale, type, area, price, bedrooms and size, shown as a
+ * The listing finder (16 Dec 2026): the listings live on Bayut or dubizzle this
+ * viewer may see, filtered by rent or sale, type, area, price, bedrooms and size, shown as a
  * list, as photo cards, or grouped by area with a map link.
  * Spec: docs/superpowers/specs/2026-12-16-listing-finder-design.md
  */
@@ -63,4 +63,12 @@ test("the finder shows its filters and the three views", () => {
   for (const s of ["Rent", "Sale", "Any type", "Any area", "Price from", "Price up to", "Bedrooms from", "Size from", "List", "Photo cards", "Areas", "Newest first"]) {
     assert.ok(html.includes(s), `missing ${s}`);
   }
+});
+
+test("on the Sale and Rent tabs only those show, and the rent-or-sale choice is gone (26 Dec 2026)", () => {
+  const sale = renderToStaticMarkup(createElement(LiveListingsSection, { listings: LIST, cardHref: (id) => `/c/${id}`, purpose: "sale" }));
+  assert.deepEqual([...sale.matchAll(/href="\/c\/(\w)"/g)].map((m) => m[1]), ["c"]);
+  assert.doesNotMatch(sale, /Rent and sale|For sale</);
+  const rent = renderToStaticMarkup(createElement(LiveListingsSection, { listings: LIST, cardHref: (id) => `/c/${id}`, purpose: "rent" }));
+  assert.match(rent, /3 listings/);
 });

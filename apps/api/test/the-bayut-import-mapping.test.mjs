@@ -69,6 +69,8 @@ test("a rent listing: every field the card takes", () => {
     permitStatus: "approved",
     photos: ["https://assets.bayut.com/listing-images/a.jpg", "https://assets.bayut.com/listing-images/b.jpg"],
     updatedAt: "2026-12-04T09:00:00.000Z",
+    completion: null,
+    offPlan: false,
     v: 2,
   });
 });
@@ -213,4 +215,14 @@ test("bayutPermitWords: Bayut's permit status in plain words", () => {
 test("the import version is 2 or more: cards saved before it are copied again once", () => {
   assert.ok(BAYUT_IMPORT_VERSION >= 2);
   assert.equal(fromBayutListing(listing()).box.v, BAYUT_IMPORT_VERSION);
+});
+
+test("off-plan is what Bayut marks as not completed (26 Dec 2026)", () => {
+  const box = (over) => fromBayutListing(listing(over)).box;
+  assert.equal(box({ completion_status: "completed" }).offPlan, false);
+  assert.deepEqual([box({ completion_status: "under-construction" }).offPlan, box({ completion_status: "under-construction" }).completion], [true, "under-construction"]);
+  assert.equal(box({ completion_status: "Under Construction" }).offPlan, true);
+  assert.equal(box({ completion_status: null, offplan_details: { sale_type: "resale" } }).offPlan, true);
+  assert.equal(box({ completion_status: "completed", offplan_details: { sale_type: "new" } }).offPlan, false, "the status is asked first");
+  assert.equal(box({ offplan_details: { sale_type: null } }).offPlan, false);
 });

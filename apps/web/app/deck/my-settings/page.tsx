@@ -17,6 +17,8 @@ import "./my-settings.css";
 import "../phone-alerts.css";
 import { PageLoading, LoadFailed } from "@/app/kit/load-states";
 import "../../kit/load-states.css";
+import { workflowFor } from "@nexus/shared";
+import { useVisibleBusinesses } from "@/lib/business-tabs";
 import { PhoneAlerts } from "../phone-alerts";
 import { PageHead } from "@/app/kit/page-head";
 
@@ -345,6 +347,24 @@ function SocialCard() {
 /* -------------------------------------------------------------- connections */
 
 function ConnectionsCard() {
+  // Real estate keeps its people on Leads (26 Dec 2026); that page is their link and hours.
+  const { mySlug } = useVisibleBusinesses();
+  if (mySlug && workflowFor(mySlug) !== null) {
+    return (
+      <section className="set-card">
+        <div className="set-card-head">
+          <h2>Your link, number and hours</h2>
+          <span className="set-sub">The link and QR code that hand customers to you, the number you send from, and when you work.</span>
+        </div>
+        <a className="set-btn ghost set-link" href="/deck/my-clients">
+          Open my link and hours
+        </a>
+        <a className="set-btn ghost set-link" href="/deck/connections">
+          Open Connections
+        </a>
+      </section>
+    );
+  }
   return (
     <section className="set-card">
       <div className="set-card-head">

@@ -1,4 +1,4 @@
-import { portalProblems, websiteShows, type OffPlanProject, type WebsiteSettingsFields } from "@nexus/shared";
+import { offPlanOnWebsite, portalProblems, publicOffPlan, websiteShows, type PublicOffPlan, type WebsiteSettingsFields } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { createLeadForm } from "./lead-capture.js";
 import { listOffPlan } from "./offplan.js";
@@ -9,7 +9,8 @@ import { unitsWhere, type Actor, type Viewer } from "./workflow-board.js";
  * The agency website (16 Dec 2026, migration 132). Off until an admin switches
  * it on. What goes public: units that pass Bayut's advert checks and are not
  * pocket listings (never the owner, the building's unit number, the notes or
- * the reference), and off-plan projects still selling (never the team notes).
+ * the reference), and off-plan projects still selling and switched on for the
+ * website (never the team notes, the project page link or the reference).
  */
 const EVERYONE: Viewer = { employeeId: null, seesAll: true };
 const SLUG = /^[a-z0-9-]{1,60}$/;
@@ -34,8 +35,9 @@ export type WebsiteListing = {
   photoIds: string[];
   agent: { name: string; brn: string; whatsapp: string | null };
   permitNumber: string;
+  /** Bayut has it as not completed yet (26 Dec 2026). */
+  offPlan: boolean;
 };
-export type PublicOffPlan = Omit<OffPlanProject, "notes">;
 export type PublicWebsite = {
   businessName: string;
   headline: string | null;
@@ -140,6 +142,11 @@ export async function publicWebsite(slug: string): Promise<PublicWebsite | null>
       ? await getPool().query(`select id, full_name, brn, whatsapp_number from employees where organization_id = $1 and id = any($2::uuid[])`, [organizationId, agentIds])
       : { rows: [] as Record<string, unknown>[] };
     const agentOf = new Map(agents.map((a) => [String(a.id), a]));
+    const { rows: unbuilt } = await getPool().query(
+      `select id from property_units where organization_id = $1 and id = any($2::uuid[]) and purpose = 'sale' and bayut_import ->> 'offPlan' = 'true'`,
+      [organizationId, shown.map((s) => s.unit.id)]
+    );
+    const isOffPlan = new Set(unbuilt.map((r) => String(r.id)));
     const listings: WebsiteListing[] = [];
     for (const { unit } of shown) {
       const a = agentOf.get(unit.agent!.id);
@@ -161,11 +168,14 @@ export async function publicWebsite(slug: string): Promise<PublicWebsite | null>
         photoIds: unit.photos.map((p) => p.id),
         agent: { name: String(a.full_name), brn: String(a.brn), whatsapp: waDigits((a.whatsapp_number as string | null) ?? null) },
         permitNumber: unit.permitNumber!,
+        offPlan: isOffPlan.has(unit.id),
       });
     }
+    // Newest first: the website is not told when a project was added, so it keeps this order.
     const offPlan = (await listOffPlan(organizationId))
-      .filter((p) => p.status === "launching" || p.status === "selling")
-      .map(({ notes: _notes, ...p }) => p);
+      .filter(offPlanOnWebsite)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(publicOffPlan);
     return {
       businessName: String(org.name),
       headline: org.headline ?? null,
@@ -204,4 +214,12 @@ export async function websiteUnitTitle(slug: string, unitId: string): Promise<st
     const [found] = await shownUnits(String(org.id), org.timezone, unitId);
     return found?.unit.title ?? null;
   });
+}
+
+/** Which off-plan project an enquiry is about, by name, only if the site shows it (26 Dec 2026). */
+export async function websiteProjectName(slug: string, projectId: string): Promise<string | null> {
+  if (!UUID.test(projectId)) return null;
+  const org = await siteOrg(slug);
+  if (!org) return null;
+  return (await listOffPlan(String(org.id))).filter(offPlanOnWebsite).find((p) => p.id === projectId.toLowerCase())?.name ?? null;
 }

@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 import { BUSINESSES_WITH_DESK, BUSINESSES_WITH_WORKFLOW, type BusinessSlug } from "@nexus/shared";
 import { TENANTS } from "@/lib/tenants";
 import { viewingAs } from "@/lib/api";
-import { RemDashboard } from "./rem-dashboard";
+import { SalesDashboard } from "./sales-dashboard";
 import { DeskDashboard } from "./desk-dashboard";
 import { ChatDashboard } from "./chat-dashboard";
 import { BusinessLogo } from "./business-brand";
 import { setFocusBusiness } from "@/lib/focus-business";
 
 /**
- * The admin home's dashboards (19 Dec 2026): SFS keeps REM's leads dashboard,
+ * The admin home's dashboards (19 Dec 2026): SFS has the simple listings and leads dashboard,
  * Juris Prime and Juris Prime Legal get theirs from the Client Desk. One switch
  * picks the business; the choice rides in the address (?dashboard=juris-prime)
  * so a link or a reload opens the same one. Every other business (Zipicka, ABR)
@@ -80,7 +80,7 @@ export function BusinessDashboards({ picked }: { picked: string | null }) {
       ) : CHAT_DASHBOARD_BUSINESSES.includes(slug) ? (
         <ChatDashboard key={slug} slug={slug as BusinessSlug} />
       ) : (
-        <RemDashboard key={slug} slug={slug as BusinessSlug} />
+        <SalesDashboard key={slug} slug={slug as BusinessSlug} />
       )}
     </>
   );

@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { FromBayutSection, bayutPortalsOn, bayutStatusLine } from "@/app/deck/workflow/board/from-bayut-section";
 import { WorkflowCard } from "@/app/deck/workflow/board/board-card";
 import { BayutListingsView, connectionLine } from "@/app/deck/bayut/view";
-import { bayutCounts, bayutRows, canTakeOff, rowMatches } from "@/lib/workflow/bayut-listings";
+import { bayutCounts, bayutRows, canTakeOff, notLiveRows, notLiveWhy, otherTabFromSearch, rowMatches, tabAddress } from "@/lib/workflow/bayut-listings";
 import { NAV, NAV_GROUPS } from "@/lib/nav";
 import { checkBayutNow, getBayutStatus, setBayutImportOn, takeOffBayut } from "@/lib/api";
 import { offeredElsewhere } from "@/lib/workflow/own-listings";
@@ -60,6 +60,13 @@ const SETTINGS = {
   bayut: { saved: true, agencyName: "Sfs International Real Estate", tokenEnding: "0c4a", checkedAt: "2026-12-04T14:48:00.000Z", checkError: null, users: [], links: [] },
   bayutImport: { on: true, ranAt: "2026-12-05T08:00:00.000Z", cards: 1 },
 };
+// What the server gives as live for these cards; the page is one of tabs since 26 Dec 2026.
+const liveOf = (u, over) => ({
+  unitId: u.id, canOpen: true, source: u.bayutImport ? "bayut" : "nexus", title: u.title, reference: u.bayutImport?.bayutReference ?? "SFS-D3", propertyType: u.propertyType,
+  bedrooms: u.bedrooms, bathrooms: u.bathrooms, sizeSqft: u.sizeSqft, purpose: u.purpose, priceAed: u.priceAed, place: u.building, community: u.community,
+  agentName: u.agent?.name ?? null, permitNumber: u.permitNumber, onBayut: true, onDubizzle: false, cover: null, updatedAt: u.updatedAt, ...over,
+});
+const LIVE = [liveOf(MADE), liveOf(UNIT)];
 const photoSrc = (unitId, photoId) => `/photos/${unitId}/${photoId}`;
 const noop = () => {};
 
@@ -135,10 +142,11 @@ test("search matches reference, building, agent and Bayut ref, every word, any c
 
 test("the page shows the connection, the switch, Check Bayut now, the counts and Take off on brought-in rows", () => {
   const html = render(BayutListingsView, {
+    slug: "sfs-international", live: LIVE, tab: "live", onTab: noop,
     settings: SETTINGS, board: BOARD, timezone: TZ, message: "", photoSrc,
     cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
   });
-  assert.match(html, /Connected to Sfs International Real Estate — token ending 0c4a/);
+  assert.match(html, /Connected to Sfs International Real Estate, token ending 0c4a/);
   assert.match(html, /Bring our Bayut listings onto the board/);
   assert.match(html, /1 card brought in from Bayut · last read/);
   assert.match(html, />Check Bayut now</);
@@ -153,16 +161,17 @@ test("without a token the page says so and offers no switch", () => {
   const s = { ...SETTINGS, bayut: { ...SETTINGS.bayut, saved: false, agencyName: null, tokenEnding: null, checkedAt: null } };
   assert.match(connectionLine(s, TZ), /not connected/);
   const html = render(BayutListingsView, {
-    settings: s, board: { ...BOARD, units: [] }, timezone: TZ, message: "", photoSrc,
+    slug: "sfs-international", live: LIVE, tab: "live", onTab: noop,
+    settings: s, board: { ...BOARD, units: [] }, live: [], timezone: TZ, message: "", photoSrc,
     cardHref: () => "", onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
   });
   assert.doesNotMatch(html, /Bring our Bayut listings onto the board/);
-  assert.match(html, /No Bayut listings on the board yet/);
+  assert.match(html, /Nothing is live on Bayut or dubizzle right now/);
+  assert.match(html, /^<p class="wf-board-portal-warn[^>]*>Bayut is not connected/, "a problem with the connection is the first thing on the page");
 });
 
 test("everyone at a business with a workflow has a Bayut door in the Real estate section", () => {
   const door = NAV.find((n) => n.href === "/deck/bayut");
-  assert.equal(door?.label, "Bayut / dubizzle", "renamed 8 Dec 2026");
   assert.equal(door?.operatorOnly, undefined, "staff use the page too (5 Dec 2026)");
   assert.equal(door?.needsWorkflow, true, "only where there is a board: SFS");
   assert.ok(NAV_GROUPS.find((g) => g.title === "Real estate management")?.hrefs.includes("/deck/bayut"));
@@ -210,7 +219,8 @@ const STAFF_BOARD = { ...BOARD, viewer: { employeeId: "e1", seesAll: false }, un
 
 test("staff see their own Bayut listings, Check Bayut now and Take off; the switch is an admin's", () => {
   const html = render(BayutListingsView, {
-    settings: STAFF_STATUS, board: STAFF_BOARD, timezone: TZ, message: "", photoSrc, canSwitch: false,
+    slug: "sfs-international", live: LIVE, tab: "live", onTab: noop,
+    settings: STAFF_STATUS, board: STAFF_BOARD, live: [liveOf(UNIT)], timezone: TZ, message: "", photoSrc, canSwitch: false,
     cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
   });
   assert.match(html, /Connected to Sfs International Real Estate/);
@@ -237,6 +247,83 @@ test("a deal says how many of its offered units are listed by another agent", ()
   assert.match(detail, /listed by another agent/);
 });
 
+// --- My properties, 26 Dec 2026 -------------------------------------------------
+
+const page = (over) =>
+  render(BayutListingsView, {
+    slug: "sfs-international", settings: SETTINGS, board: BOARD, live: LIVE, tab: "live", onTab: noop, timezone: TZ, message: "", photoSrc,
+    cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true, ...over,
+  });
+
+test("the tabs: Add property, All live, Sale, Rent and Not live, with counts; the Bayut part is folded below", () => {
+  const html = page({ live: [liveOf(MADE, { purpose: "sale" }), liveOf(UNIT)] });
+  const tabs = [...html.matchAll(/role="tab" aria-selected="(\w+)"[^>]*>(.*?)<\/button>/g)].map((m) => [m[2].replace(/<[^>]+>/g, "").trim(), m[1]]);
+  assert.deepEqual(tabs, [["+ Add property", "false"], ["All live 2", "true"], ["Sale 1", "false"], ["Rent 1", "false"], ["Not live 1", "false"]]);
+  assert.match(html, /<details class="[^"]*mp-bayut">/, "closed until opened");
+  assert.ok(html.indexOf("Check Bayut now") > html.indexOf("Open card"), "the connection comes after the listings");
+  assert.match(html, /Open Profolio/);
+  assert.match(html, /Profolio listings/);
+});
+
+test("Not live holds every card that is not live, one never sent too, refused first, each with its reason", () => {
+  const refused = { ...PLAIN, id: "u4", reference: "Z refused", portals: { ...OFF, bayut: { ...ROW, wanted: true, state: "refused", message: "Too many photos" } } };
+  const draft = { ...UNIT, id: "u5", reference: "A draft", bayutImport: { ...BOX, portals: { bayut: "draft", dubizzle: null } } };
+  const board = { ...BOARD, units: [PLAIN, draft, MADE, UNIT, refused] };
+  const rows = notLiveRows(board, LIVE, photoSrc);
+  assert.deepEqual(rows.map((r) => r.unit.id), ["u4", "u5", "u3"]);
+  assert.match(notLiveWhy(rows[0]), /^Bayut refused it: Too many photos/);
+  assert.equal(notLiveWhy(rows[1]), "Still a draft on Bayut.");
+  assert.equal(notLiveWhy(rows[2]), "Not sent to Bayut yet. Open the card to finish it.");
+  const html = page({ board, tab: "off" });
+  assert.match(html, /Bayut: Refused/);
+  assert.match(html, /Not on Bayut yet/);
+  assert.equal((html.match(/>Take off Bayut</g) ?? []).length, 1, "a draft on Bayut can still be taken off");
+  assert.equal((html.match(/>Open card</g) ?? []).length, 3);
+});
+
+test("why it is not live: gone, off, waiting, pocket, taken off by Bayut, switched on", () => {
+  const why = (unit) => notLiveWhy(notLiveRows({ ...BOARD, units: [unit] }, [], photoSrc)[0]);
+  const made = (row, over) => ({ ...PLAIN, portals: { ...OFF, bayut: { ...ROW, ...row } }, ...over });
+  assert.equal(why({ ...UNIT, bayutImport: { ...BOX, gone: true } }), "It is no longer on Bayut.");
+  assert.equal(why({ ...UNIT, bayutImport: { ...BOX, portals: { bayut: "inactive", dubizzle: null } } }), "Switched off on Bayut.");
+  assert.equal(why(made({ wanted: true, state: "pending" })), "Sent. Waiting for Bayut to publish it.");
+  assert.equal(why(made({ state: "unpublished", message: "Bayut took it off on 5 Dec" })), "Bayut took it off on 5 Dec.");
+  assert.equal(why(made({ state: "unpublished" })), "Taken off Bayut.");
+  assert.equal(why(made({ wanted: true })), "Switched on for Bayut, not sent yet. Open the card to see what is missing.");
+  assert.equal(why(made({}, { pocket: { on: true, since: null, shares: [] } })), "Pocket listing: kept off Bayut and dubizzle.");
+});
+
+test("an admin has an Agent filter with counts and sees whose each listing is; an agent has neither", () => {
+  const admin = page({});
+  assert.match(admin, /<option value="" selected="">All agents \(2\)<\/option>/);
+  assert.match(admin, />Aisha Khan \(1\)<\/option>/);
+  assert.match(admin, />Rida Komal \(1\)<\/option>/);
+  assert.match(admin, /Listed by Aisha Khan/);
+  const agent = page({ board: STAFF_BOARD, live: [liveOf(UNIT)], settings: STAFF_STATUS, canSwitch: false });
+  assert.doesNotMatch(agent, /All agents|Listed by/);
+  assert.match(agent, />Take off Bayut</);
+});
+
+test("Add property opens the board's own Add a unit form right here", () => {
+  const html = page({ tab: "add" });
+  assert.match(html, /Find the owner/);
+  assert.doesNotMatch(html, /Open card/);
+});
+
+test("the tab lives in the address, and the old links still work", () => {
+  const at = { pathname: "/deck/bayut", search: "?business=sfs-international&purpose=sale", hash: "" };
+  assert.equal(tabAddress(at, "off"), "/deck/bayut?business=sfs-international&tab=off");
+  assert.equal(tabAddress(at, "rent"), "/deck/bayut?business=sfs-international&purpose=rent");
+  assert.equal(tabAddress(at, "live"), "/deck/bayut?business=sfs-international");
+  assert.equal(tabAddress({ ...at, search: "?tab=off" }, "add"), "/deck/bayut?tab=add");
+  assert.equal(otherTabFromSearch("?tab=off"), "off");
+  assert.equal(otherTabFromSearch("?tab=add"), "add");
+  assert.equal(otherTabFromSearch("?tab=x&purpose=sale"), null);
+  const src = readFileSync(new URL("../app/deck/bayut/page.tsx", import.meta.url), "utf8");
+  assert.match(src, /purposeFromSearch\(window\.location\.search\)/);
+  assert.match(src, /dispatchEvent\(new Event\("nexus:address"\)\)/);
+});
+
 // --- Display fixes, 6 Dec 2026 ------------------------------------------------
 
 const ODD = { ...UNIT, bayutImport: { ...BOX, permitStatus: "partially_invalid" } };
@@ -249,6 +336,7 @@ test("the permit is in plain words on the card's From Bayut box, never Bayut's r
 
 test("the permit is in plain words on the Bayut page's rows too", () => {
   const html = render(BayutListingsView, {
+    slug: "sfs-international", live: LIVE, tab: "live", onTab: noop,
     settings: SETTINGS, board: { ...BOARD, units: [MADE, ODD, PLAIN] }, timezone: TZ, message: "", photoSrc,
     cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
   });

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SiteListings, MortgageCalculator, siteListingsShown } from "@/app/site/[slug]/site-view";
+import { SiteListings, SiteOffPlanSection, MortgageCalculator, siteListingsShown } from "@/app/site/[slug]/site-view";
 import { WebsiteSettingsCard } from "@/app/deck/website/website-card";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -72,4 +72,27 @@ test("an agency with nothing listed yet says so, never \"0 of 0\"", () => {
   const view = read("../app/site/[slug]/site-view.tsx");
   assert.match(view, /site\.listings\.length === 0 \?/);
   assert.match(view, /New properties are coming soon/);
+});
+
+test("off-plan projects on the website: the same search and cards, 24 at a time, an Enquire button (26 Dec 2026)", () => {
+  const project = (i) => ({
+    id: `p${i}`, name: `Project ${i}`, developer: "Emaar", area: "Dubai South", locationText: null, handover: null, startingPriceAed: 900000, bedrooms: "1-3", status: "selling",
+    plan: null, brochureUrl: null, propertyTypes: ["apartment"], coverUrl: null, percentComplete: null, sizeFromSqft: null,
+  });
+  const draw = (over) => renderToStaticMarkup(createElement(SiteOffPlanSection, { first: Array.from({ length: 24 }, (_, i) => project(i)), total: 24, slug: "s", apiUrl: "", onEnquire() {}, ...over }));
+  const html = draw({});
+  for (const s of ["Off-plan projects", "Project 0", "by Emaar", "To be announced", "Plan on request", ">Enquire<", "24 projects"]) assert.ok(html.includes(s), `missing ${s}`);
+  assert.doesNotMatch(html, /with sold out/, "the website never has sold-out ones to pick");
+  assert.match(draw({ total: 300 }), /Loading all 300 projects/);
+  assert.doesNotMatch(draw({ onEnquire: null }), />Enquire</);
+  const more = draw({ first: Array.from({ length: 30 }, (_, i) => project(i)), total: 30 });
+  assert.ok(more.includes("Show 6 more") && !more.includes("Project 24<"));
+  const view = read("../app/site/[slug]/site-view.tsx");
+  assert.match(view, /projectId: about\?\.projectId/);
+});
+
+test("the agency's own off-plan units have their own tab and tag (26 Dec 2026)", () => {
+  const all = [unit(), unit({ id: "u2", offPlan: true })];
+  assert.deepEqual(siteListingsShown(all, { purpose: "off-plan", minBeds: 0, maxPriceAed: null, q: "" }).map((u) => u.id), ["u2"]);
+  assert.ok(renderToStaticMarkup(createElement(SiteListings, { listings: [all[1]], slug: "s", apiUrl: "", onEnquire() {} })).includes(">Off-plan<"));
 });

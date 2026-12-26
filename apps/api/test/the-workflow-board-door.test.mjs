@@ -71,6 +71,7 @@ mock.module("@nexus/db", {
     moveDeal: stub("moveDeal"),
     closeDeal: stub("closeDeal"),
     linkUnit: stub("linkUnit"),
+    staffAccess: async () => ({ permissions: [], ledTeamMemberIds: [] }),
     unlinkUnit: stub("unlinkUnit"),
     cardHistory: stub("cardHistory"),
     // Portal listings (7 Nov 2026), tested in the-portal-door.test.mjs.

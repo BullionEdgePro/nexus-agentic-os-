@@ -52,15 +52,12 @@
 .site-photo { position: relative; aspect-ratio: 4 / 3; background: linear-gradient(135deg, var(--s-pill), #cfe3f5); }
 .site-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .site-tag { position: absolute; top: 10px; left: 10px; background: var(--s-navy); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
-.site-offplan .site-tag { position: static; align-self: flex-start; margin-bottom: 8px; }
-.site-tag-gold { background: var(--s-gold); color: var(--s-navy); }
 .site-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .site-card h3 { margin: 0; font-size: 16px; line-height: 1.3; color: var(--s-ink); }
 .site-price { margin: 0; font-size: 19px; font-weight: 800; color: var(--s-blue); }
 .site-place { margin: 0; color: var(--s-slate); font-size: 13px; }
 .site-facts { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .site-facts span { font-size: 12px; font-weight: 600; color: var(--s-navy-2); background: var(--s-pill); padding: 3px 9px; border-radius: 999px; }
-.site-plan { margin: 6px 0 0; font-size: 13px; color: var(--s-ink); }
 .site-legal { margin: 8px 0 0; font-size: 11.5px; color: var(--s-slate); }
 .site-actions { margin-top: auto; padding-top: 12px; display: flex; gap: 8px; }
 

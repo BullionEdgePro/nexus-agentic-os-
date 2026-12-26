@@ -134,7 +134,9 @@ test("a range turned the wrong way round across two saves is refused in words", 
   assert.equal(ok.wantBedroomsMin, 3);
 });
 
-test("staff may offer a colleague's listing live on Bayut or dubizzle, not one that is not live", db, async () => {
+// Until 26 Dec 2026 anyone could offer a colleague's live listing, since everyone saw those. The owner:
+// an agent sees only their own property, so they are offered, and offer, only their own.
+test("staff may offer their own listings only, not a colleague's even when it is live; an admin any", db, async () => {
   const deal = await lib.createDeal(ORG, ACTOR, STAFF, { contactId: await contact(), purpose: "rent", budgetAed: 150000 });
   const liveOne = await unit();
   await owner.query(`insert into unit_portals (organization_id, unit_id, portal, wanted, remote_state, synced_at) values ($1, $2, 'dubizzle', true, 'live', now())`, [ORG, liveOne]);
@@ -146,10 +148,15 @@ test("staff may offer a colleague's listing live on Bayut or dubizzle, not one t
     [fromBayut, { bayutId: "9001", bayutReference: "SFS-1", portals: { bayut: "active", dubizzle: null }, gone: false }]
   );
 
-  const offered = await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, liveOne);
-  assert.deepEqual(offered.unitIds, [liveOne]);
-  assert.deepEqual((await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, fromBayut)).unitIds, [liveOne, fromBayut]);
-  assert.equal(await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, draftOne), null, "not live: out of reach, as before");
+  for (const theirs of [liveOne, fromBayut, draftOne]) assert.equal(await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, theirs), null);
+  const mine = await unit({ agent: ME });
+  assert.deepEqual((await lib.linkUnit(ORG, ACTOR, STAFF, deal.id, mine)).unitIds, [mine]);
+  const admin = { employeeId: null, seesAll: true };
+  assert.deepEqual((await lib.linkUnit(ORG, ACTOR, admin, deal.id, liveOne)).unitIds, [mine, liveOne]);
+  // A team leader: their team's live ones too, never a draft of theirs.
+  const leader = { ...STAFF, team: [COLLEAGUE] };
+  assert.deepEqual((await lib.linkUnit(ORG, ACTOR, leader, deal.id, fromBayut)).unitIds, [mine, liveOne, fromBayut]);
+  assert.equal(await lib.linkUnit(ORG, ACTOR, leader, deal.id, draftOne), null);
 });
 
 test("a made-up unit id is not found, never a server error", db, async () => {

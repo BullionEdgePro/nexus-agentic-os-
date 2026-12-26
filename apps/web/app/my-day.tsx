@@ -39,7 +39,8 @@ import "./my-day.css";
  * the diary and the client book beside them.
  */
 /** compact: under REM's dashboard, without the greeting and agenda it already shows. */
-export function MyDay({ compact = false }: { compact?: boolean } = {}) {
+/** `simple`: the real-estate home (26 Dec 2026): what to do today, without the board and the client book. */
+export function MyDay({ compact = false, simple = false }: { compact?: boolean; simple?: boolean } = {}) {
   const [day, setDay] = useState<MyDay | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -139,10 +140,10 @@ export function MyDay({ compact = false }: { compact?: boolean } = {}) {
             <small>Hand customers straight to you</small>
           </span>
         </a>
-        <a href="#log-lead" className="day-action" title="Won on your own phone">
+        <a href={simple ? "/deck/leads?add=1" : "#log-lead"} className="day-action" title="Won on your own phone">
           <Glyph d="M12 5v14M5 12h14" />
           <span>
-            <b>Log a lead</b>
+            <b>{simple ? "Add a lead" : "Log a lead"}</b>
             <small>Won on your own phone</small>
           </span>
         </a>
@@ -160,7 +161,7 @@ export function MyDay({ compact = false }: { compact?: boolean } = {}) {
       ) : null}
 
       {/* My board (25 Nov 2026): the person's own cards on the Workflow Board, even on a clear day. */}
-      <MyBoard />
+      {simple ? null : <MyBoard />}
 
       {clear ? null : (
         <div className="day-grid">
@@ -261,12 +262,12 @@ export function MyDay({ compact = false }: { compact?: boolean } = {}) {
               </section>
             ) : null}
 
-            <BookCard counts={counts} />
+            {simple ? null : <BookCard counts={counts} />}
           </aside>
         </div>
       )}
 
-      {clear ? <BookCard counts={counts} wide /> : null}
+      {clear && !simple ? <BookCard counts={counts} wide /> : null}
     </div>
   );
 }

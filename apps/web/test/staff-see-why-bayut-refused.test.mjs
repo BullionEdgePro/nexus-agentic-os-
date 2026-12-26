@@ -101,9 +101,19 @@ const SETTINGS = {
   bayutImport: { on: true, ranAt: "2026-12-08T07:00:00.000Z", cards: 0 },
 };
 const noop = () => {};
+// What the server gives as live (26 Dec 2026: the page's tabs are the live ones and Not live).
+const liveOf = (units) =>
+  units
+    .filter((u) => u.portals.bayut.state === "live" || u.portals.dubizzle.state === "live")
+    .map((u) => ({
+      unitId: u.id, canOpen: true, source: "nexus", title: u.title, reference: "SFS-1", propertyType: u.propertyType, bedrooms: u.bedrooms,
+      bathrooms: u.bathrooms, sizeSqft: u.sizeSqft, purpose: u.purpose, priceAed: u.priceAed, place: u.community, community: u.community,
+      agentName: u.agent.name, permitNumber: u.permitNumber, onBayut: true, onDubizzle: true, cover: null, updatedAt: u.updatedAt,
+    }));
 const bayutPage = (units) =>
   renderToStaticMarkup(
     createElement(BayutListingsView, {
+      slug: "sfs-international", live: liveOf(units), tab: liveOf(units).length ? "live" : "off", onTab: noop,
       settings: SETTINGS, board: board(units), timezone: TZ, message: "", canSwitch: false, photoSrc: (u, p) => `/photos/${u}/${p}`,
       cardHref: (id) => `/deck/workflow?card=${id}`, onImport: noop, onCheckNow: noop, onRefresh: noop, onTakeOff: async () => true,
     })
@@ -149,7 +159,7 @@ test("the Bayut page says nothing extra under a live listing, and the truth unde
   assert.doesNotMatch(decode(bayutPage([live])), /refused it/);
   const failed = unit({ portals: { bayut: { ...ROW, wanted: true, state: "failed", message: "HTTP 502" }, dubizzle: ROW, property_finder: ROW } });
   const html = decode(bayutPage([failed]));
-  assert.match(html, /Could not reach Bayut — Nexus tries again by itself/);
+  assert.match(html, /Could not reach Bayut\. Nexus tries again by itself/);
   assert.doesNotMatch(html, /refused it/);
 });
 

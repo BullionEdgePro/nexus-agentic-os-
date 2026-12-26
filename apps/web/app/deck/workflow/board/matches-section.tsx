@@ -5,7 +5,8 @@ import { hasWants, matchCandidates, matchUnits, type BoardDeal, type BoardUnit, 
 
 /**
  * Matches in a deal's window (matchmaking, 16 Dec 2026): the open units and
- * listings live on Bayut or dubizzle that fit what the buyer or tenant wants,
+ * live listings this viewer may see (an agent their own, an admin every one,
+ * since 26 Dec 2026) that fit what the buyer or tenant wants,
  * best first, each with its reasons in words and an Offer button. Follows what
  * the deal has saved, so a change shows after Save.
  * Spec: docs/superpowers/specs/2026-12-16-matchmaking-design.md "Screen"
@@ -59,7 +60,7 @@ export function MatchesSection({
       ) : (
         <>
           <p className="wf-board-hint">
-            {matches.length === 1 ? "1 unit fits" : `${matches.length} units fit`}, best first — yours and every listing live on Bayut or dubizzle.
+            {matches.length === 1 ? "1 unit fits" : `${matches.length} units fit`}, best first, from the listings you can see.
           </p>
           <ul className="wf-matches">
             {shown.map((m) => {
