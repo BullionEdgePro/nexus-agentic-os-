@@ -566,12 +566,17 @@ export async function getBoard(input: { organizationId: string; timezone: string
        ) h order by h.created_at desc limit 20`,
       args
     );
+    // The viewer's own (26 Dec 2026): every agent saw the whole business's sales and commission.
     const closed = await db.query<{ let: number; sold: number; won: number; commission: string }>(
-      `select (select count(*)::int from property_units where organization_id = $1 and closed_reason = 'let' and closed_at >= now() - interval '30 days') as let,
-              (select count(*)::int from property_units where organization_id = $1 and closed_reason = 'sold' and closed_at >= now() - interval '30 days') as sold,
-              (select count(*)::int from property_deals where organization_id = $1 and closed_reason = 'won' and closed_at >= now() - interval '30 days') as won,
-              (select coalesce(sum(commission_aed), 0)::text from property_deals where organization_id = $1 and closed_reason = 'won' and closed_at >= now() - interval '30 days') as commission`,
-      [organizationId]
+      `with u as (select u.closed_reason from property_units u
+                   where u.organization_id = $1 and u.closed_at >= now() - interval '30 days' and ${SEES_UNIT}),
+            d as (select d.commission_aed from property_deals d left join contacts ct on ct.id = d.contact_id
+                   where d.organization_id = $1 and d.closed_reason = 'won' and d.closed_at >= now() - interval '30 days' and ${SEES_DEAL})
+       select (select count(*)::int from u where closed_reason = 'let') as let,
+              (select count(*)::int from u where closed_reason = 'sold') as sold,
+              (select count(*)::int from d) as won,
+              (select coalesce(sum(commission_aed), 0)::text from d) as commission`,
+      args
     );
     const c = closed.rows[0];
     // What the Portals section needs to say what is missing (portal listings, 7 Nov 2026).

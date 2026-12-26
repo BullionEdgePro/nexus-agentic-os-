@@ -190,7 +190,7 @@ test("a link with ?card= or ?view=board lands on the Board tab", () => {
   assert.match(page, /const asked = askedView\(window\.location\.search\);\s*if \(asked\) setView\(asked\);\s*setRequested\(params\.get\("business"\)\);/);
   // The panel mounts only once the page has read the address, so it starts on the asked view.
   assert.match(page, /!known \|\| requested === undefined\s*\?\s*undefined/);
-  assert.match(page, /<WorkflowPanel key=\{slug\} slug=\{slug\} initialView=\{view\} \/>/);
+  assert.match(page, /<WorkflowPanel key=\{slug\} slug=\{slug\} initialView=\{view\} boardOnly=\{!isOperator && !businessAdmin\} \/>/);
 });
 
 test("a link's own view wins over this browser's last one, without becoming it; with none asked, the last one stays", () => {
@@ -204,7 +204,7 @@ test("a link's own view wins over this browser's last one, without becoming it; 
   assert.equal(startView(undefined, null), "picture");
   assert.equal(startView(undefined, "tiles"), "picture");
   const panel = read("app/deck/workflow/panel.tsx");
-  assert.match(panel, /export function WorkflowPanel\(\{ slug, initialView \}: \{ slug: BusinessSlug; initialView\?: View \}\)/);
+  assert.match(panel, /export function WorkflowPanel\(\{ slug, initialView, boardOnly = false \}: \{ slug: BusinessSlug; initialView\?: View; boardOnly\?: boolean \}\)/);
   assert.match(panel, /useState<View>\(initialView \?\? "picture"\)/);
   assert.match(panel, /setView\(startView\(initialView, saved\)\);/);
   // A link is not a choice (3 Nov: "the choice is remembered per browser"): only a pick by hand is stored.

@@ -28,6 +28,7 @@ test("an enquiry carries who asked, how, when, and the Bayut listing", () => {
     reference: "SFS-D3197111",
     agentName: "Aisha Khan",
     agentEmail: "aisha@sfs.ae",
+    agentUserId: null,
   });
 });
 
@@ -68,4 +69,38 @@ test("the Bayut agent who got the enquiry is kept, so past leads go back to them
   const none = readBayutEnquiry({ ...item(), agent_details: undefined });
   assert.equal(none.agentName, null);
   assert.equal(none.agentEmail, null);
+});
+
+// 26 Dec 2026, live SFS: all 53 WhatsApp enquiries came with empty listing and
+// agent details, so every one was handed to a random member of staff. The
+// message itself always carries Bayut's link.
+const said = (message, over = {}) =>
+  readBayutEnquiry({ ...item({ listing: { id: null, reference: null }, inquirer: { message } }), agent_details: undefined, ...over });
+
+test("the listing named only in the message is read from Bayut's link and reference (26 Dec 2026)", () => {
+  const pm = said("I'm interested in this property on Bayut: https://www.bayut.com/pm/12345678/0a1b2c3d-0000-4000-8000-000000000001 Ref: 104733-AbC9xY");
+  assert.equal(pm.bayutId, "12345678");
+  assert.equal(pm.reference, "104733-AbC9xY");
+  const page = said("Reference no.: SFS-AB-1021\nLink: https://www.bayut.com/property/details-87654321.html.");
+  assert.equal(page.bayutId, "87654321");
+  assert.equal(page.reference, "SFS-AB-1021");
+  assert.equal(said("https://www.bayut.com/ar/pm/12345678/undefined").bayutId, "12345678", "the Arabic and Russian sites too");
+});
+
+test("a message sent from an agent's own Bayut page names that agent", () => {
+  const e = said("Hi, I found your profile on Bayut https://www.bayut.com/brokers/aisha-khan-2468101/0a1b2c3d");
+  assert.equal(e.agentUserId, "2468101");
+  assert.equal(e.bayutId, null);
+  assert.equal(said("https://www.bayut.com/brokers/aisha-khan-2468101.html").agentUserId, "2468101");
+  assert.equal(said("hello", { agent_details: { url: "https://www.bayut.com/brokers/aisha-khan-2468101.html" } }).agentUserId, "2468101");
+});
+
+test("what Bayut says itself comes before the message, and other words are never taken for a listing", () => {
+  const e = readBayutEnquiry(item({ inquirer: { message: "https://www.bayut.com/pm/99999999/x Ref: OTHER-1" } }));
+  assert.equal(e.bayutId, "7788123");
+  assert.equal(e.reference, "SFS-D3197111");
+  const plain = said("Please refer me, my number is 0501112233. Preference: sea view. https://evil.example/pm/12345678/x");
+  assert.equal(plain.bayutId, null);
+  assert.equal(plain.reference, null);
+  assert.equal(plain.agentUserId, null);
 });

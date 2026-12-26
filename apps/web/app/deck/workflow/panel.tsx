@@ -52,10 +52,13 @@ function remember(next: View) {
 /**
  * `initialView` is the view a link asked for (the Workflow page's ?view=board or
  * ?card=); Business HQ asks for none, so it opens on this browser's last view.
+ * `boardOnly` is a member of staff (26 Dec 2026): their own Board, and never the
+ * Live picture, which is the whole team's figures and an admin's to read.
  */
-export function WorkflowPanel({ slug, initialView }: { slug: BusinessSlug; initialView?: View }) {
+export function WorkflowPanel({ slug, initialView, boardOnly = false }: { slug: BusinessSlug; initialView?: View; boardOnly?: boolean }) {
   const workflow = workflowFor(slug);
-  const [view, setView] = useState<View>(initialView ?? "picture");
+  const [picked, setView] = useState<View>(initialView ?? "picture");
+  const view: View = boardOnly ? "board" : picked;
   const [days, setDays] = useState<AuditDays>(30);
   const [audit, setAudit] = useState<WorkflowAudit | null>(null);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
@@ -87,10 +90,10 @@ export function WorkflowPanel({ slug, initialView }: { slug: BusinessSlug; initi
   );
 
   useEffect(() => {
-    if (!workflow) return;
+    if (!workflow || boardOnly) return;
     setOpened(null);
     void load(days);
-  }, [workflow, days, load]);
+  }, [workflow, days, load, boardOnly]);
 
   // "Updated … ago" moves on by itself.
   useEffect(() => {
@@ -130,6 +133,7 @@ export function WorkflowPanel({ slug, initialView }: { slug: BusinessSlug; initi
 
   return (
     <div className="wf-panel">
+      {boardOnly ? null : (
       <div className="wf-bar">
         <div className="kit-pills wf-pills" role="group" aria-label="View">
           {VIEWS.map((v) => (
@@ -157,6 +161,7 @@ export function WorkflowPanel({ slug, initialView }: { slug: BusinessSlug; initi
           </>
         ) : null}
       </div>
+      )}
 
       {view === "board" ? <WorkflowBoardPanel slug={slug} audit={shown} /> : null}
 

@@ -19,7 +19,7 @@ import {
 import { parseWeeklySchedule, weeklyHours, resolvePresence, parseSocialAccounts } from "@nexus/employees";
 import { listWabaNumbers } from "../lib/whatsapp-client.js";
 import { buildStaffDeepLink } from "@nexus/agents";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -415,6 +415,8 @@ myDeskRoute.get("/channel", async (c) => {
  * the version that fails at send time in front of a customer.
  */
 myDeskRoute.get("/channel/available", async (c) => {
+  // Every number on the account, colleagues' own included: an admin's to read (26 Dec 2026).
+  if (!seesWholeBusiness(scopeOf(c))) return c.json({ error: "Only an admin can see every number." }, 403);
   const desk = deskOf(c);
   if ("error" in desk) return c.json({ error: desk.error }, 403);
 

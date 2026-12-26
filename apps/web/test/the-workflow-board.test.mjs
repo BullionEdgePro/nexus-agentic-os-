@@ -197,6 +197,13 @@ test("the Workflow panel offers the live picture and the board; the board hides 
   assert.match(panel, /try \{[\s\S]{0,120}localStorage\.setItem\("nexus\.workflow\.view"/);
 });
 
+test("a member of staff gets their own board and no whole-team picture (26 Dec 2026)", () => {
+  const staff = render(WorkflowPanel, { slug: "sfs-international", initialView: "picture", boardOnly: true });
+  assert.doesNotMatch(staff, /Live picture|7 days|aria-label="View"/);
+  assert.match(staff, /aria-label="Loading the board"/);
+  assert.match(read("app/deck/workflow/page.tsx"), /boardOnly=\{!isOperator && !businessAdmin\}/);
+});
+
 test("the board panel: a refused move says why, a lost race reloads, a late answer is dropped", () => {
   const src = read("app/deck/workflow/board/board-panel.tsx");
   assert.match(src, /role="status"/);

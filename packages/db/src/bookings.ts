@@ -572,6 +572,15 @@ export async function setBookingStatus(
   }
 }
 
+/** Whose diary a booking is in; null when there is no such booking (in this business, if given). */
+export async function bookingHolder(bookingId: string, withinOrganization?: string | null): Promise<{ employeeId: string | null } | null> {
+  const { rows } = await getPool().query<{ employee_id: string | null }>(
+    `select employee_id from bookings where id = $1 and ($2::uuid is null or organization_id = $2)`,
+    [bookingId, withinOrganization ?? null]
+  );
+  return rows[0] ? { employeeId: rows[0].employee_id } : null;
+}
+
 /** Put a booking in somebody's diary, or take it back out of it. */
 export async function assignBooking(
   bookingId: string,

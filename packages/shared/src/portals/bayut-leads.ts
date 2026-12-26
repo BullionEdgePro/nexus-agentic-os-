@@ -27,7 +27,30 @@ export type BayutEnquiry = {
   /** The Bayut agent who got it (17 Dec 2026): past leads go back to that member of staff. */
   agentName: string | null;
   agentEmail: string | null;
+  /** That agent's number on Bayut, from the link to their Bayut page (26 Dec 2026). */
+  agentUserId?: string | null;
 };
+
+/** What a message sent from Bayut says it is about. */
+export type BayutClues = { bayutId: string | null; reference: string | null; agentUserId: string | null };
+
+/**
+ * The listing or agent an enquiry's own words name (26 Dec 2026). Bayut's
+ * WhatsApp enquiries reach /v1/leads with no listing_details and no
+ * agent_details, but the text Bayut writes for the buyer always carries its
+ * link: /pm/<id>/… or /property/details-<id>.html for a listing (and "Ref:" or
+ * "Reference no.:"), /brokers/<name>-<id> for an agent's page.
+ */
+export function bayutClues(message: string | null | undefined): BayutClues {
+  const t = message ?? "";
+  const site = String.raw`\/\/(?:www\.)?bayut\.com\/(?:[a-z]{2}\/)?`;
+  const find = (re: string) => new RegExp(re, "i").exec(t)?.[1] ?? null;
+  return {
+    bayutId: find(`${site}(?:pm\\/|property\\/details-)(\\d{5,12})\\b`),
+    reference: find(String.raw`\bref(?:erence)?(?:\s+no)?\.?\s*:\s*([a-z0-9][a-z0-9_\-\/]{2,60})`),
+    agentUserId: find(`${site}brokers\\/[^\\s\\/?#]*?-(\\d{4,12})(?=[\\s\\/?#.]|$)`),
+  };
+}
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -64,6 +87,7 @@ export function readBayutEnquiry(item: unknown): BayutEnquiry | null {
   const email = emailOk && "lead" in emailOk ? emailOk.lead.email : null;
   if (!phone && !email) return null;
   const said = text(who.message);
+  const clues = bayutClues(said);
   return {
     externalId: externalId.slice(0, 200),
     channel,
@@ -72,10 +96,11 @@ export function readBayutEnquiry(item: unknown): BayutEnquiry | null {
     phone,
     email,
     message: said ? said.slice(0, 2000) : null,
-    bayutId: text(listing.id),
-    reference: text(listing.reference),
+    bayutId: text(listing.id) ?? clues.bayutId,
+    reference: text(listing.reference) ?? clues.reference,
     agentName: text(agent.name)?.replace(/\s+/g, " ").slice(0, 200) ?? null,
     agentEmail: text(agent.email)?.toLowerCase().slice(0, 320) ?? null,
+    agentUserId: bayutClues(text(agent.url)).agentUserId ?? clues.agentUserId,
   };
 }
 

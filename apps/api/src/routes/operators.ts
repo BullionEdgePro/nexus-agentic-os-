@@ -6,6 +6,7 @@ import {
   lastSeenByOperator,
   listJobHeartbeats,
   findOrganizationBySlug,
+  findingIsStaffs,
   findingScope,
   setFindingDismissal,
   withServingTenant,
@@ -18,7 +19,7 @@ import {
 } from "@nexus/db";
 import { isJobStalled } from "@nexus/shared";
 import { OPERATORS, unansweredButNotReported } from "../services/operators.js";
-import type { SessionScope } from "../lib/session.js";
+import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
 import { logger } from "../lib/logger.js";
 import { alertTarget } from "../services/alert-dispatch.js";
 
@@ -217,7 +218,10 @@ async function handleDismissal(
   // let somebody enumerate which finding ids exist under other businesses.
   const entitled =
     finding !== null &&
-    (scope.role === "operator" || finding.businessId === scope.organizationId);
+    (scope.role === "operator" ||
+      (finding.businessId === scope.organizationId &&
+        // Within the business, staff put away only warnings about their own work (26 Dec 2026).
+        (seesWholeBusiness(scope) || (!!scope.employeeId && (await findingIsStaffs(findingId, scope.employeeId))))));
   if (!entitled) return c.json({ error: "Finding not found" }, 404);
 
   const changed = await withServingTenant(finding.organizationId, () =>

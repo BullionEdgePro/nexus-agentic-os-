@@ -18,6 +18,8 @@ export type OwnerMatch = {
   inBook: boolean;
 };
 
+/** A chat (w) whose tags and dates this viewer may use: any for an admin; staff, not one a colleague holds, unless shared with them. */
+const chatSeen = (all: string, emp: string) => `(${all}::boolean or w.employee_id is null or w.employee_id = ${emp}::uuid or ${emp}::uuid = any (coalesce(w.collaborator_ids, '{}')))`;
 const NAME = `coalesce(nullif(btrim(ct.display_name), ''), ct.wa_id, ct.external_id)`;
 
 /**
@@ -29,8 +31,11 @@ export async function findOwners(organizationId: string, viewer: Viewer, q: stri
   const text = q.trim();
   if (text.length < 2 && !exactWaId) return [];
   return withTenant(organizationId, async () => {
-    const { rows } = await getPool().query<{ id: string; name: string; wa_id: string | null; in_book: boolean }>(
+    const { rows } = await getPool().query<{ id: string; name: string; wa_id: string | null; in_book: boolean; with_colleague: boolean }>(
       `select ct.id, ${NAME} as name, ct.wa_id,
+              (coalesce(ct.owner_employee_id <> $3::uuid, false)
+               or exists (select 1 from conversations c where c.contact_id = ct.id and coalesce(c.routed_organization_id, c.organization_id) = $1
+                            and c.employee_id <> $3::uuid)) as with_colleague,
               coalesce(ct.owner_employee_id = $3::uuid, false) as in_book
          from contacts ct
         where ${contactServedBy("$1")}
@@ -45,7 +50,8 @@ export async function findOwners(organizationId: string, viewer: Viewer, q: stri
         limit 10`,
       [organizationId, viewer.seesAll, viewer.employeeId, text, exactWaId]
     );
-    return rows.map((r) => ({ contactId: r.id, name: r.name, phone: r.wa_id ?? "", inBook: viewer.seesAll || r.in_book }));
+    // A colleague's client is recognised, so the owner is not made twice, but not named (26 Dec 2026).
+    return rows.map((r) => ({ contactId: r.id, name: !viewer.seesAll && !r.in_book && r.with_colleague ? "Existing client" : r.name, phone: r.wa_id ?? "", inBook: viewer.seesAll || r.in_book }));
   });
 }
 
@@ -113,10 +119,14 @@ export async function listClients(organizationId: string, viewer: Viewer): Promi
           where u.organization_id = $1 and u.owner_contact_id is not null
           group by u.owner_contact_id
        )
-       select ct.id, ${NAME} as name, ct.wa_id, ct.attributes->>'email' as email, ct.last_message_at, o.units,
+       select ct.id, ${NAME} as name, ct.wa_id, case when $2::boolean or ct.owner_employee_id = $3::uuid then ct.attributes->>'email' end as email, o.units,
+              -- Staff: from their own chats with the person, never a colleague's (26 Dec 2026).
+              case when $2::boolean or ct.owner_employee_id = $3::uuid then ct.last_message_at
+                   else (select max(m.created_at) from messages m join conversations w on w.id = m.conversation_id
+                          where w.contact_id = ct.id and coalesce(w.routed_organization_id, w.organization_id) = $1 and ${chatSeen("$2", "$3")}) end as last_message_at,
               (select array_agg(distinct t order by t)
                  from conversations w, unnest(coalesce(w.tags, '{}')) t
-                where w.contact_id = ct.id and coalesce(w.routed_organization_id, w.organization_id) = $1) as tags
+                where w.contact_id = ct.id and coalesce(w.routed_organization_id, w.organization_id) = $1 and ${chatSeen("$2", "$3")}) as tags
          from owned o
          join contacts ct on ct.id = o.contact_id
         where o.mine or ct.owner_employee_id = $3::uuid
@@ -186,12 +196,12 @@ export async function setPersonTags(
     );
     if (allowed.length === 0) return null;
     const { rows: chats } = await db.query<{ id: string; tags: string[] | null }>(
-      `select c.id, c.tags
-         from conversations c
-        where c.contact_id = $2 and coalesce(c.routed_organization_id, c.organization_id) = $1
-        order by coalesce((select max(m.created_at) from messages m where m.conversation_id = c.id), c.opened_at) desc, c.id
-        for update of c`,
-      [organizationId, contactId]
+      `select w.id, w.tags
+         from conversations w
+        where w.contact_id = $2 and coalesce(w.routed_organization_id, w.organization_id) = $1 and ${chatSeen("$3", "$4")}
+        order by coalesce((select max(m.created_at) from messages m where m.conversation_id = w.id), w.opened_at) desc, w.id
+        for update of w`,
+      [organizationId, contactId, viewer.seesAll, viewer.employeeId]
     );
     if (chats.length === 0) return "no-chat";
     const before = chats.map((c) => ({ id: c.id, tags: c.tags ?? [] }));

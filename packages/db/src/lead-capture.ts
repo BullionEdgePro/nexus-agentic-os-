@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  bayutClues,
   LANES,
   LEADS_PER_HOUR,
   deskFamily,
@@ -187,7 +188,9 @@ export type Captured = {
  */
 export async function captureLead(
   token: string,
-  input: LeadInput
+  input: LeadInput,
+  /** The listing it is about, already checked to be this business's: its own agent gets the lead (26 Dec 2026). */
+  about: { unitId?: string | null } = {}
 ): Promise<Captured | { limited: true } | { test: true } | { already: true } | { refused: string } | null> {
   const form = await leadFormPublic(token);
   if (!form) return null;
@@ -204,12 +207,21 @@ export async function captureLead(
     );
     if (Number(recent[0].n) >= LEADS_PER_HOUR) return { limited: true as const };
 
-    const kept = await recordLead(organizationId, f, input, { ...NO_EXTRA, externalId: input.externalId ?? null, viaForm: { jurisPrime } });
+    const { rows: units } = about.unitId
+      ? await getPool().query<{ id: string; agent: string | null }>(
+          `select u.id, case when ag.is_active then u.agent_employee_id end as agent
+             from property_units u left join employees ag on ag.id = u.agent_employee_id
+            where u.organization_id = $1 and u.id = $2`,
+          [organizationId, about.unitId]
+        )
+      : { rows: [] };
+    const kept = await recordLead(organizationId, f, input, { ...NO_EXTRA, preferred: units[0]?.agent ?? null, unitId: units[0]?.id ?? null, externalId: input.externalId ?? null, viaForm: { jurisPrime } });
     return kept ?? { already: true as const };
   });
 }
 
 type Extra = {
+  /** Whose lead it is, when the lead itself says so: the listing's agent, or the agent it was sent to on Bayut. */
   preferred: string | null;
   externalId: string | null;
   unitId: string | null;
@@ -232,8 +244,9 @@ const NO_EXTRA: Extra = { preferred: null, externalId: null, unitId: null, chann
 
 /**
  * One lead into a rule (form): the customer found or made, the agent chosen —
- * a returning customer's own agent, else `preferred` (the listing's agent),
- * else the rule — and the lead kept. Null when `externalId` was kept already.
+ * `preferred` (the listing's agent) first, since a lead belongs to the one it
+ * was sent to (26 Dec 2026), else a returning customer's own agent, else the
+ * rule — and the lead kept. Null when `externalId` was kept already.
  * The caller runs it inside withTenant.
  */
 async function recordLead(organizationId: string, f: LeadFormView, input: LeadInput, extra: Extra): Promise<Captured | null> {
@@ -265,7 +278,7 @@ async function recordLead(organizationId: string, f: LeadFormView, input: LeadIn
     const keptOwner = existing?.owner_employee_id && existing.owner_active ? String(existing.owner_employee_id) : null;
     const ownerLeft = Boolean(existing?.owner_employee_id) && !existing?.owner_active;
 
-    let assigned: string | null = keptOwner ?? extra.preferred;
+    let assigned: string | null = extra.preferred ?? keptOwner;
     if (!assigned && !extra.fromHistory) {
       if (f.mode === "one") assigned = (await seats(organizationId, f.agentIds))[0]?.id ?? null;
       else if (f.mode === "rotation") assigned = nextAgent(await seats(organizationId, f.agentIds), []);
@@ -396,27 +409,113 @@ export type CapturedEnquiry = Captured & { name: string; unitTitle: string | nul
 /**
  * Bayut enquiries into leads (16 Dec 2026), under the business's own rule
  * "Bayut enquiries" (made on first use; no public link). An enquiry about a
- * listing goes to that listing's agent; one Nexus cannot tie to a unit follows
- * the rule. Each enquiry once: the ones kept already come back as nothing.
+ * listing goes to that listing's agent, one sent from an agent's Bayut page to
+ * that agent. One Nexus can tie to nobody follows the rule, which starts as "By
+ * hand": it waits for an admin. It used to start as a rotation, so every
+ * enquiry went to a random member of staff (26 Dec 2026). Each enquiry once:
+ * the ones kept already come back as nothing.
  */
 /**
  * The member of staff a Bayut enquiry went to (17 Dec 2026): their email, then
  * the Bayut name an admin linked them by, then their own name. Active only.
  */
-async function staffForBayutAgent(organizationId: string, e: BayutEnquiry): Promise<string | null> {
-  if (!e.agentEmail && !e.agentName) return null;
+async function staffForBayutAgent(organizationId: string, e: Pick<BayutEnquiry, "agentName" | "agentEmail" | "agentUserId">): Promise<string | null> {
+  if (!e.agentEmail && !e.agentName && !e.agentUserId) return null;
   const { rows } = await getPool().query<{ id: string }>(
     `select e.id
        from employees e left join bayut_agents ba on ba.organization_id = e.organization_id and ba.employee_id = e.id
       where e.organization_id = $1 and e.is_active
-        and (($2::text is not null and lower(trim(e.email)) = $2)
+        and (($4::text is not null and ba.bayut_user_id::text = $4)
+             or ($2::text is not null and lower(trim(e.email)) = $2)
              or ($3::text is not null and (lower(trim(ba.bayut_user_name)) = lower($3) or lower(trim(e.full_name)) = lower($3))))
-      order by ($2::text is not null and lower(trim(e.email)) = $2) desc,
+      order by ($4::text is not null and coalesce(ba.bayut_user_id::text = $4, false)) desc,
+               ($2::text is not null and coalesce(lower(trim(e.email)) = $2, false)) desc,
                ($3::text is not null and lower(trim(ba.bayut_user_name)) = lower($3)) desc
       limit 1`,
-    [organizationId, e.agentEmail, e.agentName]
+    [organizationId, e.agentEmail, e.agentName, e.agentUserId ?? null]
   );
   return rows[0] ? String(rows[0].id) : null;
+}
+
+/** The listing with this Bayut number, else this reference (its own, or the one Bayut gave it), and its agent if they still work here. */
+async function unitForBayut(organizationId: string, bayutId: string | null, reference: string | null) {
+  if (!bayutId && !reference) return null;
+  const { rows } = await getPool().query<{ id: string; title: string | null; reference: string | null; agent: string | null }>(
+    `select u.id, u.title, u.reference, case when ag.is_active then u.agent_employee_id end as agent
+       from property_units u left join employees ag on ag.id = u.agent_employee_id
+       cross join lateral (select ($2::text is not null and (coalesce(u.bayut_import_id = $2, false)
+              or exists (select 1 from unit_portals p where p.unit_id = u.id and p.portal in ('bayut', 'dubizzle') and p.remote_ref = $2))) as by_number) m
+      where u.organization_id = $1
+        and (m.by_number or ($3::text is not null and (lower(u.reference) = lower($3) or lower(u.bayut_import->>'bayutReference') = lower($3))))
+      order by m.by_number desc, u.closed_at is null desc, u.created_at desc
+      limit 1`,
+    [organizationId, bayutId, reference]
+  );
+  const u = rows[0];
+  return u ? { id: String(u.id), title: u.title ?? u.reference, agent: u.agent ? String(u.agent) : null } : null;
+}
+
+/**
+ * Bayut leads nobody has yet, tied to their agent once Nexus can tell (26 Dec
+ * 2026): the listing was brought in later, or the agent linked their Bayut.
+ * Never one somebody holds. How many were tied. Run after each Bayut read.
+ */
+export async function tieBayutLeads(organizationId: string): Promise<number> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ id: string; message: string | null; unit_id: string | null; from_history: boolean; name: string | null; email: string | null }>(
+      `select l.id, l.message, l.unit_id, l.from_history, l.bayut_agent_name as name, l.bayut_agent_email as email
+         from captured_leads l join lead_forms f on f.id = l.form_id
+        where l.organization_id = $1 and f.code = 'bayut' and l.assigned_employee_id is null and l.message is not null
+        order by l.created_at desc`,
+      [organizationId]
+    );
+    // Most name a listing long gone: only those naming one Nexus has now are looked up.
+    const { rows: have } = await getPool().query<{ v: string }>(
+      `select bayut_import_id as v from property_units where organization_id = $1 and bayut_import_id is not null
+       union select lower(reference) from property_units where organization_id = $1
+       union select lower(bayut_import->>'bayutReference') from property_units where organization_id = $1 and bayut_import->>'bayutReference' is not null
+       union select remote_ref from unit_portals where organization_id = $1 and remote_ref is not null
+       union select bayut_user_id::text from bayut_agents where organization_id = $1`,
+      [organizationId]
+    );
+    const known = new Set(have.map((h) => h.v));
+    // Many leads name the same listing: ask once for each.
+    const seen = new Map<string, Promise<{ unit: Awaited<ReturnType<typeof unitForBayut>>; agent: string | null }>>();
+    let tied = 0;
+    for (const l of rows) {
+      const c = bayutClues(l.message);
+      if (![c.bayutId, c.reference?.toLowerCase(), c.agentUserId].some((v) => v && known.has(v))) continue;
+      const key = JSON.stringify([c, l.name, l.email]);
+      if (!seen.has(key)) {
+        seen.set(
+          key,
+          (async () => ({
+            unit: await unitForBayut(organizationId, c.bayutId, c.reference),
+            agent: await staffForBayutAgent(organizationId, { agentName: l.name, agentEmail: l.email, agentUserId: c.agentUserId }),
+          }))()
+        );
+      }
+      const { unit, agent } = await seen.get(key)!;
+      const to = l.from_history ? (agent ?? unit?.agent ?? null) : (unit?.agent ?? agent);
+      if (unit && !l.unit_id) await getPool().query(`update captured_leads set unit_id = $3 where organization_id = $1 and id = $2 and unit_id is null`, [organizationId, l.id, unit.id]);
+      if (!to) continue;
+      const { rows: given } = await getPool().query<{ contact_id: string | null }>(
+        `update captured_leads set assigned_employee_id = $3, assigned_at = now(), tried_employee_ids = array[$3::uuid]
+          where organization_id = $1 and id = $2 and assigned_employee_id is null returning contact_id`,
+        [organizationId, l.id, to]
+      );
+      if (!given[0]) continue;
+      tied += 1;
+      if (given[0].contact_id) {
+        await getPool().query(`update contacts ct set owner_employee_id = $3, updated_at = now() where ct.id = $2 and ${contactServedBy("$1")} and ct.owner_employee_id is null`, [
+          organizationId,
+          given[0].contact_id,
+          to,
+        ]);
+      }
+    }
+    return tied;
+  });
 }
 
 export async function captureBayutEnquiries(organizationId: string, enquiries: BayutEnquiry[], opts: { history?: boolean } = {}): Promise<CapturedEnquiry[]> {
@@ -424,7 +523,7 @@ export async function captureBayutEnquiries(organizationId: string, enquiries: B
   return withTenant(organizationId, async () => {
     await getPool().query(
       `insert into lead_forms (organization_id, token, name, source, mode, code)
-       values ($1, $2, 'Bayut enquiries', 'Bayut', 'rotation', 'bayut')
+       values ($1, $2, 'Bayut enquiries', 'Bayut', 'manual', 'bayut')
        on conflict (organization_id, code) where code is not null do nothing`,
       [organizationId, randomBytes(32).toString("base64url")]
     );
@@ -432,32 +531,21 @@ export async function captureBayutEnquiries(organizationId: string, enquiries: B
     const f = toForm(fr[0]);
     const out: CapturedEnquiry[] = [];
     for (const e of enquiries) {
-      const { rows: units } = await getPool().query<{ id: string; title: string | null; reference: string | null; agent: string | null }>(
-        `select u.id, u.title, u.reference, case when ag.is_active then u.agent_employee_id end as agent
-           from property_units u left join employees ag on ag.id = u.agent_employee_id
-          where u.organization_id = $1
-            and (($2::text is not null and (u.bayut_import_id = $2
-                   or exists (select 1 from unit_portals p where p.unit_id = u.id and p.portal in ('bayut', 'dubizzle') and p.remote_ref = $2)))
-                 or ($3::text is not null and u.reference = $3))
-          order by (u.bayut_import_id = $2 or exists (select 1 from unit_portals p where p.unit_id = u.id and p.remote_ref = $2)) desc nulls last
-          limit 1`,
-        [organizationId, e.bayutId, e.reference]
-      );
-      const unit = units[0] ?? null;
-      const listingAgent = unit?.agent ? String(unit.agent) : null;
+      const unit = await unitForBayut(organizationId, e.bayutId, e.reference);
+      const listingAgent = unit?.agent ?? null;
       // Live: the listing's agent first, as before. Past: whoever got it on Bayut first.
       const bayutAgent = opts.history || !listingAgent ? await staffForBayutAgent(organizationId, e) : null;
       const kept = await recordLead(organizationId, f, { name: e.name, phone: e.phone, email: e.email, message: e.message }, {
         preferred: opts.history ? (bayutAgent ?? listingAgent) : (listingAgent ?? bayutAgent),
         externalId: e.externalId,
-        unitId: unit ? String(unit.id) : null,
+        unitId: unit?.id ?? null,
         channel: e.channel,
         createdAt: e.at,
         fromHistory: opts.history === true,
         bayutAgentName: e.agentName ?? null,
         bayutAgentEmail: e.agentEmail ?? null,
       });
-      if (kept) out.push({ ...kept, name: e.name, unitTitle: unit ? (unit.title ?? unit.reference) : null, channel: e.channel });
+      if (kept) out.push({ ...kept, name: e.name, unitTitle: unit?.title ?? null, channel: e.channel });
     }
     return out;
   });
@@ -499,12 +587,18 @@ function adSource(r: Record<string, any>): LeadAdSource {
   };
 }
 
-/** Which leads a viewer sees, given the parameters for sees-all, employee and team: the list and the tiles agree. */
+/**
+ * Which leads a viewer sees, given the parameters for sees-all, employee and
+ * team: the list and the tiles agree. A staff member sees their own (and their
+ * team's), and an unheld one only where the admin chose "Everyone can take it".
+ * Any other lead nobody holds is the admin's to give out, as an unassigned chat
+ * is: showing them all to everyone put colleagues' Bayut leads on every staff
+ * account (the owner, 26 Dec 2026).
+ */
 const seesLead = (all: string, emp: string, team: string) => `(${all}::boolean
                or l.assigned_employee_id = ${emp}::uuid
                or l.assigned_employee_id = any(${team}::uuid[])
-               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or ${emp}::uuid = any(f.agent_ids)))
-               or (l.assigned_employee_id is null and f.mode in ('rotation', 'one') and ${emp}::uuid is not null))`;
+               or (l.assigned_employee_id is null and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or ${emp}::uuid = any(f.agent_ids))))`;
 
 /**
  * Which leads a list shows (REM's side menu, 17 Dec 2026): Leads are the live
@@ -576,9 +670,8 @@ export async function capturedLeads(organizationId: string, viewer: Viewer, opts
       canTake:
         r.assigned_employee_id === null &&
         viewer.employeeId !== null &&
-        (r.mode === "rotation" ||
-          r.mode === "one" ||
-          (r.mode === "open" && ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)))),
+        r.mode === "open" &&
+        ((r.agent_ids ?? []).length === 0 || (r.agent_ids as string[]).map(String).includes(viewer.employeeId)),
       unit: r.unit_id ? { id: String(r.unit_id), title: r.unit_title ?? "" } : null,
       channel: r.channel ?? null,
       status: r.status,
@@ -622,9 +715,7 @@ export async function takeLead(organizationId: string, viewer: Viewer, leadId: s
     const { rows } = await getPool().query(
       `select 1 from captured_leads l join lead_forms f on f.id = l.form_id
         where l.organization_id = $1 and l.id = $2 and l.assigned_employee_id is null
-          and ((f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids)))
-               -- A rotation or one-agent lead whose pool had nobody left: anyone may take it (QA m12).
-               or f.mode in ('rotation', 'one'))`,
+          and f.mode = 'open' and (cardinality(f.agent_ids) = 0 or $3::uuid = any(f.agent_ids))`,
       [organizationId, leadId, viewer.employeeId]
     );
     return rows.length > 0 && give(organizationId, leadId, viewer.employeeId!, true);

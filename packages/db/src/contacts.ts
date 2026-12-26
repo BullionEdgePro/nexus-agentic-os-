@@ -239,18 +239,21 @@ export async function getContact(
          from conversations c
         where c.contact_id = $2
           and coalesce(c.routed_organization_id, c.organization_id) = $1
+          -- Somebody two staff share: each sees their own chats with them (26 Dec 2026).
+          and ($3::uuid is null or c.employee_id = $3::uuid or $3::uuid = any (coalesce(c.collaborator_ids, '{}')))
         order by c.opened_at desc limit 20`,
-      [organizationId, contactId]
+      [organizationId, contactId, ownedBy]
     ),
     getPool().query<{ n: string }>(
       `select count(*) as n from tasks t
         join conversations c on c.id = t.conversation_id
-       where c.contact_id = $2 and t.organization_id = $1 and t.status = 'open'`,
-      [organizationId, contactId]
+       where c.contact_id = $2 and t.organization_id = $1 and t.status = 'open'
+         and ($3::uuid is null or t.employee_id = $3::uuid or $3::uuid = any (coalesce(t.helper_employee_ids, '{}')))`,
+      [organizationId, contactId, ownedBy]
     ),
     getPool().query<{ n: string }>(
-      `select count(*) as n from bookings where contact_id = $2 and organization_id = $1`,
-      [organizationId, contactId]
+      `select count(*) as n from bookings where contact_id = $2 and organization_id = $1 and ($3::uuid is null or employee_id = $3::uuid)`,
+      [organizationId, contactId, ownedBy]
     ),
   ]);
 

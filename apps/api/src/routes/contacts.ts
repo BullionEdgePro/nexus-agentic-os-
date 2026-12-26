@@ -6,6 +6,7 @@ import {
   CUSTOMER_FILTERS,
   assignContactOwnerIfUnowned,
   confirmCustomer,
+  colleagueHasContact,
   customerVisibleTo,
   listCustomers,
   markNotACustomer,
@@ -162,6 +163,11 @@ contactsRoute.post("/:slug/contacts", async (c) => {
       waId: body.waId,
       displayName: body.displayName ?? null,
     });
+    // A colleague's customer (26 Dec 2026): said plainly, with no id to act on them by.
+    const scope = c.get("scope") as SessionScope | undefined;
+    if (scope && !seesWholeBusiness(scope) && scope.employeeId && (await colleagueHasContact(organization.id, result.contactId, scope.employeeId))) {
+      return c.json({ error: "That customer is already with a colleague. Ask them, or an admin, to share the chat with you." }, 409);
+    }
     // 200 rather than 201 when they were already known, and `created` says
     // which. Somebody typing in a customer who turns out to be on file already
     // has not made a mistake, and should not be told they have -- but the

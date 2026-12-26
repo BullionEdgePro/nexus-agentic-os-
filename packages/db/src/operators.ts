@@ -520,6 +520,25 @@ export async function findingScope(findingId: string): Promise<FindingScope | nu
 }
 
 /**
+ * Is this warning this staff member's to put away (26 Dec 2026)? One about a
+ * chat, a follow-up or an appointment is only its holder's (or a helper's); a
+ * warning about the business itself is not one person's, so it is an admin's.
+ */
+export async function findingIsStaffs(findingId: string, employeeId: string): Promise<boolean> {
+  const { rows } = await getPool().query(
+    `select 1 from operator_findings f
+      where f.id = $1 and (
+        (f.subject_kind = 'conversation' and exists (select 1 from conversations c where c.id::text = f.subject_id::text
+            and (c.employee_id = $2::uuid or $2::uuid = any (coalesce(c.collaborator_ids, '{}')))))
+        or (f.subject_kind = 'task' and exists (select 1 from tasks t where t.id::text = f.subject_id::text
+            and (t.employee_id = $2::uuid or $2::uuid = any (coalesce(t.helper_employee_ids, '{}')))))
+        or (f.subject_kind = 'booking' and exists (select 1 from bookings b where b.id::text = f.subject_id::text and b.employee_id = $2::uuid)))`,
+    [findingId, employeeId]
+  );
+  return rows.length > 0;
+}
+
+/**
  * When each operator last completed a pass, derived from its own findings.
  *
  * Deliberately NOT a separate run-log table. A second table recording "the

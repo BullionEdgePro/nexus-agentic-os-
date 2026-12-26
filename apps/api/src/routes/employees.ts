@@ -621,7 +621,10 @@ employeesRoute.patch("/:slug/employees/:employeeId/schedule", async (c) => {
 employeesRoute.get("/:slug/calendars", async (c) => {
   const organization = await findOrganizationBySlug(c.req.param("slug"));
   if (!organization) return c.json({ error: "Organization not found" }, 404);
-  return c.json({ calendars: await listCalendars(organization.id) });
+  // A member of staff: their own only (26 Dec 2026).
+  const scope = scopeOf(c);
+  const calendars = await listCalendars(organization.id);
+  return c.json({ calendars: seesWholeBusiness(scope) ? calendars : calendars.filter((k) => k.employeeId === scope.employeeId) });
 });
 
 employeesRoute.put("/:slug/employees/:employeeId/calendar", async (c) => {
@@ -1143,6 +1146,10 @@ employeesRoute.post("/:slug/leads", async (c) => {
   if (employee.organizationId !== organization.id) {
     return c.json({ error: "That employee belongs to a different business" }, 400);
   }
+  const leadScope = scopeOf(c);
+  if (!seesWholeBusiness(leadScope) && employee.id !== leadScope.employeeId) {
+    return c.json({ error: "You can log a lead in your own name only." }, 403);
+  }
 
   const lead = await captureEmployeeLead({
     organizationId: organization.id,
@@ -1236,6 +1243,8 @@ employeesRoute.put("/:slug/leads/:assessmentId/label", async (c) => {
     // Always a person. This is training data for something that will later
     // decide which customers get attention.
     labelledBy: scope.sub,
+    // A member of staff judges their own leads only; an account with no staff member behind it, none.
+    onlyFor: seesWholeBusiness(scope) ? null : (scope.employeeId ?? "00000000-0000-0000-0000-000000000000"),
   });
 
   // Same 404 for "no such assessment" and "not yours", so ids cannot be
@@ -1374,9 +1383,19 @@ conversationAssignmentRoute.post("/:conversationId/direct-contact", async (c) =>
   if (!employee) {
     return c.json({ error: "employeeId is required and must name an active employee" }, 400);
   }
+  // The answer carries that person's own number (26 Dec 2026): a member of staff
+  // takes a chat to their own WhatsApp only.
+  const scope = scopeOf(c);
+  if (!seesWholeBusiness(scope) && employee.id !== scope.employeeId) {
+    return c.json({ error: "You can take a chat to your own WhatsApp only." }, 403);
+  }
 
   const servingId = await resolveServingOrganizationId(conversationId, conversation.organizationId);
   const serving = await findOrganizationById(servingId);
+
+  if (employee.organizationId !== servingId) {
+    return c.json({ error: "That person does not work for this business." }, 400);
+  }
 
   const directContact = buildDirectContact({
     employee,

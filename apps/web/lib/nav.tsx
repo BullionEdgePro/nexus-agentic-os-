@@ -443,7 +443,7 @@ export const NAV: NavItem[] = [
     staffOnly: true,
     needsWorkflow: true,
     // The business's own workflow, checked against what Nexus recorded (2 Nov
-    // 2026). Every SFS staff member sees the whole team's figures; admins reach
+    // 2026). Staff see their own Board there (26 Dec 2026); admins reach
     // it from Business HQ, so the rail item is staff-only, and only for staff
     // whose business has a workflow drawn.
     icon: (

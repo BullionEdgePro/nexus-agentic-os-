@@ -35,7 +35,13 @@ export function LeadList(props: {
   onStatus?: (id: string, change: LeadStatusChange) => void;
 }) {
   if (props.leads.length === 0) {
-    return <p className="wf-board-empty">No leads yet. They arrive here from your lead forms, QR codes and website.</p>;
+    return (
+      <p className="wf-board-empty">
+        {props.admin
+          ? "No leads yet. They arrive here from your lead forms, QR codes and website."
+          : "No leads of your own yet. Enquiries on your own listings, and leads given to you, arrive here."}
+      </p>
+    );
   }
   return (
     <ul className="ld-list">
@@ -212,7 +218,7 @@ function FormCard({ form, team, onSave }: { form: FormWithLinks; team: TeamPick[
           {form.active ? "" : " · switched off"}
         </span>
         {builtIn ? (
-          <span className="ld-meta">Enquiries on your Bayut and dubizzle listings come in by themselves, to the listing's own agent first.</span>
+          <span className="ld-meta">Enquiries on your Bayut and dubizzle listings come in by themselves and go to the listing's own agent only. One whose agent Nexus cannot tell waits for an admin to give it out.</span>
         ) : (
           <>
             <span className="ld-meta">Form link: {url}</span>

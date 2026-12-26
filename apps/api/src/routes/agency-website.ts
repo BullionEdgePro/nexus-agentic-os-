@@ -126,7 +126,7 @@ websitePublicRoute.post("/:slug/enquiry", bodyLimit({ maxSize: 32 * 1024, onErro
   if (!site?.leadToken) return notFound(c);
   const about = typeof body.unitId === "string" ? await websiteUnitTitle(slug, body.unitId) : null;
   const message = about ? `About ${about}: ${parsed.lead.message ?? "I'm interested."}` : parsed.lead.message;
-  const got = await captureLead(site.leadToken, { ...parsed.lead, message: message ? message.slice(0, 2000) : null });
+  const got = await captureLead(site.leadToken, { ...parsed.lead, message: message ? message.slice(0, 2000) : null }, { unitId: about ? (body.unitId as string) : null });
   if (got === null) return notFound(c);
   if ("limited" in got) return c.json({ error: "Too many messages just now. Please try again in an hour, or call us." }, 429);
   // Juris growth (22 Dec 2026): a lead sent twice is thanked; a JurisPrime one without consent is asked for it.

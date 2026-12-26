@@ -1,4 +1,4 @@
-import { bayutBusinesses, bayutToken, captureBayutEnquiries, type CapturedEnquiry } from "@nexus/db";
+import { bayutBusinesses, bayutToken, captureBayutEnquiries, listEmployees, tieBayutLeads, type CapturedEnquiry } from "@nexus/db";
 import { bayutEnquiriesFrom, readBayutEnquiry, type BayutEnquiry, type BayutEnquiryChannel } from "@nexus/shared";
 import type { BayutClient } from "../lib/bayut.js";
 import { bayutBudget, bayutRedis, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
@@ -11,7 +11,9 @@ import { notifyNewLead } from "./push-dispatcher.js";
  * and tenant enquiries on its listings — email, WhatsApp and phone, since
  * yesterday in the business's own time zone — inside the same call budget as
  * the listing sync. Each new one becomes a lead (with the listing's agent
- * first, see `captureBayutEnquiries`) and that agent gets a push.
+ * first, see `captureBayutEnquiries`) and that agent gets a push. One that
+ * names nobody is never given to just anyone (26 Dec 2026): the business's
+ * admins are told, and it goes to its agent by itself once Nexus knows them.
  *
  * Kept apart from the listing sync on purpose: a channel Bayut cannot answer
  * stops only that channel, a refused token or a 429 stops only this business's
@@ -92,20 +94,24 @@ async function readBusiness(business: { organizationId: string; timezone: string
     if (!(err instanceof StopBusiness)) throw err;
     logger.info({ organizationId, why: err.message }, "Bayut enquiries stopped for this business — what was read is kept");
   }
-  if (found.length === 0) return 0;
-  const kept = await captureBayutEnquiries(organizationId, found);
+  const kept = found.length ? await captureBayutEnquiries(organizationId, found) : [];
   const notify = opts.notify ?? notifyNewLead;
+  const admins = kept.some((l) => !l.assignedTo) ? (await listEmployees(organizationId)).filter((e) => e.isActive && e.businessAdmin).map((e) => e.id) : [];
   for (const lead of kept) {
-    if (!lead.assignedTo) continue;
-    await notify(lead.assignedTo.id, pushText(lead)).catch((err: unknown) =>
-      logger.warn({ organizationId, err: err instanceof Error ? err.message : String(err) }, "Could not push a new Bayut lead")
-    );
+    for (const to of lead.assignedTo ? [lead.assignedTo.id] : admins) {
+      await notify(to, pushText(lead)).catch((err: unknown) =>
+        logger.warn({ organizationId, err: err instanceof Error ? err.message : String(err) }, "Could not push a new Bayut lead")
+      );
+    }
   }
+  const tied = await tieBayutLeads(organizationId);
+  if (tied > 0) logger.info({ organizationId, tied }, "Bayut leads nobody had went to their own agents");
   return kept.length;
 }
 
 function pushText(lead: CapturedEnquiry): string {
   const about = lead.unitTitle ? ` — ${lead.unitTitle}` : "";
   const how = lead.channel ? ` (${CHANNEL_WORDS[lead.channel]})` : "";
+  if (!lead.assignedTo) return `New Bayut lead with no agent: ${lead.name}${about}${how}. Give it to the right person.`;
   return `New Bayut lead: ${lead.name}${about}${how}${lead.returningCustomer ? ", returning customer" : ""}`;
 }

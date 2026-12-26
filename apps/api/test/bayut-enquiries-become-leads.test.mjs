@@ -124,21 +124,65 @@ test("the same enquiry read twice is one lead", db, async () => {
   assert.equal((await lib.capturedLeads(SFS, admin)).length, 1);
 });
 
-test("a listing Nexus does not know goes round the business's Bayut rule", db, async () => {
+test("a listing Nexus does not know waits for an admin: it is never given to a random member of staff (26 Dec 2026)", db, async () => {
   const got = await lib.captureBayutEnquiries(SFS, [
     enquiry({ externalId: "a", bayutId: "1", reference: "X1", phone: "971500000101" }),
     enquiry({ externalId: "b", bayutId: "2", reference: "X2", phone: "971500000102" }),
   ]);
-  assert.equal(got.length, 2);
-  assert.notEqual(got[0].assignedTo.id, got[1].assignedTo.id, "fair rotation");
-  assert.equal(got[0].unitTitle, null);
+  assert.deepEqual(got.map((g) => g.assignedTo), [null, null]);
+  assert.equal((await contact("971500000101")).owner_employee_id, null, "nor is the customer");
+  assert.equal((await lib.capturedLeads(SFS, asAisha)).length, 0, "no staff member sees a lead that may be a colleague's");
+  assert.equal((await lib.capturedLeadTotals(SFS, asAisha)).all.count, 0, "nor counts it");
+  const [first] = await lib.capturedLeads(SFS, admin);
+  assert.equal(await lib.takeLead(SFS, asAisha, first.id), false, "nor takes it");
+  assert.equal((await lib.capturedLeads(SFS, admin)).length, 2, "an admin has both to give out");
 });
 
-test("a returning customer stays with their agent", db, async () => {
+test("the reference Bayut gave a listing finds it, in any case", db, async () => {
+  await owner.query(`update property_units set bayut_import = '{"bayutReference":"104733-AbC9xY"}'::jsonb where id = $1`, [IMPORTED]);
+  const [got] = await lib.captureBayutEnquiries(SFS, [enquiry({ bayutId: null, reference: "104733-ABC9XY" })]);
+  assert.equal(got.assignedTo.id, BILAL);
+});
+
+test("an enquiry from an agent's own Bayut page goes to that agent", db, async () => {
+  await owner.query(`insert into bayut_agents (organization_id, employee_id, bayut_user_id, bayut_user_name) values ($1, $2, 2468101, 'Bilal R') on conflict do nothing`, [SFS, BILAL]);
+  const [got] = await lib.captureBayutEnquiries(SFS, [enquiry({ bayutId: null, reference: null, agentUserId: "2468101" })]);
+  assert.equal(got.assignedTo.id, BILAL);
+});
+
+test("the lead goes to the listing's own agent even when the customer is a colleague's; the customer stays the colleague's", db, async () => {
   await owner.query(`insert into contacts (organization_id, wa_id, display_name, owner_employee_id) values ($1, '971501112233', 'Sara', $2)`, [SFS, BILAL]);
   const [got] = await lib.captureBayutEnquiries(SFS, [enquiry()]);
+  assert.equal(got.assignedTo.id, AISHA);
+  assert.equal((await contact("971501112233")).owner_employee_id, BILAL);
+  assert.equal((await lib.capturedLeads(SFS, { employeeId: BILAL, seesAll: false })).length, 0);
+});
+
+test("a returning customer asking about a listing Nexus does not know stays with their agent", db, async () => {
+  await owner.query(`insert into contacts (organization_id, wa_id, display_name, owner_employee_id) values ($1, '971501112233', 'Sara', $2)`, [SFS, BILAL]);
+  const [got] = await lib.captureBayutEnquiries(SFS, [enquiry({ bayutId: "1", reference: "X1" })]);
   assert.equal(got.assignedTo.id, BILAL);
   assert.equal(got.returningCustomer, true);
+});
+
+test("a lead nobody has goes to its listing's agent as soon as Nexus knows the listing, and only then", db, async () => {
+  await lib.captureBayutEnquiries(SFS, [
+    enquiry({ externalId: "late", bayutId: null, reference: null, message: "Bayut: https://www.bayut.com/pm/9900077/abc", phone: "971500000201" }),
+    enquiry({ externalId: "never", bayutId: null, reference: null, message: "https://www.bayut.com/pm/5550000/abc", phone: "971500000202" }),
+  ]);
+  assert.equal(await lib.tieBayutLeads(SFS), 0);
+  await owner.query(`update property_units set bayut_import_id = '9900077' where id = $1`, [IMPORTED]);
+  try {
+    assert.equal(await lib.tieBayutLeads(SFS), 1);
+    const all = Object.fromEntries((await lib.capturedLeads(SFS, admin)).map((l) => [l.phone, l]));
+    assert.equal(all["971500000201"].assignedTo.id, BILAL);
+    assert.equal(all["971500000201"].unit.id, IMPORTED);
+    assert.equal(all["971500000202"].assignedTo, null);
+    assert.equal((await contact("971500000201")).owner_employee_id, BILAL, "their customer comes with it");
+    assert.equal(await lib.tieBayutLeads(SFS), 0, "once");
+  } finally {
+    await owner.query(`update property_units set bayut_import_id = '9900001' where id = $1`, [IMPORTED]);
+  }
 });
 
 test("the Bayut rule shows on the Leads page but has no public link", db, async () => {

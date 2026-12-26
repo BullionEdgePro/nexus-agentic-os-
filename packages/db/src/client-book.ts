@@ -258,7 +258,11 @@ export async function claimClient(
         set owner_employee_id = $2, updated_at = now()
       where ct.id = $3
         and ${contactServedBy("$1")}
-        and ct.owner_employee_id is null`,
+        and ct.owner_employee_id is null
+        -- A colleague already chatting with them has them, book or no book (26 Dec 2026).
+        and not exists (select 1 from conversations c
+                         where c.contact_id = ct.id and coalesce(c.routed_organization_id, c.organization_id) = $1
+                           and c.employee_id <> $2::uuid)`,
     [organizationId, employeeId, contactId]
   );
   return (rowCount ?? 0) > 0;

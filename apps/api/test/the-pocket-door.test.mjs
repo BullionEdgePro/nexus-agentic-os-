@@ -43,6 +43,7 @@ mock.module("@nexus/db", {
     revokeProposal: async () => false,
     addFormContext: async () => { throw new Error("addFormContext is not part of this test"); },
     addUnitFromForm: async () => { throw new Error("addUnitFromForm is not part of this test"); },
+    colleagueHasContact: async () => { throw new Error("colleagueHasContact is not part of this test"); },
     assignContactOwnerIfUnowned: async () => { throw new Error("assignContactOwnerIfUnowned is not part of this test"); },
     cleanTags: async () => { throw new Error("cleanTags is not part of this test"); },
     contactByWaId: async () => { throw new Error("contactByWaId is not part of this test"); },

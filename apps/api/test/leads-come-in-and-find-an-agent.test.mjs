@@ -211,14 +211,31 @@ test("QA S4: a lead is passed on at most five times, then stays with its last ag
   assert.equal(passed.filter((p) => p.leadId === got.leadId).length, 0);
 });
 
-test("QA m12: a rotation lead that found nobody (everyone in its pool left) can be taken by any agent", db, async () => {
+test("a lead that found nobody waits for an admin: no staff member sees it or takes it (26 Dec 2026)", db, async () => {
   const f = await form({ mode: "one", agentIds: [GONE] });
   const got = await lead(f.token);
   assert.equal(got.assignedTo, null);
-  const seen = (await lib.capturedLeads(SFS, asBilal)).find((l) => l.id === got.leadId);
-  assert.ok(seen && seen.canTake, "Bilal sees it and may take it");
-  assert.equal(await lib.takeLead(SFS, asBilal, got.leadId), true);
+  assert.equal((await lib.capturedLeads(SFS, asBilal)).find((l) => l.id === got.leadId), undefined);
+  assert.equal(await lib.takeLead(SFS, asBilal, got.leadId), false);
+  assert.ok((await lib.capturedLeads(SFS, { employeeId: null, seesAll: true })).some((l) => l.id === got.leadId), "the admin has it to give out");
   const m = await form({ name: "By hand", mode: "manual" });
   const byHand = await lead(m.token, { phone: "971509990001" });
   assert.equal(await lib.takeLead(SFS, asAisha, byHand.leadId), false, "a by-hand lead waits for an admin");
+});
+
+test("a lead about a listing goes to the listing's own agent, whatever the form's rule (26 Dec 2026)", db, async () => {
+  const f = await form({ mode: "one", agentIds: [BILAL] });
+  const { rows } = await owner.query(
+    `insert into property_units (organization_id, step, reference, purpose, agent_employee_id) values ($1, 'S7', 'WEB-1', 'sale', $2) returning id`,
+    [SFS, AISHA]
+  );
+  try {
+    const got = await lib.captureLead(f.token, { name: "Web Wafa", phone: "971509990077", email: null, message: "hi" }, { unitId: rows[0].id });
+    assert.equal(got.assignedTo.id, AISHA);
+    const [mine] = await lib.capturedLeads(SFS, asAisha);
+    assert.equal(mine.unit.id, rows[0].id);
+  } finally {
+    await owner.query(`delete from captured_leads where organization_id = $1`, [SFS]);
+    await owner.query(`delete from property_units where organization_id = $1 and reference = 'WEB-1'`, [SFS]);
+  }
 });

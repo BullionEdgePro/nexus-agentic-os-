@@ -172,3 +172,73 @@ test("a spent call budget asks Bayut nothing", db, async () => {
   await enquiries.runBayutEnquiries({ client, budget: none, redis: fakeRedis(), now: () => new Date("2026-12-16T08:00:00Z"), notify: async () => {} });
   assert.equal(mine(client).length, 0);
 });
+
+test("an enquiry that names nobody goes to no agent: the business's admins are told; later it finds its agent by itself (26 Dec 2026)", db, async () => {
+  await owner.query(`delete from captured_leads where organization_id = $1`, [SFS]);
+  const BOSS = id(12);
+  await owner.query(
+    `insert into employees (id, organization_id, employee_code, full_name, whatsapp_number, is_active, is_business_admin)
+     values ($1, $2, 'EC2', 'Pooja', '971500000032', true, true) on conflict do nothing`,
+    [BOSS, SFS]
+  );
+  const pushes = [];
+  const bare = item("whatsapp|bare", "whatsapp", { listing_details: {}, inquirer_details: { name: "Omar", cell: "+971501119999", message: "https://www.bayut.com/pm/6660001/x", enquirer_type: "end_user" } });
+  const client = scriptedClient({ whatsapp: { ok: true, data: { items: [bare], next: false } } });
+  const redis = fakeRedis();
+  const opts = { client, budget: unlimited, redis, now: () => new Date("2026-12-16T08:00:00Z"), notify: async (e, t) => void pushes.push([e, t]) };
+  await enquiries.runBayutEnquiries(opts);
+  assert.equal((await leads())[0].assigned_employee_id, null);
+  assert.deepEqual(pushes, [[BOSS, "New Bayut lead with no agent: Omar (WhatsApp). Give it to the right person."]]);
+
+  await owner.query(`update unit_portals set remote_ref = '6660001' where unit_id = $1`, [UNIT]);
+  redis.kept.clear();
+  await enquiries.runBayutEnquiries({ ...opts, client: scriptedClient({}) });
+  assert.equal((await leads())[0].assigned_employee_id, AISHA, "with nothing new to read");
+  await owner.query(`update unit_portals set remote_ref = '7788123' where unit_id = $1`, [UNIT]);
+});
+
+test("migration 143 lets go only the untouched leads the rotation gave out, with the customers they brought", db, async () => {
+  const { readFileSync } = await import("node:fs");
+  const BILAL = id(13);
+  await owner.query(`delete from captured_leads where organization_id = $1`, [SFS]);
+  await owner.query(`delete from contacts where organization_id = $1`, [SFS]);
+  await owner.query(`insert into employees (id, organization_id, employee_code, full_name, whatsapp_number, is_active) values ($1, $2, 'EC3', 'Bilal', '971500000033', true) on conflict do nothing`, [BILAL, SFS]);
+  await owner.query(`update lead_forms set mode = 'rotation' where organization_id = $1 and code = 'bayut'`, [SFS]);
+  const add = async (n, over = {}) => {
+    const o = { holder: BILAL, isNew: true, contacted: null, status: "uncontacted", unit: null, history: false, tried: [BILAL], ...over };
+    const c = await owner.query(`insert into contacts (organization_id, wa_id, display_name, owner_employee_id) values ($1, $2, $3, $4) returning id`, [SFS, `97150222000${n}`, `C${n}`, BILAL]);
+    await owner.query(
+      `insert into captured_leads (organization_id, form_id, contact_id, source, name, phone, message, assigned_employee_id, tried_employee_ids, contact_is_new, contacted_at, status, unit_id, from_history)
+       select $1, id, $2, 'Bayut', $3, $4, 'https://www.bayut.com/pm/7788123/x', $5, $6::uuid[], $7, $8, $9, $10, $11 from lead_forms where organization_id = $1 and code = 'bayut'`,
+      [SFS, c.rows[0].id, `C${n}`, `97150222000${n}`, o.holder, o.tried, o.isNew, o.contacted, o.status, o.unit, o.history]
+    );
+    return c.rows[0].id;
+  };
+  await add(1);
+  await add(2, { contacted: new Date().toISOString(), status: "contacted" });
+  await add(3, { unit: UNIT });
+  await add(4, { tried: [AISHA, BILAL] });
+  await add(5, { history: true });
+  await add(6, { isNew: false });
+  const chatting = await add(7);
+  await owner.query(`insert into conversations (organization_id, contact_id, employee_id) values ($1, $2, $3)`, [SFS, chatting, BILAL]);
+
+  await owner.query(readFileSync(new URL("../../../packages/db/migrations/143-each-staff-members-own-leads.sql", import.meta.url), "utf8"));
+  const state = async () =>
+    Object.fromEntries(
+      (await owner.query(`select l.name, l.assigned_employee_id as lead, ct.owner_employee_id as customer from captured_leads l join contacts ct on ct.id = l.contact_id where l.organization_id = $1`, [SFS])).rows.map((r) => [r.name, [r.lead, r.customer]])
+    );
+  assert.deepEqual(await state(), {
+    C1: [null, null],
+    C2: [BILAL, BILAL],
+    C3: [BILAL, BILAL],
+    C4: [BILAL, BILAL],
+    C5: [BILAL, BILAL],
+    C6: [null, BILAL],
+    C7: [null, BILAL],
+  });
+  assert.equal((await owner.query(`select mode from lead_forms where organization_id = $1 and code = 'bayut'`, [SFS])).rows[0].mode, "manual");
+  assert.equal(await lib.tieBayutLeads(SFS), 3);
+  const after = await state();
+  assert.deepEqual([after.C1, after.C6, after.C7], [[AISHA, AISHA], [AISHA, BILAL], [AISHA, BILAL]]);
+});

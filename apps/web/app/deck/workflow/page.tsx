@@ -22,8 +22,8 @@ import "../../kit/load-states.css";
  * actually recorded, then the period's figures and charts.
  *
  * WHO SEES WHAT. Admins pick any business with a workflow (`?business=` from
- * Business HQ); staff always see their own business, and every SFS staff
- * member sees the whole team's figures — no colleague's numbers by name. The
+ * Business HQ); staff see their own Board in their own business, and only an
+ * admin sees the whole team's figures (the owner, 26 Dec 2026). The
  * server enforces the same through requireTenantScope. Everything below the
  * header is the panel (panel.tsx), shared with Business HQ.
  * Spec: docs/superpowers/specs/2026-11-02-sfs-audit-design.md,
@@ -33,7 +33,7 @@ import "../../kit/load-states.css";
 const nameOf = (slug: string) => TENANTS.find((t) => t.slug === slug)?.name ?? slug;
 
 export default function WorkflowPage() {
-  const { isOperator, known, mySlug } = useVisibleBusinesses();
+  const { isOperator, businessAdmin, known, mySlug } = useVisibleBusinesses();
   // The admin's ?business=, read once in the browser; undefined until read.
   const [requested, setRequested] = useState<string | null | undefined>(undefined);
   // Compact header (25 Nov 2026): the explanation waits behind an ⓘ.
@@ -84,6 +84,7 @@ export default function WorkflowPage() {
         </header>
         {about ? (
           <p className="act-lede">
+            {isOperator || businessAdmin ? null : <>This is your own board: your units, your deals, your customers. </>}
             The workflow drawn for this business, step by step, against what Nexus actually recorded —
             conversations, scores, viewings, and the units and deals your team keeps on the Board — then the
             period&rsquo;s own figures. A step Nexus does not track yet says so, with what tracking it would need.
@@ -105,7 +106,7 @@ export default function WorkflowPage() {
         ) : !slug || !workflowFor(slug) ? (
           <NoWorkflow />
         ) : (
-          <WorkflowPanel key={slug} slug={slug} initialView={view} />
+          <WorkflowPanel key={slug} slug={slug} initialView={view} boardOnly={!isOperator && !businessAdmin} />
         )}
       </div>
     </div>

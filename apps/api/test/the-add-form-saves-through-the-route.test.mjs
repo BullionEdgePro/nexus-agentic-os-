@@ -189,7 +189,7 @@ test("List on Bayut refuses an incomplete draft with the reason; owner search fi
   const check = await call(staff(ME), "GET", `/units/${saved.body.unit.id}/listing-check`);
   assert.deepEqual(check.body, { missing: ["3 photos"] });
   const found = await call(staff(COLLEAGUE), "GET", `/owners?q=${encodeURIComponent("050 111 2288")}`);
-  assert.deepEqual(found.body.owners.map((o) => [o.name, o.inBook]), [["Owner", false]]);
+  assert.deepEqual(found.body.owners.map((o) => [o.name, o.inBook]), [["Existing client", false]], "recognised, so not made twice, but a colleague's client is not named (26 Dec 2026)");
   const colleagueSees = await call(staff(COLLEAGUE), "POST", `/units/${saved.body.unit.id}/list`);
   assert.equal(colleagueSees.status, 404, "a unit a colleague did not make is not theirs to list");
 });

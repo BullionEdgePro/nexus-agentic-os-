@@ -486,8 +486,10 @@ const DEAL_FACTS = `
          o.name as agency_name, ps.orn as agency_orn, o.timezone,
          u.id as unit_id, u.reference, u.building, u.community, u.property_type, u.bedrooms,
          u.size_sqft::text as size_sqft, u.price_aed::text as price_aed,
-         oc.display_name as owner_name, oc.wa_id as owner_phone,
-         case when oc.channel = 'email' then oc.external_id end as owner_email
+         -- A colleague's live listing may be on this deal; its owner stays the
+         -- colleague's, as on the board, so the form leaves them blank (26 Dec 2026).
+         case when own.seen then oc.display_name end as owner_name, case when own.seen then oc.wa_id end as owner_phone,
+         case when own.seen and oc.channel = 'email' then oc.external_id end as owner_email
     from property_deals d
     join organizations o on o.id = d.organization_id
     left join contacts c on c.id = d.contact_id
@@ -497,6 +499,8 @@ const DEAL_FACTS = `
       select u.* from property_deal_units du join property_units u on u.id = du.unit_id
        where du.deal_id = d.id order by du.added_at limit 1) u on true
     left join contacts oc on oc.id = u.owner_contact_id
+    left join lateral (
+      select ($3::boolean or u.agent_employee_id = $4::uuid or u.created_by_employee_id = $4::uuid or oc.owner_employee_id = $4::uuid) as seen) own on true
    where d.id = $2 and d.organization_id = $1`;
 
 const digits = (v: string | null) => (v ? v.replace(/\D/g, "") || null : null);
@@ -520,7 +524,7 @@ export async function startAgreement(
     );
     const template = tr[0];
     if (!template || !template.active) return { refused: "That form is not in use." };
-    const { rows } = await pool.query<DealFacts>(DEAL_FACTS, [organizationId, dealId]);
+    const { rows } = await pool.query<DealFacts>(DEAL_FACTS, [organizationId, dealId, viewer.seesAll, me(viewer)]);
     const f = rows[0];
     if (!f) return null;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: f.timezone || "Asia/Dubai" }).format(new Date());

@@ -192,9 +192,12 @@ export async function listCustomers(
                 (select coalesce(array_agg(distinct t order by t), '{}')
                    from conversations w, unnest(coalesce(w.tags, '{}')) t
                   where w.contact_id = s.contact_id
-                    and coalesce(w.routed_organization_id, w.organization_id) = $1) as tags,
+                    and coalesce(w.routed_organization_id, w.organization_id) = $1
+                    -- A person two staff share: each sees their own tags and follow-ups (26 Dec 2026).
+                    and ($2::uuid is null or w.employee_id = $2::uuid or $2::uuid = any (coalesce(w.collaborator_ids, '{}')))) as tags,
                 (select min(tk.due_at) from tasks tk
                   where tk.status = 'open' and tk.due_at is not null
+                    and ($2::uuid is null or tk.employee_id = $2::uuid or $2::uuid = any (coalesce(tk.helper_employee_ids, '{}')))
                     and ((tk.contact_id = s.contact_id and tk.organization_id = $1)
                          or tk.conversation_id in (select w.id from conversations w
                                                     where w.contact_id = s.contact_id
@@ -275,6 +278,32 @@ export async function customerVisibleTo(organizationId: string, contactId: strin
     [organizationId, contactId, viewer]
   );
   return rows.length > 0;
+}
+
+/**
+ * Is this person a colleague's, and not also this staff member's (26 Dec 2026)?
+ * In a colleague's book, or chatting with one; and not in their own book, no
+ * chat of theirs or shared with them, and not the owner of a unit of theirs.
+ * Used before a staff member adds, claims, books or files a task on somebody
+ * they reached by a typed number or an id. Somebody nobody has is free.
+ */
+export async function colleagueHasContact(organizationId: string, contactId: string, employeeId: string): Promise<boolean> {
+  const { rows } = await getPool().query<{ held: boolean; mine: boolean }>(
+    `select (coalesce(ct.owner_employee_id <> $3::uuid, false)
+             or exists (select 1 from conversations c
+                         where c.contact_id = ct.id and coalesce(c.routed_organization_id, c.organization_id) = $1
+                           and c.employee_id <> $3::uuid)) as held,
+            (coalesce(ct.owner_employee_id = $3::uuid, false)
+             or exists (select 1 from conversations c
+                         where c.contact_id = ct.id and coalesce(c.routed_organization_id, c.organization_id) = $1
+                           and (c.employee_id = $3::uuid or $3::uuid = any (coalesce(c.collaborator_ids, '{}'))))
+             or exists (select 1 from property_units u
+                         where u.organization_id = $1 and u.owner_contact_id = ct.id
+                           and (u.agent_employee_id = $3::uuid or u.created_by_employee_id = $3::uuid))) as mine
+       from contacts ct where ct.id = $2`,
+    [organizationId, contactId, employeeId]
+  );
+  return rows[0] ? rows[0].held && !rows[0].mine : false;
 }
 
 /**

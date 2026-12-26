@@ -19,6 +19,7 @@ import {
 } from "@nexus/db";
 import { completeText } from "@nexus/agents";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
+import { mayActOn } from "../lib/may-act-on.js";
 import { logger } from "../lib/logger.js";
 import { countHelpInChat } from "../lib/helper-use.js";
 import { describeNow, localStamp, zonedLocalToUtc } from "../lib/zoned-time.js";
@@ -131,6 +132,12 @@ tasksRoute.post("/", async (c) => {
 
   if (!organizationId && !body.conversationId) {
     return c.json({ error: "Choose a business, or start the task from a conversation." }, 400);
+  }
+
+  // Nor on a colleague's customer or chat (26 Dec 2026): the answer carries the
+  // customer's name and number, and a typed number or an old link is not a right to them.
+  if (!(await mayActOn(scope, organizationId, body))) {
+    return c.json({ error: "That customer is with a colleague. Ask them, or an admin, to share the chat with you." }, 403);
   }
 
   try {

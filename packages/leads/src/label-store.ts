@@ -16,6 +16,8 @@ export interface LeadLabelInput {
   outcome: string | null;
   note: string | null;
   labelledBy: string;
+  /** A member of staff: only a lead they brought in, or on a customer or chat of theirs (26 Dec 2026). */
+  onlyFor?: string | null;
 }
 
 /**
@@ -33,6 +35,10 @@ export async function recordLeadLabel(input: LeadLabelInput): Promise<boolean> {
      select $1, a.id, $3, $4, $5, $6
        from lead_assessments a
       where a.id = $2 and a.serving_organization_id = $1
+        and ($7::uuid is null or a.employee_id = $7::uuid
+             or exists (select 1 from contacts ct where ct.id = a.contact_id and ct.owner_employee_id = $7::uuid)
+             or exists (select 1 from conversations c where c.id = a.conversation_id
+                          and (c.employee_id = $7::uuid or $7::uuid = any (coalesce(c.collaborator_ids, '{}')))))
      on conflict (assessment_id) do update
         set worth_attention = excluded.worth_attention,
             outcome         = excluded.outcome,
@@ -46,6 +52,7 @@ export async function recordLeadLabel(input: LeadLabelInput): Promise<boolean> {
       input.outcome,
       input.note,
       input.labelledBy,
+      input.onlyFor ?? null,
     ]
   );
   // Zero rows means the assessment does not exist, or belongs to somebody else.

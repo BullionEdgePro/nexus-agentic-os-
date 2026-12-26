@@ -62,6 +62,7 @@ import {
   addFormContext,
   addUnitFromForm,
   assignContactOwnerIfUnowned,
+  colleagueHasContact,
   cleanTags,
   contactByWaId,
   ensureContactForServingBusiness,
@@ -1301,7 +1302,8 @@ async function resolveOwner(organizationId: string, businessName: string, actor:
   const employeeId = "employeeId" in actor ? actor.employeeId : null;
   const existing = await contactByWaId(organizationId, waId);
   if (existing) {
-    if (employeeId && existing.ownerEmployeeId === null) await assignContactOwnerIfUnowned(existing.contactId, employeeId);
+    if (employeeId && existing.ownerEmployeeId === null && !(await colleagueHasContact(organizationId, existing.contactId, employeeId)))
+      await assignContactOwnerIfUnowned(existing.contactId, employeeId);
     const elsewhere = existing.ownerEmployeeId !== null && existing.ownerEmployeeId !== employeeId;
     return { contactId: existing.contactId, note: elsewhere ? `Already a ${businessName} client — linked.` : null };
   }

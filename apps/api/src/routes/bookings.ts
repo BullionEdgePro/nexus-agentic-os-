@@ -3,6 +3,7 @@ import {
   listBookings,
   listBookingsForConversation,
   countBookings,
+  bookingHolder,
   createBooking,
   setBookingStatus,
   assignBooking,
@@ -12,6 +13,7 @@ import {
   type BookingStatus,
 } from "@nexus/db";
 import { seesWholeBusiness, type SessionScope } from "../lib/session.js";
+import { mayActOn } from "../lib/may-act-on.js";
 import { logger } from "../lib/logger.js";
 
 /**
@@ -126,6 +128,12 @@ bookingsRoute.post("/", async (c) => {
     return c.json({ error: "Choose a business, or start the appointment from a conversation." }, 400);
   }
 
+  // Nor on a colleague's customer or chat (26 Dec 2026): the answer carries the
+  // customer's name and number, and a typed number or an old link is not a right to them.
+  if (!(await mayActOn(scope, organizationId, body))) {
+    return c.json({ error: "That customer is with a colleague. Ask them, or an admin, to share the chat with you." }, 403);
+  }
+
   try {
     const booking = await createBooking({
       organizationId,
@@ -178,6 +186,15 @@ bookingsRoute.patch("/:bookingId", async (c) => {
   if (scope.role !== "operator") {
     within = scope.organizationId ?? null;
     if (!within) return c.json({ error: "Your account is not attached to a business." }, 403);
+  }
+
+  // And within the business, a member of staff changes only their own diary
+  // (26 Dec 2026), as with follow-ups. 404, as for one in another business.
+  if (!seesWholeBusiness(scope)) {
+    const holder = await bookingHolder(bookingId, within);
+    if (!holder || !scope.employeeId || holder.employeeId !== scope.employeeId) {
+      return c.json({ error: "That appointment is not available to change." }, 404);
+    }
   }
 
   try {

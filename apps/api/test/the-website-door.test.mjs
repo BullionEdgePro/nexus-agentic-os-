@@ -15,6 +15,7 @@ const TOKEN = "T".repeat(43);
 const calls = [];
 let settings;
 let site;
+let unitTold = null;
 let builds = 0;
 let limited = false;
 
@@ -28,7 +29,7 @@ mock.module("@nexus/db", {
     publicWebsite: async (slug) => (builds++, slug === SFS.slug ? site : null),
     websitePhoto: async (slug, unit, photo) => (unit === U && photo === PH ? new Uint8Array([1, 2, 3]) : null),
     websiteUnitTitle: async (slug, unit) => (unit === U ? "2BR in Marina" : null),
-    captureLead: async (token, lead) => (calls.push(["lead", token, lead.name, lead.message]), { assignedTo: null, source: "Website", returningCustomer: false }),
+    captureLead: async (token, lead, about) => (calls.push(["lead", token, lead.name, lead.message]), (unitTold = about?.unitId ?? null), { assignedTo: null, source: "Website", returningCustomer: false }),
   },
 });
 mock.module(new URL("../src/lib/public-limit.ts", import.meta.url).href, {
@@ -100,6 +101,14 @@ test("an enquiry lands in Leads, naming the listing it was about", async () => {
   assert.equal((await pub("POST", "/sfs-international/enquiry", { name: "Bot", phone: "1", website: "spam.test" })).status, 200, "a bot is thanked, nothing kept");
   site = { ...site, leadToken: null }; forgetWebsitePages(); // a minute later
   assert.equal((await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233" })).status, 404);
+});
+
+test("the listing's own agent is told apart from the rule: the enquiry says which listing it is (26 Dec 2026)", async () => {
+  unitTold = null;
+  await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233", unitId: U });
+  assert.equal(unitTold, U);
+  await pub("POST", "/sfs-international/enquiry", { name: "Sara", phone: "+971501112233", unitId: "99999999-9999-4999-8999-999999999999" });
+  assert.equal(unitTold, null, "a listing the website does not show is never passed on");
 });
 
 test("the public page is built at most once a minute; the owner's save shows at once", async () => {
