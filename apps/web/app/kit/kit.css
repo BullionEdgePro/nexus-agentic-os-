@@ -401,7 +401,7 @@ button.kit-card, a.kit-card { cursor: pointer; }
 /* ---- REM polish (17 Dec 2026): tabs, tables, avatars ---------------------------- */
 
 /* REM's page tabs: an underlined row, the open one in REM blue. */
-.rem-tabs { display: flex; gap: 4px; margin: 4px 0 16px; border-bottom: 1px solid var(--hairline); overflow-x: auto; }
+.rem-tabs { display: flex; gap: 4px; margin: 4px 0 16px; border-bottom: 1px solid var(--hairline); overflow-x: auto; overflow-y: hidden; }
 .rem-tabs button {
   appearance: none; border: 0; background: none; cursor: pointer;
   padding: 10px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent;

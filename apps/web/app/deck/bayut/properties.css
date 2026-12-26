@@ -4,6 +4,7 @@
 .mp-tabs { margin-bottom: 14px; overflow-y: hidden; }
 .mp-n { font-weight: 700; font-variant-numeric: tabular-nums; opacity: .75; }
 .mp-tabs .mp-tab-add { color: #0369A1; }
+[data-theme="dark"] .mp-tabs .mp-tab-add { color: #7CC4F2; }
 .mp-status { position: sticky; top: 8px; z-index: 5; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #e0f2fe; color: #0b1f33; font-size: 14px; }
 .mp-status a { font-weight: 700; color: #0369A1; }
 .mp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
