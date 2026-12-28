@@ -194,6 +194,17 @@ test("opted out on any business, a paused chat and no chat are read", db, async 
   assert.deepEqual([facts.optedOut, facts.handover], [true, true]);
 });
 
+test("the business's AI number paused, the desk manager stands down on every file", db, async () => {
+  const f = await opened(LEGAL, "visa", 4);
+  assert.equal((await lib.buildFileFacts(LEGAL, f.id, new Date())).handover, false);
+  await owner.query(`update organizations set ai_paused = true where id = $1`, [LEGAL]);
+  try {
+    assert.equal((await lib.buildFileFacts(LEGAL, f.id, new Date())).handover, true);
+  } finally {
+    await owner.query(`update organizations set ai_paused = false where id = $1`, [LEGAL]);
+  }
+});
+
 test("reverse conflict finds our client named as an opponent", db, async () => {
   const theirs = await opened(PRIME, "attestation", 4, "AID Someone Else");
   await lib.updateFile(PRIME, admin, theirs.id, { otherParty: "Al-Noor  Trading L.L.C." });

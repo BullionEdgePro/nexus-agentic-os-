@@ -224,13 +224,16 @@ export async function reverseConflicts(organizationId: string, fileId: string): 
   });
 }
 
+/** The contact's own pause, or (28 Dec 2026) the business's whole AI number paused on Channels. $1 is the business. */
+const PAUSED_UNTIL = `case when (select o.ai_paused from organizations o where o.id = $1) then now() + interval '1 day' else ct.ai_paused_until end`;
+
 // $1 is the business, $2 the file.
 const FACTS_FILE = `
   select f.organization_id, f.contact_id, f.lane, f.step, f.in_step_since, f.closed_at, f.quote_aed::text as quote_aed,
          f.quote_sent_at, f.paid_aed::text as paid_aed, f.paid_on::text as paid_on, f.other_party, f.conflict_checked_at,
          f.conflict_decision, f.engagement_signed_on::text as engagement_signed_on, f.documents_in,
          f.assigned_employee_id, f.ai_paused_until, f.ai_hold_until,
-         ct.display_name, ct.wa_id, ct.reengagement_opted_out, ct.ai_paused_until as contact_paused_until,
+         ct.display_name, ct.wa_id, ct.reengagement_opted_out, ${PAUSED_UNTIL} as contact_paused_until,
          (select e.id from employees e where e.id = ct.owner_employee_id and e.organization_id = $1) as owner_id,
          s.id as service_id, s.name as service_name, s.fee_kind, s.fee_from_aed::text as fee_from_aed, s.documents
     from client_files f
@@ -464,7 +467,7 @@ export async function aiFileNow(
     const { rows } = await getPool().query(
       `select f.contact_id, f.closed_at is not null as closed, f.ai_paused_until, f.ai_hold_until, f.due_on::text as due_on,
               f.conflict_decided_by_ai as conflict_by_ai,
-              ct.ai_paused_until as contact_paused_until, ct.wa_id, coalesce(ct.reengagement_opted_out, false) as opted_out,
+              ${PAUSED_UNTIL} as contact_paused_until, ct.wa_id, coalesce(ct.reengagement_opted_out, false) as opted_out,
               (select o.ai_desk_manager from organizations o where o.id = f.organization_id) as mode,
               -- The contact's latest WhatsApp chat with this business, the one buildFileFacts reads.
               coalesce((select c.is_human_handoff from conversations c

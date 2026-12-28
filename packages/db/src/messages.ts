@@ -24,6 +24,11 @@ export interface RecordInboundMessageInput {
    * number (the old shared line) is picked up rather than orphaned.
    */
   onNumber?: string | null;
+  /**
+   * Only a chat on that very number will do, for a business's AI number (28 Dec
+   * 2026): an older chat on no number may be served by another business or be an email.
+   */
+  onThatNumberOnly?: boolean;
 }
 
 export interface RecordInboundMessageResult {
@@ -69,9 +74,9 @@ export async function recordInboundMessage(
     const conversationResult = await db.query<{ id: string; is_human_handoff: boolean }>(
       `select id, is_human_handoff from conversations
        where organization_id = $1 and contact_id = $2 and status in ('open', 'pending', 'resolved')
-         and ($3::text is null or phone_number_id = $3 or phone_number_id is null)
+         and ($3::text is null or phone_number_id = $3 or (phone_number_id is null and not $4::boolean))
        order by (phone_number_id is not distinct from $3) desc, opened_at desc limit 1`,
-      [input.organizationId, contactId, input.onNumber ?? null]
+      [input.organizationId, contactId, input.onNumber ?? null, input.onThatNumberOnly ?? false]
     );
 
     let conversationId: string;
@@ -473,6 +478,8 @@ export interface RecordOutboundEchoInput {
   employeeId: string | null;
   /** Their number — keys the thread the same way recordInboundMessage does. */
   onNumber?: string | null;
+  /** As recordInboundMessage's: only a chat on that very number. */
+  onThatNumberOnly?: boolean;
 }
 
 /**
@@ -511,9 +518,9 @@ export async function recordOutboundEcho(
     const existing = await db.query<{ id: string }>(
       `select id from conversations
         where organization_id = $1 and contact_id = $2 and status in ('open', 'pending', 'resolved')
-          and ($3::text is null or phone_number_id = $3 or phone_number_id is null)
+          and ($3::text is null or phone_number_id = $3 or (phone_number_id is null and not $4::boolean))
         order by (phone_number_id is not distinct from $3) desc, opened_at desc limit 1`,
-      [input.organizationId, contactId, input.onNumber ?? null]
+      [input.organizationId, contactId, input.onNumber ?? null, input.onThatNumberOnly ?? false]
     );
     const conversationId =
       existing.rows[0]?.id ??

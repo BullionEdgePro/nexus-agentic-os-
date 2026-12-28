@@ -82,6 +82,7 @@ import { clearPaymentRefusal, notePaymentRefusal } from "../lib/payment-refusal.
 import { recordTestSendReceipt } from "../lib/campaign-test-status.js";
 import { processAppSync } from "../lib/whatsapp-history.js";
 import { withConversationLock } from "./conversation-lock.js";
+import { notePersonAnswered, personAnsweredSince } from "./person-answered.js";
 import { describeInboundMessage } from "../lib/inbound-media.js";
 import { aiDeskAfterInbound } from "../services/ai-desk-triggers.js";
 
@@ -383,19 +384,25 @@ async function processMessageEcho(phoneNumberId: string, echo: WhatsAppTextMessa
     // as it does when they answer in Nexus.
     const business = await findOrganizationByPhoneNumberId(phoneNumberId);
     if (!business?.aiLine) return;
-    const kept = await recordOutboundEcho({
-      organizationId: business.id,
-      contactWaId: to,
-      body: described.body,
-      messageType: echo.type,
-      rawPayload: echo,
-      sentAt: Number.isNaN(sentAt.getTime()) ? null : sentAt,
-      waMessageId: echo.id,
-      employeeId: null,
-      onNumber: phoneNumberId,
+    await notePersonAnswered(phoneNumberId, to);
+    // Kept and quieted together: a repeat finds the message there and stops.
+    const kept = await withTenant(business.id, async () => {
+      const echoed = await recordOutboundEcho({
+        organizationId: business.id,
+        contactWaId: to,
+        body: described.body,
+        messageType: echo.type,
+        rawPayload: echo,
+        sentAt: Number.isNaN(sentAt.getTime()) ? null : sentAt,
+        waMessageId: echo.id,
+        employeeId: null,
+        onNumber: phoneNumberId,
+        onThatNumberOnly: true,
+      });
+      if (echoed.message) await pauseAiForContact(echoed.contactId);
+      return echoed;
     });
     if (!kept.message) return;
-    await withTenant(business.id, () => pauseAiForContact(kept.contactId));
     await publishInboxEvent({
       type: "message",
       organizationId: business.id,
@@ -867,6 +874,7 @@ async function answerOneMessage(
   // propagate so BullMQ retries the whole job — safe to redo thanks to the
   // wa_message_id unique constraint (recordInboundMessage is a no-op on
   // replay once the message is already stored).
+  const startedAt = Date.now();
   const inboundResult = await recordInboundMessage({
     organizationId: organization.id,
     contactWaId: message.from,
@@ -879,7 +887,7 @@ async function answerOneMessage(
     messageType: message.type,
     // Its own AI number (migration 147): the chat is on that line, so replies
     // leave from it and it never mixes with a chat on a staff member's number.
-    ...(organization.aiLine ? { onNumber: phoneNumberId } : {}),
+    ...(organization.aiLine ? { onNumber: phoneNumberId, onThatNumberOnly: true } : {}),
   });
   // `isHumanHandoff` is reassigned below when the flag turns out to be stale.
   const { conversationId, contactId, messageId, replayOf, aiPausedUntil } = inboundResult;
@@ -1065,8 +1073,7 @@ async function answerOneMessage(
   }
 
   // For this customer, or (28 Dec 2026) the business's whole AI number.
-  const aiPaused =
-    Boolean(organization.aiLine?.paused) || Boolean(aiPausedUntil && new Date(aiPausedUntil).getTime() > Date.now());
+  const aiPaused = Boolean(organization.aiLine?.paused || (aiPausedUntil && new Date(aiPausedUntil).getTime() > Date.now()));
 
   // A HANDOFF FLAG IS A PERMANENT MUTE, AND NOTHING EVER CLEARS IT.
   //
@@ -1563,6 +1570,20 @@ async function answerOneMessage(
           { conversationId, business: serving.slug },
           "Escalation wanted but no active staff — keeping the agent live rather than promising a specialist who does not exist"
         );
+      }
+
+      // Somebody answered from the phone while this was being written: theirs stands.
+      if (organization.aiLine && (await personAnsweredSince(phoneNumberId, message.from, startedAt))) {
+        logger.info({ conversationId, organizationId: organization.id }, "Reply dropped: a person answered from the phone meanwhile");
+        await recordMetricBestEffort({
+          organizationId: organization.id,
+          conversationId,
+          resolvedBy: "human_agent" as const,
+          inputTokens: 0,
+          outputTokens: 0,
+          replyOutcome: "skipped_handover" as const,
+        });
+        return;
       }
 
       const waMessageId = await sendWhatsAppText(phoneNumberId, message.from, finalText);

@@ -32,7 +32,7 @@ test("the standing counts one business's staff and its own retired line when ask
   assert.match(db, /export async function whatsAppStanding\(business\?: string\)/);
   // Both queries narrow to that business.
   const narrowed = db.match(/and o\.slug = \$1/g) ?? [];
-  assert.equal(narrowed.length, 2, "the retired line and the staff count both");
+  assert.equal(narrowed.length, 3, "the retired line and the staff count and the AI numbers, each");
 });
 
 test("a business with nobody on its team says so, not '0 of 0 connected'", () => {

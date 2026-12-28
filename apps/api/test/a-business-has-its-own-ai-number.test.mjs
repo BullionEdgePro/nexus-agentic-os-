@@ -19,6 +19,10 @@ const CUSTOMER = "971500000471";
 
 const src = (p) => new URL(`../src/${p}`, import.meta.url).href;
 mock.module(src("queue/conversation-lock.ts"), { namedExports: { withConversationLock: async (_a, _b, fn) => fn(), ConversationBusyError: class extends Error {} } });
+const answered = new Map();
+mock.module(src("queue/person-answered.ts"), {
+  namedExports: { notePersonAnswered: async (l, c) => void answered.set(l + c, Date.now()), personAnsweredSince: async (l, c, at) => (answered.get(l + c) ?? 0) >= at },
+});
 mock.module(src("lib/pubsub.ts"), { namedExports: { publishInboxEvent: async () => undefined, subscribeToInboxEvents: () => () => undefined } });
 const onboarding = { granted: { wabaId: "814700001", phoneNumberId: AI }, subscribed: [] };
 mock.module(src("lib/whatsapp-onboarding.ts"), {
@@ -47,10 +51,14 @@ globalThis.fetch = async (url, init) => {
 
 // The model's client keeps its own fetch, so it gets a server to talk to.
 const ANSWER = "Hello, and welcome. How can we help you today?";
+let whileComposing = null;
 const model = createServer((req, res) => {
   let asked = "";
   req.on("data", (part) => (asked += part));
-  req.on("end", () => {
+  req.on("end", async () => {
+    const hook = whileComposing;
+    whileComposing = null;
+    await hook?.();
     // The safety check that reads every answer before it goes, content with this one.
     const content = asked.includes('"tool_choice"') && asked.includes("report_risk") ? [{ type: "tool_use", id: "t", name: "report_risk", input: { risk: "low", notes: "A greeting." } }] : [{ type: "text", text: ANSWER }];
     res.setHeader("content-type", "application/json");
@@ -89,6 +97,7 @@ before(async () => {
 beforeEach(async () => {
   if (db.skip) return;
   sent.length = 0;
+  answered.clear();
   onboarding.subscribed.length = 0;
   onboarding.granted = { wabaId: "814700001", phoneNumberId: AI };
   await cleanUp();
@@ -182,6 +191,63 @@ test("a number somebody or another business already has is refused before Meta i
   assert.match((await link()).error, /ai-two/);
   assert.deepEqual(onboarding.subscribed, []);
   assert.match(await connect.sharedLineRefusal(AI2), /shared company number/, "nor can a person be given it");
+});
+
+test("an older chat, sent on to another business or by email, is never joined by the AI number", db, async () => {
+  const contact = (await owner.query(`insert into contacts (organization_id, wa_id) values ($1, $2) returning id`, [ONE, CUSTOMER])).rows[0].id;
+  await owner.query(`insert into conversations (organization_id, contact_id, routed_organization_id, is_human_handoff) values ($1, $2, $3, true)`, [ONE, contact, TWO]);
+  await owner.query(`insert into conversations (organization_id, contact_id, channel, status) values ($1, $2, 'email', 'resolved')`, [ONE, contact]);
+  await link();
+  await write(AI);
+  assert.equal(sent.length, 1);
+  const { rows } = await owner.query(`select c.phone_number_id as line, c.routed_organization_id as routed, count(m.id)::int as n from conversations c left join messages m on m.conversation_id = c.id where c.contact_id = $1 group by c.id having count(m.id) > 0`, [contact]);
+  assert.deepEqual(rows, [{ line: AI, routed: null, n: 2 }], "a chat of its own, question and answer");
+  await fromThePhone(AI, "Hello from the phone");
+  assert.equal((await owner.query(`select phone_number_id as line from conversations c join messages m on m.conversation_id = c.id where m.wa_message_id = $1`, [`wamid.echo-${n}`])).rows[0].line, AI);
+});
+
+test("a number somebody who left once used sends with its new key, and does not go back to them", db, async () => {
+  await owner.query(`update employees set is_active = false, whatsapp_phone_number_id = $2, whatsapp_number = '971504700001' where id = $1`, [SAM, AI]);
+  await nx.withTenant(ONE, () =>
+    nx.saveConnection({ organizationId: ONE, employeeId: SAM, provider: "whatsapp", externalId: AI, displayName: "x", avatarUrl: null, accessToken: "old-key", refreshToken: null, expiresAt: null, scopes: [] })
+  );
+  assert.ok((await link()).ok);
+  await write(AI);
+  assert.equal(sent[0].key, "Bearer key-of-the-line");
+  await owner.query(`update employees set is_active = true where id = $1`, [SAM]);
+  await write(AI, "And one more thing");
+  assert.equal(sent.length, 2, "still the AI's number");
+});
+
+test("an answer sent from the phone while the AI is composing stops the AI's", db, async () => {
+  await link();
+  whileComposing = () => void answered.set(AI + CUSTOMER, Date.now());
+  await write(AI);
+  assert.equal(sent.length, 0);
+  assert.equal((await owner.query(`select reply_outcome from conversation_metrics where organization_id = $1`, [ONE])).rows[0].reply_outcome, "skipped_handover");
+  await fromThePhone(AI, "I have this one");
+  assert.ok(answered.has(AI + CUSTOMER), "the phone's answer leaves the note");
+});
+
+test("a customer added by hand is the one who then writes to the AI number", db, async () => {
+  const add = (waId) => nx.ensureContactForServingBusiness({ servingOrganizationId: TWO, waId, displayName: "By hand" });
+  const known = await add("971500000473");
+  assert.equal(known.ownerOrganizationId, ONE, "before it has a number, the old shared line's business keeps them");
+  onboarding.granted = { wabaId: "814700002", phoneNumberId: AI2 };
+  assert.ok((await connect.connectBusinessAiLine({ id: TWO, slug: "ai-two" }, { code: "c" })).ok);
+  assert.equal((await add("971500000473")).contactId, known.contactId, "somebody already known is not added twice");
+  const added = await add(CUSTOMER);
+  assert.equal(added.ownerOrganizationId, TWO);
+  await write(AI2);
+  const { rows } = await owner.query(`select contact_id, conversation_id from messages where wa_message_id = $1`, [`wamid.in-${n}`]);
+  assert.deepEqual(rows[0], { contact_id: added.contactId, conversation_id: added.conversationId });
+});
+
+test("a business whose agent is switched off does not say the AI is answering", db, async () => {
+  await link();
+  assert.equal((await nx.listBusinessAiLines()).find((l) => l.business === "ai-one").agentOn, true);
+  await owner.query(`update agent_configs set is_active = false where organization_id = $1`, [ONE]);
+  assert.equal((await nx.listBusinessAiLines()).find((l) => l.business === "ai-one").agentOn, false);
 });
 
 test("customer links and the AI team page follow the AI number", db, async () => {

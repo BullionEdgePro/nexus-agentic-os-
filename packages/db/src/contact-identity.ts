@@ -69,6 +69,23 @@ export interface EnsuredContact {
   ownerOrganizationId: string;
 }
 
+async function aiNumberOf(organizationId: string): Promise<string | null> {
+  const { rows } = await getPool().query<{ n: string | null }>(`select ai_phone_number_id as n from organizations where id = $1`, [organizationId]);
+  return rows[0]?.n ?? null;
+}
+
+/** Whether the shared line's owner already has a chat with this person that this business serves. */
+async function alreadyServed(ownerId: string, servingId: string, waId: string): Promise<boolean> {
+  return withServingTenant(ownerId, async () => {
+    const { rowCount } = await getPool().query(
+      `select 1 from contacts ct join conversations c on c.contact_id = ct.id
+        where ct.organization_id = $1 and ct.wa_id = $2 and c.routed_organization_id = $3 limit 1`,
+      [ownerId, waId, servingId]
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
 export async function ensureContactForServingBusiness(
   input: EnsureContactInput
 ): Promise<EnsuredContact> {
@@ -89,9 +106,15 @@ export async function ensureContactForServingBusiness(
   // The owner of the number this business answers on. Falls back to the
   // business itself when it has no number configured at all, which is the
   // single-tenant case and the only one where they are the same organization.
-  const owner = serving.whatsappPhoneNumberId
+  const shared = serving.whatsappPhoneNumberId
     ? (await findOrganizationByPhoneNumberId(serving.whatsappPhoneNumberId)) ?? serving
     : serving;
+  // A business with an AI number of its own (28 Dec 2026) keeps its new customers
+  // itself: that is where their messages to it are filed. One already served from
+  // the old shared line stays where their chats are.
+  const aiNumber = await aiNumberOf(serving.id);
+  const owner = aiNumber && !(shared.id !== serving.id && (await alreadyServed(shared.id, serving.id, waId))) ? serving : shared;
+  const line = aiNumber && owner.id === serving.id ? aiNumber : null;
 
   // As the number's owner, on the connection already open: inside a business's
   // own request a nested withTenant would keep that business, and the owner-only
@@ -145,10 +168,10 @@ export async function ensureContactForServingBusiness(
     // array — but a routed_organization_id pointing at the owner would read, to
     // anyone looking at the row, as a conversation that had been through triage.
     const opened = await db.query<{ id: string }>(
-      `insert into conversations (organization_id, contact_id, routed_organization_id)
-       values ($1, $2, $3)
+      `insert into conversations (organization_id, contact_id, routed_organization_id, phone_number_id)
+       values ($1, $2, $3, $4)
        returning id`,
-      [owner.id, contactId, serving.id === owner.id ? null : serving.id]
+      [owner.id, contactId, serving.id === owner.id ? null : serving.id, line]
     );
 
     return {

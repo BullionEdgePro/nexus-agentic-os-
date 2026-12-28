@@ -44,6 +44,24 @@ export function AiNumbers({ only }: { only?: string | null }) {
     }
   }
 
+  // The person finishes Meta's own window themself; nothing is saved until they do.
+  function connect(business: string, label: string) {
+    const signup = data?.signup;
+    return (
+      <button
+        type="button"
+        className="btn small"
+        disabled={busy !== null || !signup?.configured}
+        onClick={() => {
+          if (!signup) return;
+          void run(business, async () => connectAiNumber(business, await launchWhatsAppSignup(signup)), "That number could not be connected.");
+        }}
+      >
+        {busy === business ? "Connecting\u2026" : label}
+      </button>
+    );
+  }
+
   return (
     <section className="mb" aria-labelledby="ain-head">
       <h2 className="act-sub-head" id="ain-head">
@@ -51,8 +69,9 @@ export function AiNumbers({ only }: { only?: string | null }) {
       </h2>
       <p className="mb-lede">
         The number customers write to when the AI should answer. Use one that no staff member has connected, in the
-        WhatsApp Business app on a phone. It keeps working on that phone. When somebody answers a customer from the phone
-        or from Nexus, the AI leaves that customer alone for 24 hours.
+        WhatsApp Business app on a phone. It keeps working on that phone. When somebody answers a customer from the phone,
+        the AI leaves that customer alone for 24 hours. When somebody answers in the Nexus inbox, the chat is theirs
+        until they switch it back to AI on there.
       </p>
       <div className="mb-list">
         {TENANTS.filter((t) => !only || t.slug === only).map((t) => {
@@ -64,33 +83,24 @@ export function AiNumbers({ only }: { only?: string | null }) {
               <div className="ain-do">
                 {!data ? null : line ? (
                   <>
-                    <button
-                      type="button"
-                      className="btn small"
-                      disabled={busy !== null}
-                      onClick={() => void run(t.slug, () => pauseAiNumber(t.slug, !line.paused), "That did not go through. Please try again.")}
-                    >
-                      {line.paused ? "Resume the AI" : "Pause the AI"}
-                    </button>
-                    <button type="button" className="btn small" disabled={busy !== null} onClick={() => setAsking(asking === t.slug ? null : t.slug)}>
+                    {line.problem ? (
+                      connect(t.slug, "Connect again")
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={busy !== null}
+                        onClick={() => void run(t.slug, () => pauseAiNumber(t.slug, !line.paused), "That did not go through. Please try again.")}
+                      >
+                        {line.paused ? "Resume the AI" : "Pause the AI"}
+                      </button>
+                    )}
+                    <button type="button" className="btn ghost small" disabled={busy !== null} onClick={() => setAsking(asking === t.slug ? null : t.slug)}>
                       Disconnect
                     </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn small"
-                    disabled={busy !== null || !data.signup.configured}
-                    onClick={() =>
-                      void run(
-                        t.slug,
-                        async () => connectAiNumber(t.slug, await launchWhatsAppSignup(data.signup)),
-                        "That number could not be connected."
-                      )
-                    }
-                  >
-                    {busy === t.slug ? "Connecting\u2026" : "Connect a number"}
-                  </button>
+                  connect(t.slug, "Connect a number")
                 )}
               </div>
               {asking === t.slug ? (
@@ -107,7 +117,7 @@ export function AiNumbers({ only }: { only?: string | null }) {
                     >
                       Disconnect this number
                     </button>
-                    <button type="button" className="btn small" onClick={() => setAsking(null)}>
+                    <button type="button" className="btn ghost small" onClick={() => setAsking(null)}>
                       Keep it
                     </button>
                   </div>
@@ -135,6 +145,8 @@ function Standing({ line }: { line?: AiNumber }) {
         <span className="bad"> · {line.problem}</span>
       ) : line.paused ? (
         " · paused. Messages are kept, and the AI answers nobody."
+      ) : !line.agentOn ? (
+        <span className="bad"> · connected, but this business's agent is switched off</span>
       ) : (
         <span className="ok"> · the AI is answering</span>
       )}

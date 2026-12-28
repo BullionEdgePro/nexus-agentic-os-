@@ -388,6 +388,7 @@ export interface AiNumber {
   connectedAt: string | null;
   paused: boolean;
   problem: string | null;
+  agentOn: boolean;
 }
 
 export function getAiNumbers(): Promise<{
