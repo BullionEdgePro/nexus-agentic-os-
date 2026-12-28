@@ -387,13 +387,13 @@ export async function listImapConnectionsForSync(): Promise<
 /**
  * The staff WhatsApp numbers to ask Meta about now: one that answered within the
  * hour is left alone, one with a problem is asked again each time (24 Dec 2026).
- * Somebody who has left is not asked about.
+ * Somebody who has left is not asked about. A business's AI number is (28 Dec 2026).
  */
 export async function linesToCheck(): Promise<string[]> {
   const { rows } = await getPool().query<{ external_id: string }>(
     `select s.external_id
-       from social_connections s join employees e on e.id = s.employee_id
-      where s.provider = 'whatsapp' and e.is_active
+       from social_connections s left join employees e on e.id = s.employee_id
+      where s.provider = 'whatsapp' and (e.is_active or s.employee_id is null)
         and (s.last_error is not null or s.last_synced_at is null or s.last_synced_at < now() - interval '1 hour')
       order by s.last_synced_at nulls first`
   );

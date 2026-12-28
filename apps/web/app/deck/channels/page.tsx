@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getChannels, readableError, type ChannelStatus } from "@/lib/api";
+import { AiNumbers } from "./ai-numbers";
 import { BusinessMailboxes } from "./business-mailboxes";
 import { useFocusBusiness } from "@/lib/focus-business";
 import { fontVariables } from "@/lib/fonts";
@@ -106,6 +107,7 @@ export default function ChannelsPage() {
               ))}
             </div>
 
+            <AiNumbers only={picked} />
             <BusinessMailboxes only={picked} />
 
             <section className="ch-note">

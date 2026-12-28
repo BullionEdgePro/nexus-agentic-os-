@@ -9,6 +9,16 @@ export type Release = { date: string; title: string; points: string[] };
 export const RELEASES: Release[] = [
   {
     date: "2026-12-28",
+    title: "An AI WhatsApp number for each business",
+    points: [
+      "On Channels, an admin can connect a WhatsApp number for a business's AI. Customers who write to it are answered by that business's AI, day and night.",
+      "When a person answers a customer, from the phone or from Nexus, the AI leaves that customer alone for 24 hours.",
+      "One button pauses the AI on that number. Messages are still kept.",
+      "Staff members' own numbers do not change: the AI never answers there.",
+    ],
+  },
+  {
+    date: "2026-12-28",
     title: "Staff Inventory, and closing takes it off Bayut",
     points: [
       "New: Staff Inventory, under Real estate management. Add an inventory file (Excel, CSV, PDF or photo) or list a unit by hand, and everyone in the business sees it.",

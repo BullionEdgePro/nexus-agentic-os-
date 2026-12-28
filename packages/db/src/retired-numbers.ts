@@ -29,9 +29,11 @@ export async function whatsAppStanding(business?: string): Promise<{
   retiredSharedNumber: { displayNumber: string | null; retiredAt: string } | null;
   staffWithOwnNumber: number;
   activeStaff: number;
+  /** Businesses with an AI number of their own that answers (migration 147). */
+  aiNumbers: number;
 }> {
   return withAllTenants("the owner's whole-platform WhatsApp standing", async () => {
-    const [retired, staff] = await Promise.all([
+    const [retired, staff, ai] = await Promise.all([
       getPool().query<{ display_number: string | null; retired_at: string }>(
         `select r.display_number, r.retired_at
            from retired_whatsapp_numbers r
@@ -50,6 +52,11 @@ export async function whatsAppStanding(business?: string): Promise<{
           where e.is_active and o.is_active and o.slug <> 'review-demo'${business ? " and o.slug = $1" : ""}`,
         business ? [business] : []
       ),
+      getPool().query<{ n: number }>(
+        `select count(*)::int as n from organizations o
+          where o.is_active and o.ai_phone_number_id is not null and not o.ai_paused${business ? " and o.slug = $1" : ""}`,
+        business ? [business] : []
+      ),
     ]);
     const row = retired.rows[0];
     return {
@@ -58,6 +65,7 @@ export async function whatsAppStanding(business?: string): Promise<{
         : null,
       staffWithOwnNumber: Number(staff.rows[0]?.with_number ?? 0),
       activeStaff: Number(staff.rows[0]?.active ?? 0),
+      aiNumbers: ai.rows[0]?.n ?? 0,
     };
   });
 }

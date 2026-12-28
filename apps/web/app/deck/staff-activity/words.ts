@@ -254,10 +254,11 @@ export function accountState(a: StaffAccount): AccountState {
   // A mailbox that did not answer this once is asked again by itself.
   if (a.problem && /tries again/.test(a.problem)) return { mark: "warn", word: "Not answering", why: a.problem, fix: null };
   if (a.problem) {
-    const own = a.provider === "whatsapp" ? "Open Team, and press Connect again beside the name." : name ? `${name} connects it again in Nexus, under Connections.` : "Connect it again on the Channels page.";
+    const own = a.provider === "whatsapp" && name ? "Open Team, and press Connect again beside the name." : name ? `${name} connects it again in Nexus, under Connections.` : "Connect it again on the Channels page.";
     return { mark: "bad", word: "Connect again", why: a.problem, fix: own };
   }
-  if (a.provider === "whatsapp" && a.inWeek >= 10 && a.outWeek === 0) {
+  // A business's AI number has no person: its answers are the AI's.
+  if (a.provider === "whatsapp" && a.person && a.inWeek >= 10 && a.outWeek === 0) {
     return {
       mark: "warn",
       word: "No replies seen",
@@ -271,6 +272,7 @@ export function accountState(a: StaffAccount): AccountState {
 
 /** How far back its chats go, in the same words the connect screens use. */
 export function historySaid(a: StaffAccount): { text: string; missing: boolean } {
+  if (a.provider === "whatsapp" && !a.person) return { text: "The AI's number: its chats start the day it was connected.", missing: false };
   if (a.provider === "whatsapp") {
     const said = pastChatsSaid(a.past);
     // Some of its chats are older than the connection all the same: it was connected before.

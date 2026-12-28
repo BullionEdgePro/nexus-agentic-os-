@@ -39,16 +39,20 @@ function toOrganization(row: OrganizationRow): Organization {
 export async function findOrganizationByPhoneNumberId(
   phoneNumberId: string
 ): Promise<Organization | null> {
-  const { rows } = await getPool().query<OrganizationRow>(
+  // A business's own AI number (migration 147) names that business alone; the
+  // old line many of them share is settled by the ordering below, as ever.
+  const { rows } = await getPool().query<OrganizationRow & { by_ai_number: boolean; ai_paused: boolean }>(
     `select id, slug, name, whatsapp_phone_number_id, whatsapp_business_account_id,
-            timezone, created_at
+            timezone, created_at, ai_paused, ai_phone_number_id is not distinct from $1 as by_ai_number
      from organizations
-     where whatsapp_phone_number_id = $1 and is_active = true
-     order by is_number_owner desc, created_at asc, id asc
+     where (whatsapp_phone_number_id = $1 or ai_phone_number_id = $1) and is_active = true
+     order by by_ai_number desc, is_number_owner desc, created_at asc, id asc
      limit 1`,
     [phoneNumberId]
   );
-  return rows[0] ? toOrganization(rows[0]) : null;
+  if (!rows[0]) return null;
+  const organization = toOrganization(rows[0]);
+  return rows[0].by_ai_number ? { ...organization, aiLine: { paused: rows[0].ai_paused } } : organization;
 }
 
 export async function findOrganizationById(id: string): Promise<Organization | null> {
@@ -142,15 +146,17 @@ export async function getDisplayNumbers(): Promise<Map<string, string>> {
     // line a person holds: it is theirs, and every customer on it lands in their
     // business whatever the link says. Across businesses, because the holder may
     // be anyone's.
+    //
+    // Its own AI number first (28 Dec 2026): that is where its customers belong.
     const { rows } = await isolated(() =>
       acrossEveryBusiness("customer links: which numbers are live and nobody's own", () =>
         getPool().query<{ id: string; whatsapp_display_number: string | null }>(
-          `select o.id, o.whatsapp_display_number from organizations o
-            where o.is_active = true
-              and not exists (select 1 from retired_whatsapp_numbers r where r.phone_number_id = o.whatsapp_phone_number_id)
+          `select o.id, coalesce(o.ai_display_number, o.whatsapp_display_number) as whatsapp_display_number from organizations o
+            where o.is_active = true and (o.ai_display_number is not null or (
+              not exists (select 1 from retired_whatsapp_numbers r where r.phone_number_id = o.whatsapp_phone_number_id)
               and not exists (
                 select 1 from employees e where e.whatsapp_phone_number_id = o.whatsapp_phone_number_id and e.is_active
-              )`
+              )))`
         )
       )
     );

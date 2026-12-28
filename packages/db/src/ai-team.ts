@@ -306,9 +306,10 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
         await db.query<{ live: boolean }>(
           `select exists (
              select 1 from organizations o
-              where o.id = $1 and o.is_active and coalesce(o.whatsapp_phone_number_id, '') <> ''
+              where o.id = $1 and o.is_active and ((o.ai_phone_number_id is not null and not o.ai_paused) or (
+                coalesce(o.whatsapp_phone_number_id, '') <> ''
                 and not exists (select 1 from retired_whatsapp_numbers r where r.phone_number_id = o.whatsapp_phone_number_id)
-                and not exists (select 1 from employees e where e.whatsapp_phone_number_id = o.whatsapp_phone_number_id and e.is_active)
+                and not exists (select 1 from employees e where e.whatsapp_phone_number_id = o.whatsapp_phone_number_id and e.is_active)))
            ) as live`,
           [organizationId]
         )

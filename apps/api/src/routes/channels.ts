@@ -1,9 +1,12 @@
 import { Hono } from "hono";
 import {
   findOrganizationBySlug,
+  listBusinessAiLines,
   listBusinessMailboxes,
+  removeBusinessAiLine,
   removeConnection,
   saveConnection,
+  setBusinessAiLinePaused,
   whatsAppStanding,
   withAllTenants,
   withTenant,
@@ -11,6 +14,8 @@ import {
 import { channelStatuses } from "../lib/channels.js";
 import { verifyImapLogin } from "../lib/imap-email.js";
 import { logger } from "../lib/logger.js";
+import { whatsappCoexistenceConfigured, whatsappEmbeddedConfig } from "../lib/whatsapp-onboarding.js";
+import { connectBusinessAiLine } from "../services/whatsapp-connect.js";
 
 /**
  * The Channels screen's data: where every messaging channel stands.
@@ -103,4 +108,38 @@ channelsRoute.delete("/mailboxes/:business", async (c) => {
   if (!org) return c.json({ error: "That business does not exist." }, 404);
   const removed = await withTenant(org.id, () => removeConnection(org.id, null, "imap"));
   return c.json({ ok: removed });
+});
+
+// ============================================================
+// AI numbers: the WhatsApp number a business's AI answers on (28 Dec 2026)
+// ============================================================
+
+channelsRoute.get("/ai-numbers", async (c) => c.json({ signup: whatsappEmbeddedConfig(), numbers: await listBusinessAiLines() }));
+
+channelsRoute.post("/ai-numbers", async (c) => {
+  const body = await c.req.json<{ business?: string; code?: string; wabaId?: string; phoneNumberId?: string }>().catch(() => null);
+  const code = body?.code?.trim();
+  if (!body?.business || !code) return c.json({ error: "That WhatsApp sign-in did not complete. Please try again." }, 400);
+  if (!whatsappCoexistenceConfigured()) return c.json({ error: "WhatsApp connecting is not enabled on this server yet." }, 503);
+  const org = await findOrganizationBySlug(body.business);
+  if (!org) return c.json({ error: "That business does not exist." }, 404);
+  const result = await connectBusinessAiLine(org, { code, wabaId: body.wabaId?.trim(), phoneNumberId: body.phoneNumberId?.trim() });
+  return "error" in result ? c.json(result, 502) : c.json(result);
+});
+
+channelsRoute.patch("/ai-numbers/:business", async (c) => {
+  const body = await c.req.json<{ paused?: unknown }>().catch(() => null);
+  if (typeof body?.paused !== "boolean") return c.json({ error: "Say whether the AI is paused." }, 400);
+  const org = await findOrganizationBySlug(c.req.param("business"));
+  if (!org || !(await setBusinessAiLinePaused(org.id, body.paused))) return c.json({ error: "That business has no AI number." }, 404);
+  logger.info({ business: org.slug, paused: body.paused }, "A business's AI number was paused or resumed");
+  return c.json({ ok: true });
+});
+
+channelsRoute.delete("/ai-numbers/:business", async (c) => {
+  const org = await findOrganizationBySlug(c.req.param("business"));
+  if (!org) return c.json({ error: "That business does not exist." }, 404);
+  await removeBusinessAiLine(org.id);
+  logger.info({ business: org.slug }, "A business's AI number was disconnected");
+  return c.json({ ok: true });
 });

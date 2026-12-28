@@ -43,6 +43,8 @@ export interface WhatsAppStanding {
   retiredSharedNumber: { displayNumber: string | null; retiredAt: string } | null;
   staffWithOwnNumber: number;
   activeStaff: number;
+  /** Businesses whose AI answers on a number of its own (28 Dec 2026). */
+  aiNumbers?: number;
 }
 
 /**
@@ -64,6 +66,11 @@ function whatsappStatus(standing?: WhatsAppStanding): ChannelStatus {
   }
   const { staffWithOwnNumber: connected, activeStaff: total } = standing;
   const line = standing.retiredSharedNumber.displayNumber ?? "The shared number";
+  const ai = standing.aiNumbers ?? 0;
+  const aiSaid = ai > 0 ? ` The AI answers customers on ${ai === 1 ? "its own number" : `${ai} numbers of its own`}.` : "";
+  if (total === 0 && ai > 0) {
+    return { channel: "whatsapp", label: "WhatsApp", state: "live", summary: `Live.${aiSaid}`, requirements: [], canSend: true };
+  }
   if (total === 0) {
     return {
       channel: "whatsapp",
@@ -77,10 +84,10 @@ function whatsappStatus(standing?: WhatsAppStanding): ChannelStatus {
   return {
     channel: "whatsapp",
     label: "WhatsApp",
-    state: connected > 0 ? "live" : "awaiting-approval",
+    state: connected > 0 || ai > 0 ? "live" : "awaiting-approval",
     summary:
       `${line} was switched off. Staff now answer on their own WhatsApp Business numbers — ` +
-      `${connected} of ${total} connected.`,
+      `${connected} of ${total} connected.${aiSaid}`,
     requirements:
       connected >= total
         ? []
@@ -88,7 +95,7 @@ function whatsappStatus(standing?: WhatsAppStanding): ChannelStatus {
             "Each staff member signs in, opens Connections and connects their own WhatsApp Business number.",
             "Meta's Tech Provider onboarding has to work for that connect to finish — it is a Meta bug, reported and waiting on their fix.",
           ],
-    canSend: connected > 0,
+    canSend: connected > 0 || ai > 0,
   };
 }
 

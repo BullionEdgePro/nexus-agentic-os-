@@ -460,7 +460,7 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
     case "chat":
       if (!c.chatOn) return { state: "off", why: "Switched off on the AI agent page." };
       if (today) return { state: "working", why: `Its last reply was ${last}.` };
-      if (!c.line) return line("No WhatsApp number reaches it. Connect one and it starts to answer.");
+      if (!c.line) return line("No WhatsApp number reaches it. Connect one on Channels and it starts to answer.");
       return { state: "ready", why: last ? `Listening. Its last reply was ${last}.` : "Listening. Nobody has written to it yet." };
 
     case "judge":

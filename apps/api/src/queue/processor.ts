@@ -21,6 +21,7 @@ import {
   setConversationRouting,
   recordTriagePrompt,
   recordInboundMessage,
+  pauseAiForContact,
   recordOutboundEcho,
   findRecentBroadcastSender,
   insertOutboundMessage,
@@ -374,10 +375,37 @@ async function processMessageEcho(phoneNumberId: string, echo: WhatsAppTextMessa
   const described = describeInboundMessage(echo);
   if (!to || !described) return;
 
-  const employee = await findEmployeeByPhoneNumberId(phoneNumberId);
-  if (!employee) return;
-
   const sentAt = new Date(Number(echo.timestamp) * 1000);
+  const employee = await findEmployeeByPhoneNumberId(phoneNumberId);
+  if (!employee) {
+    // A person answering from the phone a business's AI number is on (28 Dec
+    // 2026): kept in the chat, and the AI leaves that customer to them for a day,
+    // as it does when they answer in Nexus.
+    const business = await findOrganizationByPhoneNumberId(phoneNumberId);
+    if (!business?.aiLine) return;
+    const kept = await recordOutboundEcho({
+      organizationId: business.id,
+      contactWaId: to,
+      body: described.body,
+      messageType: echo.type,
+      rawPayload: echo,
+      sentAt: Number.isNaN(sentAt.getTime()) ? null : sentAt,
+      waMessageId: echo.id,
+      employeeId: null,
+      onNumber: phoneNumberId,
+    });
+    if (!kept.message) return;
+    await withTenant(business.id, () => pauseAiForContact(kept.contactId));
+    await publishInboxEvent({
+      type: "message",
+      organizationId: business.id,
+      organizationSlug: business.slug,
+      conversationId: kept.conversationId,
+      message: kept.message,
+    });
+    return;
+  }
+
   const result = await recordOutboundEcho({
     organizationId: employee.organizationId,
     contactWaId: to,
@@ -849,6 +877,9 @@ async function answerOneMessage(
     // The real WhatsApp type ("image", "audio", "button"...), so the inbox can
     // offer the file and nothing downstream mistakes a photo for typed text.
     messageType: message.type,
+    // Its own AI number (migration 147): the chat is on that line, so replies
+    // leave from it and it never mixes with a chat on a staff member's number.
+    ...(organization.aiLine ? { onNumber: phoneNumberId } : {}),
   });
   // `isHumanHandoff` is reassigned below when the flag turns out to be stale.
   const { conversationId, contactId, messageId, replayOf, aiPausedUntil } = inboundResult;
@@ -1033,7 +1064,9 @@ async function answerOneMessage(
     return;
   }
 
-  const aiPaused = Boolean(aiPausedUntil && new Date(aiPausedUntil).getTime() > Date.now());
+  // For this customer, or (28 Dec 2026) the business's whole AI number.
+  const aiPaused =
+    Boolean(organization.aiLine?.paused) || Boolean(aiPausedUntil && new Date(aiPausedUntil).getTime() > Date.now());
 
   // A HANDOFF FLAG IS A PERMANENT MUTE, AND NOTHING EVER CLEARS IT.
   //

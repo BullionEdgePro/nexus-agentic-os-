@@ -20,6 +20,8 @@ export interface Organization {
   whatsappBusinessAccountId: string;
   timezone: string;
   createdAt: string;
+  /** Set only when found BY its own AI number (migration 147), never by the old shared line. */
+  aiLine?: { paused: boolean };
 }
 
 export type MessageDirection = "inbound" | "outbound";

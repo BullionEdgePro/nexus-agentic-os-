@@ -80,6 +80,7 @@
   align-items: center;
 }
 .deck-root .mb-biz { font-weight: 800; }
+.deck-root .ain-do { display: flex; flex-wrap: wrap; gap: 8px; }
 .deck-root .mb-state { font-size: 13.5px; color: var(--slate); min-width: 0; overflow-wrap: anywhere; }
 .deck-root .mb-state b { color: var(--ink); }
 .deck-root .mb-state .bad { color: var(--crit); }

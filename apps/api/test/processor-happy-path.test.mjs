@@ -51,6 +51,8 @@ mock.module("@nexus/db", {
   exports: {
     // Savepoints are a database matter; the stand-in runs the work as it is.
     isolated: (fn) => fn(),
+    // Only an answer sent from the phone a business's AI number is on (28 Dec 2026).
+    pauseAiForContact: async () => undefined,
     withRecovery: (fn) => fn(),
     // Opt-out writer. Never reached while looksLikeAnOptOut returns false, but
     // the import must resolve.

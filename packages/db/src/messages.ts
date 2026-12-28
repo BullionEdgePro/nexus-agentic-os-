@@ -469,8 +469,8 @@ export interface RecordOutboundEchoInput {
   sentAt?: Date | null;
   /** Meta's id for the message, used to ignore a redelivered echo. */
   waMessageId: string;
-  /** The staff member who sent it from their own WhatsApp Business app. */
-  employeeId: string;
+  /** The staff member who sent it from their own WhatsApp Business app. Null on a business's AI number: nobody knows whose hand it was. */
+  employeeId: string | null;
   /** Their number — keys the thread the same way recordInboundMessage does. */
   onNumber?: string | null;
 }

@@ -1,5 +1,7 @@
 import {
+  aiNumberTakenBy,
   assignEmployeeWhatsAppNumber,
+  saveBusinessAiLine,
   saveConnection,
   withTenant,
   findOrganizationByPhoneNumberId,
@@ -143,6 +145,37 @@ export async function connectWhatsAppNumber(
     };
   } catch (err) {
     logger.error({ err, employeeId }, "WhatsApp coexistence connection failed");
+    return { error: err instanceof Error ? err.message.slice(0, 200) : "unknown error" };
+  }
+}
+
+/**
+ * Finish the same signup for a BUSINESS's AI number (28 Dec 2026): customers who
+ * write to it are answered by that business's AI. The number stays on the phone's
+ * WhatsApp Business app too, and an answer sent from there quiets the AI for that
+ * customer (queue/processor.ts).
+ *
+ * Its old chats are not asked for: they are the phone's, and nobody here holds them.
+ */
+export async function connectBusinessAiLine(
+  business: { id: string; slug: string },
+  input: { code: string; wabaId?: string; phoneNumberId?: string }
+): Promise<{ ok: true; number: string } | { error: string }> {
+  try {
+    const accessToken = await exchangeEmbeddedSignupCode(input.code);
+    const { wabaId, phoneNumberId } =
+      input.wabaId && input.phoneNumberId
+        ? { wabaId: input.wabaId, phoneNumberId: input.phoneNumberId }
+        : await discoverWabaAndNumber(accessToken);
+    const taken = await aiNumberTakenBy(business.id, phoneNumberId);
+    if (taken) return { error: taken };
+    await subscribeAppToWaba(wabaId, accessToken);
+    const { displayNumber, verifiedName } = await fetchCoexistenceNumber(phoneNumberId, accessToken);
+    await saveBusinessAiLine(business.id, { phoneNumberId, displayNumber, accessToken });
+    logger.info({ business: business.slug, phoneNumberId, wabaId }, "A business's AI number was connected");
+    return { ok: true, number: displayNumber ?? verifiedName ?? "connected" };
+  } catch (err) {
+    logger.error({ err, business: business.slug }, "A business's AI number could not be connected");
     return { error: err instanceof Error ? err.message.slice(0, 200) : "unknown error" };
   }
 }

@@ -381,6 +381,37 @@ export function getChannels(business?: string | null): Promise<{ channels: Chann
   return request(`/api/channels${business ? `?business=${encodeURIComponent(business)}` : ""}`);
 }
 
+/** The WhatsApp number a business's own AI answers on (28 Dec 2026). */
+export interface AiNumber {
+  business: string;
+  number: string | null;
+  connectedAt: string | null;
+  paused: boolean;
+  problem: string | null;
+}
+
+export function getAiNumbers(): Promise<{
+  signup: { configured: boolean; appId: string; configId: string; graphVersion: string };
+  numbers: AiNumber[];
+}> {
+  return request(`/api/channels/ai-numbers`);
+}
+
+export function connectAiNumber(
+  business: string,
+  signup: { code: string; wabaId?: string; phoneNumberId?: string }
+): Promise<{ ok: true; number: string }> {
+  return request(`/api/channels/ai-numbers`, { method: "POST", body: JSON.stringify({ business, ...signup }) });
+}
+
+export function pauseAiNumber(business: string, paused: boolean): Promise<{ ok: true }> {
+  return request(`/api/channels/ai-numbers/${encodeURIComponent(business)}`, { method: "PATCH", body: JSON.stringify({ paused }) });
+}
+
+export function disconnectAiNumber(business: string): Promise<{ ok: true }> {
+  return request(`/api/channels/ai-numbers/${encodeURIComponent(business)}`, { method: "DELETE" });
+}
+
 /** A mailbox connected for a whole business (not a staff member's own). */
 export interface BusinessMailbox {
   business: string;
