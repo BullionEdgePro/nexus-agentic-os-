@@ -108,6 +108,7 @@ mock.module("@nexus/db", {
     bayutImportOf: stub("bayutImportOf"),
     recordBayutTakeOff: stub("recordBayutTakeOff"),
     recordBayutPutBack: stub("recordBayutPutBack"),
+    recordBayutTakeOffProblem: async () => {},
     permitOnBayutElsewhere: stub("permitOnBayutElsewhere"),
   },
 });

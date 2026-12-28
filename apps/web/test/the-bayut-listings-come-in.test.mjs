@@ -91,10 +91,19 @@ test("Take off Bayut is not offered to look-only viewers, nor once it is off eve
   assert.match(html, /Taken off Bayut on 5 Dec/);
 });
 
-// 10 Dec 2026, live: closing cards took listings off Bayut, and nothing could put them back.
-test("closing leaves a listing on Bayut; one off Bayut can be put back, asked first because it uses credits", () => {
+test("a closed card says it is coming off Bayut, or why Bayut did not take it off", () => {
+  const box = { ...BOX, portals: { bayut: "active", dubizzle: "active" }, closeTakesOff: true };
+  assert.equal(bayutStatusLine(box, TZ), "Closed here · coming off Bayut and dubizzle");
+  assert.equal(
+    bayutStatusLine({ ...box, takeOffProblem: { message: "Not allowed.", at: "2026-12-28T10:00:00.000Z" } }, TZ),
+    "Closed here, but Bayut did not take it off: Not allowed."
+  );
+});
+
+// 28 Dec 2026: closing takes it off Bayut again (from 10 Dec it did not), and it can be put back.
+test("closing takes a listing off Bayut, and the card says so before; one off Bayut can be put back, asked first because it uses credits", () => {
   const live = render(FromBayutSection, { unit: UNIT, canEdit: true, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true });
-  assert.match(live, /Closing this card does not take it off Bayut/);
+  assert.match(live, /Closing this card also takes it off Bayut and dubizzle/);
   assert.doesNotMatch(live, /Put back on Bayut/);
   const off = { ...UNIT, bayutImport: { ...BOX, portals: { bayut: "inactive", dubizzle: "inactive" }, takenOffAt: "2026-12-10T13:58:00.000Z" } };
   assert.match(render(FromBayutSection, { unit: off, canEdit: true, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true }), />Put back on Bayut</);

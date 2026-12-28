@@ -322,3 +322,12 @@ test("listing plus: leads asks for one channel's buyer enquiries for the agency 
   const last = await client(fakeFetch(200, { data: [{ lead: { id: "w|1" } }] })).leads(TOKEN, 12, "2026-12-15", "whatsapp", 3);
   assert.equal(last.data.next, false);
 });
+
+// As Bayut answers it live (28 Dec 2026): a title and an id, never the slug it asks for.
+test("category gives the slug Bayut takes for the category it holds the listing under; null when unknown", async () => {
+  const f = fakeFetch(200, { data: { id: 95, category: { id: 3, title: { en: "Villa", ar: "فیلا" }, parent_title: "Residential" } } });
+  assert.deepEqual(await client(f).category(TOKEN, "95"), { ok: true, data: "villas" });
+  assert.equal(f.calls[0].url, "https://api.bayut.com/v1/properties/95");
+  assert.equal(f.calls[0].init.method, "GET");
+  assert.deepEqual(await client(fakeFetch(200, { data: { id: 95 } })).category(TOKEN, "95"), { ok: true, data: null });
+});

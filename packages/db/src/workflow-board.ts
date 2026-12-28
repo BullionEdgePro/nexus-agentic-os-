@@ -322,6 +322,7 @@ function importView(v: unknown): BoardUnit["bayutImport"] {
   const b = v as Record<string, unknown>;
   const portals = (b.portals ?? {}) as Record<string, unknown>;
   const state = (s: unknown) => (typeof s === "string" ? s : null);
+  const problem = b.takeOffProblem && typeof b.takeOffProblem === "object" ? (b.takeOffProblem as Record<string, unknown>) : null;
   return {
     bayutId: String(b.bayutId),
     bayutReference: str(b.bayutReference),
@@ -331,6 +332,10 @@ function importView(v: unknown): BoardUnit["bayutImport"] {
     updatedAt: str(b.updatedAt),
     seenAt: String(b.seenAt),
     gone: b.gone === true,
+    // Only when there: what the card says after a take-off or a close (28 Dec 2026).
+    ...(typeof b.takenOffAt === "string" ? { takenOffAt: b.takenOffAt } : {}),
+    ...(b.closeTakesOff === true ? { closeTakesOff: true } : {}),
+    ...(problem && typeof problem.message === "string" ? { takeOffProblem: { message: problem.message, at: String(problem.at) } } : {}),
   };
 }
 function toPocketShare(s: Record<string, unknown>): PocketShare {
@@ -888,7 +893,10 @@ export async function closeUnit(
     if (problem) return { refused: problem };
     const [employeeId, adminId] = actorIds(actor);
     await getPool().query(
+      // A card brought in from Bayut comes off Bayut too (28 Dec 2026): marked here, taken off by the sync.
       `update property_units set closed_at = now(), closed_reason = $3, ${CLOSE_NOTES},
+              bayut_import = case when bayut_import_id is not null and coalesce((bayut_import->>'gone')::boolean, false) = false
+                                  then bayut_import || '{"closeTakesOff": true}'::jsonb else bayut_import end,
               updated_at = now(), updated_by_employee_id = $5, updated_by_admin_id = $6
         where organization_id = $1 and id = $2`,
       [organizationId, id, reason, note?.trim() || null, employeeId, adminId]

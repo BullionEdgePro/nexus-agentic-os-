@@ -510,6 +510,27 @@ export async function bayutTakenOff(organizationId: string, agencyId: number, un
 }
 
 /**
+ * Bayut answered that it does not have the listing any more (28 Dec 2026): it
+ * was deleted there. Both rows forget its id and what was sent, and the
+ * switches go off with the date, so ticking Bayut again lists it as new instead
+ * of being refused for ever. False when the business is no longer on the run's
+ * account `agencyId`.
+ */
+export async function bayutListingGone(organizationId: string, agencyId: number, unitId: string, on: string): Promise<boolean> {
+  return withTenant(organizationId, async () => {
+    const { rowCount } = await getPool().query(
+      `update unit_portals
+          set wanted = false, changed_by_employee_id = null, changed_by_admin_id = null, changed_at = now(),
+              remote_ref = null, remote_fingerprint = null, published_at = null, permit_comment = null,
+              remote_state = 'unpublished', remote_message = $3, synced_at = now()
+        where organization_id = $1 and unit_id = $2 and portal in ('bayut', 'dubizzle') and ${ON_THE_RUNS_ACCOUNT("$4::integer")}`,
+      [organizationId, unitId, `No longer on Bayut (seen ${on}): it was deleted there. Tick Bayut again to list it as new`, agencyId]
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
+/**
  * Bayut keeps one listing per DLD permit (10 Dec 2026, live: the same villa added
  * twice, and Bayut deactivated one). The title (or reference) of another
  * unit of this business, open or closed (a closed card brought in from Bayut

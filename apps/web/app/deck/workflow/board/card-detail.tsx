@@ -783,8 +783,8 @@ export function CardDetail({
         <section className="wf-window-part">
           <h3>Close</h3>
           {card.kind === "unit" && card.bayutImport && !card.bayutImport.gone ? (
-            // 10 Dec 2026: closing a card brought in from Bayut leaves the listing on Bayut.
-            <p className="wf-board-hint">Closing it here leaves it on Bayut and dubizzle. To take it off, use Take off Bayut above.</p>
+            // 28 Dec 2026, the owner: what is done in Nexus is applied to Bayut by itself.
+            <p className="wf-board-hint">Closing it also takes it off Bayut and dubizzle, within a few minutes. Keep it open if the listing should stay on Bayut.</p>
           ) : null}
           <input aria-label="A note for closing (optional)" placeholder="A note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="wf-board-move-row">

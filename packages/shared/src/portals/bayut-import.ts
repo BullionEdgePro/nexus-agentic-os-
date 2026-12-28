@@ -1,5 +1,5 @@
 import type { PropertyType, Purpose } from "../workflows/board.js";
-import type { BayutPortal } from "./bayut-listing.js";
+import { BAYUT_CATEGORY, type BayutPortal } from "./bayut-listing.js";
 
 /**
  * A listing SFS already has on Bayut, brought onto the board (5 Dec 2026). Bayut's
@@ -53,6 +53,10 @@ export type BayutImportView = BayutImportBox & {
   closedByNexus?: boolean;
   /** When a person put it back on Bayut from Nexus (10 Dec 2026). */
   putBackAt?: string;
+  /** A person closed the card while it was on Bayut (28 Dec 2026): the sync takes it off, until Bayut shows it off. */
+  closeTakesOff?: boolean;
+  /** Bayut's refusal of that take-off, and when: asked again later. */
+  takeOffProblem?: { message: string; at: string } | null;
 };
 
 export type BayutImportFields = {
@@ -164,6 +168,16 @@ function typeOf(category: unknown): PropertyType | null {
   if (s.includes("shop") || s.includes("showroom")) return "shop";
   if (s.includes("warehouse") || s.includes("factor")) return "warehouse";
   return "other";
+}
+
+/**
+ * The slug Bayut takes for the category it gives a listing. Its answers carry a
+ * title and an id ({"id":3,"title":{"en":"Villa"}}, seen live 28 Dec 2026), never the
+ * slug it asks for ("villas"). Null when it is none Nexus sends.
+ */
+export function bayutCategorySlug(category: unknown): string | null {
+  const type = typeOf(category);
+  return type === null ? null : BAYUT_CATEGORY[type];
 }
 
 function furnishingOf(v: unknown): BayutImportFields["furnishing"] {

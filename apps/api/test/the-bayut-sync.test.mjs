@@ -209,6 +209,7 @@ const client = {
       ok: true,
       data: { portals: portalsOf(bayutId), permit: { status: "pending", comment: PERMIT_CHECK } },
     })),
+  category: (token, bayutId) => answer("category", token, `category ${bayutId}`, [bayutId], () => ({ ok: true, data: "villas" })),
   list: (token, agencyId, page) =>
     answer("list", token, `list ${agencyId} ${page}`, [agencyId, page], () => ({
       ok: true,
@@ -233,6 +234,8 @@ const reset = () => {
   // A fresh minute's budget for each test; the amenity ids and any pause are kept.
   for (const k of [...redis.kept.keys()]) if (k.startsWith("bayut-calls:")) redis.kept.delete(k);
 };
+
+const reset_calls = () => (calls.length = 0);
 
 let owner;
 let dbTurn;
@@ -862,4 +865,51 @@ test("18. a closed card still on Bayut holds its permit; the refused unit goes o
   reset();
   await runUnit(Z);
   assert.deepEqual(writes().slice(0, 1), [`create ${Z}`], "sent once the other listing is off, nothing changed on it");
+});
+
+// 28 Dec 2026, live: nine units whose type was corrected after they were sent had every later change refused.
+test("19. a changed property type does not block the other changes: they go under the type Bayut holds, and the card says so", db, async () => {
+  reset();
+  const V = id(91);
+  await ready(V, SFS, AISHA, 5002, "Bay Square 4 · 1191");
+  await tick(SFS, V, "bayut");
+  await runUnit(V);
+  const ref = await refOf(V);
+  await owner.query(`update unit_portals set remote_state = 'live' where unit_id = $1 and portal = 'bayut'`, [V]);
+  await owner.query(`update property_units set property_type = 'townhouse', price_aed = 91000 where id = $1`, [V]);
+  script.update = async (bayutId, body) =>
+    body.category === "villas" ? undefined : { ok: false, kind: "refused", message: "The category id field is not allowed to change." };
+  reset_calls();
+  await runUnit(V);
+  assert.deepEqual(made(), [`update ${ref}`, `category ${ref}`, `update ${ref}`]);
+  assert.equal(sent.get(ref).price, 91000, "the price reached Bayut");
+  const r = await row(V, "bayut");
+  assert.equal(r.remote_state, "live");
+  assert.match(r.remote_message, /property type cannot be changed on Bayut, so it stays "villas"/);
+  reset_calls();
+  await runUnit(V);
+  assert.deepEqual(writes(), [], "sent once");
+});
+
+test("20. a listing deleted on Bayut is forgotten and switched off; ticked again it is created as new", db, async () => {
+  reset();
+  const D = id(92);
+  await ready(D, SFS, AISHA, 5002, "Bay Square 4 · 1190");
+  await tick(SFS, D, "bayut");
+  await runUnit(D);
+  const ref = await refOf(D);
+  await retitle(D, "Another title");
+  script.update = async () => ({ ok: false, kind: "refused", message: "No query results for model [App\\Listing].", notFound: true });
+  reset_calls();
+  await runUnit(D);
+  assert.deepEqual(writes(), [`update ${ref}`]);
+  const r = await row(D, "bayut");
+  assert.equal(r.wanted, false);
+  assert.equal(r.remote_ref, null);
+  assert.equal(r.remote_state, "unpublished");
+  assert.match(r.remote_message, /^No longer on Bayut/);
+  await tick(SFS, D, "bayut");
+  reset_calls();
+  await runUnit(D);
+  assert.equal(writes()[0], `create ${D}`);
 });

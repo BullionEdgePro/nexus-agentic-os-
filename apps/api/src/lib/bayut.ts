@@ -1,4 +1,4 @@
-import type { BayutListingBody, BayutPortal } from "@nexus/shared";
+import { bayutCategorySlug, type BayutListingBody, type BayutPortal } from "@nexus/shared";
 
 /**
  * Bayut's Profolio API (23 Nov 2026) — the only code that knows its addresses.
@@ -54,6 +54,8 @@ export type BayutClient = {
     token: string,
     id: string,
   ): Promise<BayutAnswer<{ portals: Portals; permit: { status: string | null; comment: string | null } | null }>>;
+  /** The category slug Bayut holds the listing under ("villas"); it cannot change once created. Null when it gives none. */
+  category(token: string, id: string): Promise<BayutAnswer<string | null>>;
   list(
     token: string,
     agencyId: number,
@@ -278,6 +280,12 @@ export function makeBayutClient(fetchFn: typeof fetch = fetch): BayutClient {
           permit: p ? { status: str(p.status), comment: str(p.comment) } : null,
         };
       }),
+    category: async (token, id) => {
+      const a = await ask(token, "GET", `/properties/${q(id)}`, undefined, (j) => ({
+        slug: bayutCategorySlug(isObj(j.data) ? j.data.category : null),
+      }));
+      return a.ok ? { ok: true, data: a.data.slug } : a;
+    },
     list: (token, agencyId, page) =>
       ask(token, "GET", `/properties?agency_id=${agencyId}&per_page=100&page=${page}`, undefined, (j) => ({
         items: items(j).flatMap((p) =>

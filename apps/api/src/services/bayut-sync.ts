@@ -19,6 +19,7 @@ import {
   bayutBusinesses,
   bayutBusinessesToCheckAgain,
   bayutImportOn,
+  bayutListingGone,
   bayutListings,
   bayutPublishAsked,
   bayutTakenOff,
@@ -29,12 +30,14 @@ import {
   recordBayutStep,
   saveBayutImports,
   permitOnBayutElsewhere,
+  closedStillOnBayut,
 } from "@nexus/db";
 import type { BayutAnswer, BayutClient } from "../lib/bayut.js";
 import { bayutBudget, bayutRedis, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
 import { bayutCheckOf, bayutUsersKey } from "../lib/bayut-check.js";
 import { apiBaseUrl } from "../lib/public-urls.js";
 import { logger } from "../lib/logger.js";
+import { takeOffBayut } from "./bayut-take-off.js";
 
 /**
  * The Bayut sync (23 Nov 2026): for every business with a checked token, the
@@ -155,6 +158,8 @@ const PERMIT_CHECKS_PER_CYCLE = 10;
 /** The fingerprint of a unit held back because its permit is on Bayut for another unit. */
 const PERMIT_HELD = "permit-held";
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Bayut's words when an update names another property type than the listing was created with. */
+const CATEGORY_FIXED = /category(?:[ _]id)? field is not allowed to change/i;
 
 /** A stable fingerprint of the body as it would be sent, keys sorted (as `pfFingerprint`). */
 export function bayutFingerprint(body: BayutListingBody): string {
@@ -282,6 +287,7 @@ async function syncBusiness(
     done: { steps: 0, failed: 0 },
   };
   try {
+    await takeOffClosed(run, onlyUnit);
     const units: Unit[] = (await bayutUnitsToSync(organizationId))
       .filter((u) => !onlyUnit || u.unitId === onlyUnit)
       .map((u) => ({ unitId: u.unitId, held: structuredClone(u.remote), stopped: false }));
@@ -380,6 +386,37 @@ async function publishAsked(run: Run, unit: Unit, portal: BayutPortal, at: strin
     throw new Stale();
   }
   unit.held.portals[portal] = { ...unit.held.portals[portal], publishedAt: at };
+}
+
+/** At most this many closed cards are taken off Bayut in one run; the rest wait for the next. */
+const TAKE_OFF_PER_RUN = 10;
+
+/**
+ * (0) A card brought in from Bayut that a person closed in Nexus (let, sold,
+ * withdrawn) comes off Bayut and dubizzle: half a minute after the close by the
+ * unit's own job, or by the next cycle. The owner, 28 Dec 2026: what is done in
+ * Nexus is applied to Bayut by itself. From 10 to 28 Dec 2026 closing left it there;
+ * cards closed then are not marked, and are not touched. A failure is logged and
+ * asked again, and never stops the rest of the run.
+ */
+async function takeOffClosed(run: Run, onlyUnit: string | null): Promise<void> {
+  let ids: string[];
+  try {
+    ids = await closedStillOnBayut(run.organizationId, run.now, TAKE_OFF_PER_RUN, onlyUnit);
+  } catch (err) {
+    logger.warn({ organizationId: run.organizationId, err: why(err) }, "Could not read the closed cards still on Bayut — tried again next cycle");
+    return;
+  }
+  for (const unitId of ids) {
+    try {
+      const done = await takeOffBayut(run.organizationId, unitId, { client: run.client, budget: run.budget, now: run.clock });
+      if ("refused" in done) {
+        logger.warn({ organizationId: run.organizationId, unitId, why: done.refused }, "A card closed in Nexus is still on Bayut — asked again later");
+      }
+    } catch (err) {
+      logger.warn({ organizationId: run.organizationId, unitId, err: why(err) }, "A card closed in Nexus could not be taken off Bayut — asked again later");
+    }
+  }
 }
 
 /** (1) Whatever Bayut may still advertise, or is checking, that should not be live comes off first. */
@@ -519,13 +556,31 @@ async function send(
   }
 
   if (step.kind === "update") {
-    const a = await ask(run, (c, t) => c.update(t, held.ref!, body));
+    let a = await ask(run, (c, t) => c.update(t, held.ref!, body));
     run.done.steps += 1;
+    let words: string | null = null;
+    if (!a.ok && a.kind === "refused" && CATEGORY_FIXED.test(a.message)) {
+      // Bayut never changes a listing's property type (28 Dec 2026, live: nine units whose every later
+      // change was refused for it). The rest is sent under the type Bayut holds, and the card says so.
+      const holds = await ask(run, (c, t) => c.category(t, held.ref!));
+      if (holds.ok && holds.data && holds.data !== body.category) {
+        const theirs = holds.data;
+        a = await ask(run, (c, t) => c.update(t, held.ref!, { ...body, category: theirs }));
+        run.done.steps += 1;
+        if (a.ok) words = `the property type cannot be changed on Bayut, so it stays "${theirs}" there. Everything else was updated.`;
+      }
+    }
+    if (!a.ok && a.notFound) {
+      // Deleted on Bayut: its id is forgotten and the switches go off, so staff can list it as new.
+      if (!(await bayutListingGone(run.organizationId, run.agencyId, unit.unitId, dayMonthIn(run.timezone, run.now)))) throw new Stale();
+      held.ref = null;
+      return false;
+    }
     if (a.ok) {
       // Both rows hold what was sent. A refusal of the old listing no longer stands: it may be published.
       for (const p of BAYUT_PORTALS) {
         const s = held.portals[p].state;
-        await record(run, unit, p, { state: s === null || s === "refused" ? "unpublished" : s, message: null, fingerprint });
+        await record(run, unit, p, { state: s === null || s === "refused" ? "unpublished" : s, message: words, fingerprint });
       }
       return true;
     }

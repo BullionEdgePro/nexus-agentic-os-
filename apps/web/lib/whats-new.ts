@@ -8,6 +8,16 @@ export type Release = { date: string; title: string; points: string[] };
 
 export const RELEASES: Release[] = [
   {
+    date: "2026-12-28",
+    title: "Close it in Nexus, and it leaves Bayut",
+    points: [
+      "Closing a property (let, sold or withdrawn) now takes it off Bayut and dubizzle by itself, within a few minutes. Keep the card open if the listing should stay on Bayut.",
+      "If Bayut does not take it off, the card says why, and Nexus keeps trying.",
+      "A changed property type no longer blocks other changes: the price, title and photos still reach Bayut.",
+      "A listing that was deleted on Bayut can be ticked again and is listed as new.",
+    ],
+  },
+  {
     date: "2026-12-19",
     title: "Photos go in, and permits on every card",
     points: [

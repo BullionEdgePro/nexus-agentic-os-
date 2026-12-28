@@ -124,6 +124,7 @@ mock.module("@nexus/db", {
     bayutImportOf: stub("bayutImportOf"),
     recordBayutTakeOff: stub("recordBayutTakeOff"),
     recordBayutPutBack: stub("recordBayutPutBack"),
+    recordBayutTakeOffProblem: async () => {},
     permitOnBayutElsewhere: stub("permitOnBayutElsewhere"),
     // Connect my Bayut (17 Dec 2026).
     myBayut: async (...args) => {

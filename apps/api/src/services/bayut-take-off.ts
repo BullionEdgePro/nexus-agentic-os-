@@ -1,5 +1,5 @@
-import { BAYUT_PORTALS } from "@nexus/shared";
-import { bayutImportOf, bayutToken, permitOnBayutElsewhere, recordBayutPutBack, recordBayutTakeOff } from "@nexus/db";
+import { BAYUT_PORTALS, onBayut } from "@nexus/shared";
+import { bayutImportOf, bayutToken, permitOnBayutElsewhere, recordBayutPutBack, recordBayutTakeOff, recordBayutTakeOffProblem } from "@nexus/db";
 import type { BayutClient } from "../lib/bayut.js";
 import { bayutBudget, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
 import { logger } from "../lib/logger.js";
@@ -11,8 +11,9 @@ type Options = { client: BayutClient; budget?: Budget; now?: () => Date; redis?:
 /**
  * "Take off Bayut" on a card brought in from Bayut (5 Dec 2026): Bayut's soft
  * delete (`DELETE /properties/{id}`) on the portals it is live or in draft on,
- * asked at once because a person asked, inside the call budget. The only write
- * Nexus ever makes to a brought-in listing. A 404 means it is already off.
+ * asked because a person asked — with the button, or by closing the card (28 Dec
+ * 2026, by the sync) — inside the call budget. Besides Put back, the only write
+ * Nexus makes to a brought-in listing. A 404 means it is already off.
  * Bayut's refusal comes back in Bayut's words, and nothing is recorded.
  */
 export async function takeOffBayut(
@@ -24,7 +25,7 @@ export async function takeOffBayut(
   if (!card) return { refused: "That card was not brought in from Bayut." };
   const held = await bayutToken(organizationId);
   if (!held || held.agencyId === null) return { refused: "Bayut is not connected. An admin connects it in Portal settings." };
-  const on = BAYUT_PORTALS.filter((p) => card.portals[p] === "active" || card.portals[p] === "draft");
+  const on = BAYUT_PORTALS.filter((p) => onBayut(card.portals[p]));
   const portals = on.length > 0 ? on : [...BAYUT_PORTALS];
   const budget = opts.budget ?? bayutBudget({ redis: opts.redis, now: opts.now });
   const wait = { refused: "Nexus has used this minute's Bayut calls. Try again in a minute." };
@@ -41,6 +42,8 @@ export async function takeOffBayut(
   }
   if (answer.kind === "token-refused") return { refused: "Bayut refused the token. An admin checks it in Portal settings." };
   if (answer.kind === "unreachable") return { refused: "Bayut could not be reached. Try again in a minute." };
+  // Kept on a closed card, so staff see why it is still there; the sync asks again later.
+  await recordBayutTakeOffProblem(organizationId, unitId, card.bayutId, answer.message, opts.now?.() ?? new Date());
   return { refused: `Bayut did not take it off: ${answer.message}` };
 }
 

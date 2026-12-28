@@ -425,22 +425,92 @@ test("12. unpublished on every portal is off Bayut: the card closes; a new one t
   assert.deepEqual(move, [{ kind: "closed", closed_reason: "withdrawn", by_employee_id: null, by_admin_id: null }], "history: closed, by nobody (Nexus)");
 });
 
-test("13. closing a card that is live on Bayut leaves it on Bayut: only Take off Bayut takes it off", db, async () => {
-  // 10 Dec 2026, live: staff closed cards to tidy the board and the listings went off Bayut.
-  // The owner: "look why these listing get deactivated ... please fixed it".
+const EVERYONE = { employeeId: null, seesAll: true };
+const LIVE = [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }];
+const later = (minutes) => (clock = new Date(clock.getTime() + minutes * 60_000));
+
+test("13. closing a card that is live on Bayut takes it off Bayut and dubizzle by itself, once", db, async () => {
+  // 28 Dec 2026, the owner: "if we delete the listing on nexus on bayut still showing it".
   reset();
-  pages = [[listing(9001), listing(9401, { portals: [{ name: "bayut", state: "active" }, { name: "dubizzle", state: "active" }] })]];
+  pages = [[listing(9001), listing(9401, { portals: LIVE }), listing(9402, { portals: LIVE })]];
   await run();
   const open = await card(9401);
-  const everyone = { employeeId: null, seesAll: true };
-  assert.deepEqual(await lib.closeUnit(SFS, { employeeId: RIDA }, everyone, open.id, "withdrawn", null), { ok: true });
+  assert.deepEqual(await lib.closeUnit(SFS, { employeeId: RIDA }, EVERYONE, open.id, "withdrawn", null), { ok: true });
   reset();
-  clock = new Date(clock.getTime() + 2 * 60_000);
+  await sync.runBayutUnit(SFS, open.id, { client, redis, now: () => clock });
+  assert.deepEqual(writes(), ["remove 9401 bayut,dubizzle"], "the unit's own job, soon after the close; the open card is not touched");
+  const off = await card(9401);
+  assert.deepEqual(off.bayut_import.portals, { bayut: "inactive", dubizzle: "inactive" });
+  assert.deepEqual(off.live_on, []);
+  assert.ok(off.closed_at);
+  // Bayut's list still shows it live for a while: not asked again at once.
+  reset();
+  later(2);
   await run();
-  assert.deepEqual(writes(), [], "nothing is taken off Bayut");
-  const after = await card(9401);
-  assert.deepEqual(after.bayut_import.portals, { bayut: "active", dubizzle: "active" });
-  assert.ok(after.closed_at, "still closed in Nexus");
+  assert.deepEqual(writes(), []);
+  assert.equal((await card(9401)).bayut_import.closeTakesOff, true, "still watched until Bayut shows it off");
+  // Half an hour later it is still there: asked again.
+  reset();
+  later(31);
+  await run();
+  assert.deepEqual(writes(), ["remove 9401 bayut,dubizzle"]);
+  // Off on Bayut: finished with. Made live again in Profolio later, it is left alone.
+  pages = [[listing(9001), listing(9402, { portals: LIVE })]];
+  reset();
+  later(2);
+  await run();
+  assert.equal((await card(9401)).bayut_import.closeTakesOff, undefined);
+  pages = [[listing(9001), listing(9401, { portals: LIVE }), listing(9402, { portals: LIVE })]];
+  reset();
+  later(60);
+  await run();
+  await run();
+  assert.deepEqual(writes(), []);
+});
+
+test("13b. a card closed before 28 Dec 2026 has no mark, and its listing is never touched", db, async () => {
+  reset();
+  const unit = (await card(9402)).id;
+  await owner.query(`update property_units set closed_at = now(), closed_reason = 'withdrawn' where id = $1`, [unit]);
+  later(60);
+  await run();
+  await sync.runBayutUnit(SFS, unit, { client, redis, now: () => clock });
+  assert.deepEqual(writes(), []);
+});
+
+test("13c. a take-off Bayut refuses is said on the card, waited on, and asked again; one it never got is asked next cycle", db, async () => {
+  reset();
+  pages = [[listing(9001), listing(9403, { portals: LIVE }), listing(9404, { portals: LIVE })]];
+  await run();
+  const unit = (await card(9403)).id;
+  await lib.closeUnit(SFS, { employeeId: RIDA }, EVERYONE, unit, "let", null);
+  const saved = client.remove;
+  let answer = { ok: false, kind: "unreachable", message: "HTTP 502" };
+  client.remove = async (token, bayutId) => {
+    calls.push(`remove ${bayutId}`);
+    return answer;
+  };
+  reset();
+  await run();
+  assert.equal((await card(9403)).bayut_import.takeOffProblem, undefined, "no answer is not a refusal");
+  answer = { ok: false, kind: "refused", message: "Not allowed." };
+  reset();
+  later(2);
+  await run();
+  assert.deepEqual(writes(), ["remove 9403"]);
+  assert.equal((await card(9403)).bayut_import.takeOffProblem.message, "Not allowed.");
+  const view = (await lib.bayutImportCard(SFS, EVERYONE, unit))?.bayutImport;
+  if (view) assert.equal(view.takeOffProblem.message, "Not allowed.", "the card can show it");
+  reset();
+  later(2);
+  await run();
+  assert.deepEqual(writes(), [], "waits half an hour");
+  client.remove = saved;
+  reset();
+  later(31);
+  await run();
+  assert.deepEqual(writes(), ["remove 9403 bayut,dubizzle"]);
+  assert.equal((await card(9403)).bayut_import.takeOffProblem, undefined, "taken off: the refusal is forgotten");
 });
 
 test("14. Put back on Bayut: a listing taken off from Nexus is published again and its card opens", db, async () => {

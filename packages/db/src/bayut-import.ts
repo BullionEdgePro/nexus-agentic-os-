@@ -23,6 +23,17 @@ type Stored = BayutImportView & { bayutUserId: number | null };
 /** How long a card put back on Bayut stays open while Bayut has not shown it yet. */
 const PUT_BACK_GRACE_MS = 30 * 60 * 1000;
 
+/** How long a take-off is waited for before a closed card still on Bayut is asked again. */
+const TAKE_OFF_AGAIN = "interval '30 minutes'";
+
+/**
+ * What a closed card's box keeps when Bayut's list is saved over it (28 Dec
+ * 2026). Read from the row itself, not from what the run read before: a card
+ * closed or taken off while the run was going keeps its mark.
+ */
+const KEPT_WHEN_CLOSED = `jsonb_strip_nulls(jsonb_build_object(
+  'closeTakesOff', bayut_import->'closeTakesOff', 'takenOffAt', bayut_import->'takenOffAt', 'takeOffProblem', bayut_import->'takeOffProblem'))`;
+
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
 /** "10 Dec 2026", for the lines Nexus adds to a card's notes. */
@@ -189,7 +200,7 @@ export async function saveBayutImports(
       }
       await pool.query(
         `update property_units
-            set bayut_import = $3, live_on = $4,
+            set bayut_import = $3::jsonb || case when closed_at is not null then ${KEPT_WHEN_CLOSED} else '{}'::jsonb end, live_on = $4,
                 agent_employee_id = case when $5::boolean then $6::uuid else agent_employee_id end,
                 updated_at = case when $7::boolean then now() else updated_at end
           where organization_id = $1 and id = $2`,
@@ -208,7 +219,8 @@ export async function saveBayutImports(
         if (open && seenAt.getTime() - putBack < PUT_BACK_GRACE_MS) continue;
         // Gone from Bayut: off every portal (deleted or unpublished in Profolio), or no longer listed at all.
         // An open card leaves the board, closed as withdrawn, and says why (10 Dec 2026).
-        const box: Stored = { ...row.bayut_import, gone: true, portals: { bayut: null, dubizzle: null }, ...(open ? { closedByNexus: true } : {}) };
+        const { closeTakesOff: _done, takeOffProblem: _problem, ...kept } = row.bayut_import;
+        const box: Stored = { ...kept, gone: true, portals: { bayut: null, dubizzle: null }, ...(open ? { closedByNexus: true } : {}) };
         await pool.query(
           `update property_units set bayut_import = $3, live_on = $4, updated_at = now() where organization_id = $1 and id = $2`,
           [organizationId, row.id, JSON.stringify(box), liveOn(row.live_on ?? [], [])]
@@ -239,6 +251,44 @@ export async function saveBayutImports(
 
     await pool.query(`update portal_settings set bayut_import_ran_at = $2 where organization_id = $1`, [organizationId, seenAt]);
     return result;
+  });
+}
+
+/**
+ * Cards brought in from Bayut that a person closed since 28 Dec 2026 and that
+ * are still on Bayut: the sync takes them off, the longest closed first. Asked
+ * again half an hour after a take-off Bayut has not shown, or one it refused.
+ * Cards closed before that day carry no mark and are left alone: closing left
+ * them on Bayut then, on purpose.
+ */
+export async function closedStillOnBayut(organizationId: string, now: Date, limit: number, onlyUnit: string | null = null): Promise<string[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<{ id: string }>(
+      `select id from property_units
+        where organization_id = $1 and bayut_import_id is not null and closed_at is not null
+          and bayut_import->'closeTakesOff' = 'true'::jsonb
+          and coalesce((bayut_import->>'gone')::boolean, false) = false
+          and (bayut_import->'portals'->>'bayut' in ('active', 'draft', 'pending')
+               or bayut_import->'portals'->>'dubizzle' in ('active', 'draft', 'pending'))
+          and coalesce((bayut_import->>'takenOffAt')::timestamptz, '-infinity') < $2::timestamptz - ${TAKE_OFF_AGAIN}
+          and coalesce((bayut_import->'takeOffProblem'->>'at')::timestamptz, '-infinity') < $2::timestamptz - ${TAKE_OFF_AGAIN}
+          and ($4::uuid is null or id = $4::uuid)
+        order by closed_at
+        limit $3`,
+      [organizationId, now, limit, onlyUnit]
+    );
+    return rows.map((r) => String(r.id));
+  });
+}
+
+/** Bayut refused to take a closed card's listing off: its words, for the card, and when. */
+export async function recordBayutTakeOffProblem(organizationId: string, unitId: string, bayutId: string, message: string, at: Date): Promise<void> {
+  return withTenant(organizationId, async () => {
+    await getPool().query(
+      `update property_units set bayut_import = bayut_import || jsonb_build_object('takeOffProblem', $4::jsonb), updated_at = now()
+        where organization_id = $1 and id = $2 and bayut_import_id = $3 and bayut_import->'closeTakesOff' = 'true'::jsonb`,
+      [organizationId, unitId, bayutId, JSON.stringify({ message: message.slice(0, 300), at: at.toISOString() })]
+    );
   });
 }
 
@@ -280,7 +330,8 @@ export async function recordBayutTakeOff(
     if (!row) return;
     const states = { ...row.bayut_import.portals };
     for (const p of portals) states[p] = "inactive";
-    const box: Stored = { ...row.bayut_import, portals: states, takenOffAt: at.toISOString() };
+    const { takeOffProblem: _problem, ...rest } = row.bayut_import;
+    const box: Stored = { ...rest, portals: states, takenOffAt: at.toISOString() };
     const chips = (row.live_on ?? []).filter((c) => !(portals as string[]).includes(c));
     await pool.query(
       `update property_units set bayut_import = $3, live_on = $4, updated_at = now() where organization_id = $1 and id = $2`,
@@ -311,7 +362,7 @@ export async function recordBayutPutBack(
     if (!row) return;
     const states = { ...row.bayut_import.portals };
     for (const p of portals) states[p] = "pending";
-    const { takenOffAt: _off, ...rest } = row.bayut_import;
+    const { takenOffAt: _off, closeTakesOff: _close, takeOffProblem: _problem, ...rest } = row.bayut_import;
     const box: Stored = { ...rest, portals: states, gone: false, putBackAt: at.toISOString() };
     await pool.query(
       `update property_units

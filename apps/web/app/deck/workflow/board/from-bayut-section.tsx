@@ -24,6 +24,9 @@ export function bayutPortalsOn(box: BayutImportView): BayutPortalName[] {
 /** One line: where it is now, in the agent's words. */
 export function bayutStatusLine(box: BayutImportView, timezone: string): string {
   if (box.takenOffAt && bayutPortalsOn(box).length === 0) return `Taken off Bayut on ${day(box.takenOffAt, timezone)}`;
+  if (box.closeTakesOff && !box.gone) {
+    return box.takeOffProblem ? `Closed here, but Bayut did not take it off: ${box.takeOffProblem.message}` : "Closed here · coming off Bayut and dubizzle";
+  }
   if (box.gone) return `No longer on Bayut · last seen ${day(box.seenAt, timezone)}`;
   const live = PORTALS.filter((p) => box.portals[p] === "active").map((p) => PORTAL_WORD[p]);
   const draft = PORTALS.filter((p) => box.portals[p] === "draft").map((p) => PORTAL_WORD[p]);
@@ -94,7 +97,7 @@ export function FromBayutSection({
         </ul>
       ) : null}
       <p className="wf-board-empty">
-        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. The listing itself (title, price, photos) is Bayut&apos;s: a change saved here stays in Nexus and is replaced when the listing changes on Bayut. Closing this card does not take it off Bayut; only the button below does.
+        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. The listing itself (title, price, photos) is Bayut&apos;s: a change saved here stays in Nexus and is replaced when the listing changes on Bayut. Closing this card also takes it off Bayut and dubizzle.
       </p>
       {canEdit && on.length > 0 ? (
         asking ? (
