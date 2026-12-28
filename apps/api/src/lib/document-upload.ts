@@ -15,14 +15,19 @@ export const DOCUMENT_TOO_LARGE = "That file is over 10 MB.";
 const UNREADABLE = "That upload could not be read.";
 
 export type DocumentUploadRead =
-  | { ok: true; file: File | null; kind: string }
+  | { ok: true; file: File | null; kind: string; rows: string; note: string }
   | { ok: false; status: 400 | 413; error: string };
 
 const KEY = "documentUpload";
 
+/** An inventory file comes with the units read from it (28 Dec 2026): room for 2,000 rows beside a full-size file. */
+const INVENTORY_REQUEST_MAX = REQUEST_MAX + 4 * 1024 * 1024;
+const isInventoryUpload = (c: Context) => c.req.method === "POST" && /\/staff-inventory\/files$/.test(c.req.path);
+
 async function read(c: Context): Promise<DocumentUploadRead> {
+  const max = isInventoryUpload(c) ? INVENTORY_REQUEST_MAX : REQUEST_MAX;
   const declared = c.req.header("content-length");
-  if (declared && (!/^\d+$/.test(declared) || Number(declared) > REQUEST_MAX)) return { ok: false, status: 413, error: DOCUMENT_TOO_LARGE };
+  if (declared && (!/^\d+$/.test(declared) || Number(declared) > max)) return { ok: false, status: 413, error: DOCUMENT_TOO_LARGE };
   const body = c.req.raw.body;
   if (!body) return { ok: false, status: 400, error: UNREADABLE };
   const reader = body.getReader();
@@ -33,7 +38,7 @@ async function read(c: Context): Promise<DocumentUploadRead> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > REQUEST_MAX) {
+      if (total > max) {
         await reader.cancel().catch(() => undefined);
         return { ok: false, status: 413, error: DOCUMENT_TOO_LARGE };
       }
@@ -51,8 +56,12 @@ async function read(c: Context): Promise<DocumentUploadRead> {
   try {
     const form = await new Response(bytes, { headers: { "content-type": c.req.header("content-type") ?? "" } }).formData();
     const file = form.get("file");
-    const kind = form.get("kind");
-    return { ok: true, file: file instanceof File ? file : null, kind: typeof kind === "string" ? kind : "" };
+    const words = (name: string) => {
+      const v = form.get(name);
+      return typeof v === "string" ? v : "";
+    };
+    if (file instanceof File && file.size > DOCUMENT_MAX_BYTES) return { ok: false, status: 413, error: DOCUMENT_TOO_LARGE };
+    return { ok: true, file: file instanceof File ? file : null, kind: words("kind"), rows: words("rows"), note: words("note") };
   } catch {
     return { ok: false, status: 400, error: UNREADABLE };
   }
@@ -68,7 +77,8 @@ export async function readDocumentUpload(c: Context): Promise<DocumentUploadRead
 }
 
 const isDocumentUpload = (c: Context) =>
-  ((c.req.method === "POST" && /\/documents\/(contact|unit)\/[^/]+$/.test(c.req.path)) ||
+  (isInventoryUpload(c) ||
+    (c.req.method === "POST" && /\/documents\/(contact|unit)\/[^/]+$/.test(c.req.path)) ||
     (c.req.method === "PUT" && /\/documents\/[^/]+\/file$/.test(c.req.path))) &&
   (c.req.header("content-type") ?? "").startsWith("multipart/form-data");
 

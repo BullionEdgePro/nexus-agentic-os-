@@ -69,6 +69,7 @@ export * from "./my-bayut.js";
 export * from "./lead-sequences.js";
 export * from "./staff-access.js";
 export * from "./offplan.js";
+export * from "./staff-inventory.js";
 export * from "./agency-website.js";
 export * from "./match-alerts.js";
 export * from "./calendar.js";

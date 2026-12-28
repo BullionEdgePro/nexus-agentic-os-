@@ -51,6 +51,11 @@ import type {
   LeadSequenceFields,
   PermissionSetFields,
   TeamFields,
+  InventoryFields,
+  InventoryFile,
+  InventoryRaw,
+  InventoryRowProblem,
+  InventoryUnit,
   OffPlanFields,
   OffPlanProject,
   OffPlanRowProblem,
@@ -4965,4 +4970,34 @@ export function resolveAiNeedsPerson(slug: BusinessSlug, id: string): Promise<{ 
 }
 export function getAiDeskBrief(slug: BusinessSlug): Promise<{ brief: AiDeskBrief | null }> {
   return request(`/api/organizations/${slug}/desk/ai/brief`);
+}
+
+// ---- Staff Inventory (28 Dec 2026): files and units the staff share with each other ----
+
+export type StaffInventory = { files: InventoryFile[]; units: InventoryUnit[]; total: number; canManageAll: boolean };
+export type InventoryLoadResult = { fileId: string; added: number; updated: number; problems: InventoryRowProblem[] };
+
+export function getStaffInventory(slug: BusinessSlug): Promise<StaffInventory> {
+  return request(`/api/organizations/${slug}/staff-inventory`);
+}
+/** The file as it is, with the units read from it (none for a PDF or a photo). */
+export function addStaffInventoryFile(slug: BusinessSlug, file: File, note: string, rows: InventoryRaw[]): Promise<InventoryLoadResult> {
+  const form = new FormData();
+  form.set("note", note);
+  form.set("rows", JSON.stringify(rows));
+  form.set("file", file, file.name);
+  return request(`/api/organizations/${slug}/staff-inventory/files`, { method: "POST", body: form });
+}
+/** A file's download address: the link carries the session cookie, as a document's does. */
+export function staffInventoryFileUrl(slug: BusinessSlug, id: string): string {
+  return `${API_URL}/api/organizations/${slug}/staff-inventory/files/${encodeURIComponent(id)}`;
+}
+export function removeStaffInventoryFile(slug: BusinessSlug, id: string): Promise<{ ok: true; units: number }> {
+  return request(`/api/organizations/${slug}/staff-inventory/files/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export function saveStaffInventoryUnit(slug: BusinessSlug, id: string | null, fields: InventoryFields): Promise<{ unit: InventoryUnit }> {
+  return request(id ? `/api/organizations/${slug}/staff-inventory/units/${encodeURIComponent(id)}` : `/api/organizations/${slug}/staff-inventory/units`, { method: id ? "PUT" : "POST", body: JSON.stringify(fields) });
+}
+export function removeStaffInventoryUnit(slug: BusinessSlug, id: string): Promise<{ ok: true }> {
+  return request(`/api/organizations/${slug}/staff-inventory/units/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

@@ -184,6 +184,11 @@ REAL ESTATE SCREENS
 - Their own link, QR code and working hours: My settings, then "Open my link and
   hours". Where these notes say My clients, this business means that page.
 - Real estate integrations: "Connect my Bayut", on Connections.
+- Staff Inventory: units the staff share with each other. "Add a file" takes an
+  inventory file (Excel, CSV, PDF or photo; Excel and CSV are read into a list),
+  and "List a unit" adds one by hand. Everyone in the business sees all of it; only
+  the person who added something, or an admin, can change or remove it. Nothing
+  there goes to Bayut or the website.
 - Off-plan: new projects with payment plans, with a search by area, developer,
   price, bedrooms, handover and payment plan, to send to clients.
 - Website: the agency website with the live listings, to share.

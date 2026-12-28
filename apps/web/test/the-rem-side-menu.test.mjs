@@ -41,6 +41,7 @@ test("REM's doors, each landing on a real Nexus page or tab", () => {
     ["/deck/leads", "Leads", "Clients management"],
     ["/deck/leads?tab=settings", "Statuses & tags", "Clients management"],
     ["/deck/bayut", "My properties", "Real estate management"],
+    ["/deck/inventory", "Staff Inventory", "Real estate management"],
     ["/deck/off-plan", "Off-plan", "Real estate management"],
     ["/deck/off-plan?new=1", "Add off-plan", "Real estate management"],
     ["/deck/website", "Website", "Real estate management"],
@@ -60,7 +61,7 @@ test("REM's doors, each landing on a real Nexus page or tab", () => {
 
 test("each role is offered only doors it can open", () => {
   const staff = nav.visibleNav("employee", "sfs-international").map((i) => i.href);
-  for (const href of ["/deck/leads", "/deck/leads?tab=reports", "/deck/bayut", "/deck/connections#mb-title", "/deck/whats-new"]) {
+  for (const href of ["/deck/leads", "/deck/leads?tab=reports", "/deck/bayut", "/deck/inventory", "/deck/connections#mb-title", "/deck/whats-new"]) {
     assert.ok(staff.includes(href), `SFS staff miss ${href}`);
   }
   // Admin-only forms and settings stay off a staff menu.
@@ -69,7 +70,7 @@ test("each role is offered only doors it can open", () => {
   }
   // A business with no workflow drawn gets none of the real-estate doors.
   const other = nav.visibleNav("employee", "zipicka").map((i) => i.href);
-  assert.ok(!other.some((h) => /leads|bayut|off-plan|workflow|agreements|mb-title/.test(h)), other.join(" "));
+  assert.ok(!other.some((h) => /leads|bayut|inventory|off-plan|workflow|agreements|mb-title/.test(h)), other.join(" "));
   const admin = nav.visibleNav("operator", null).map((i) => i.href);
   for (const href of ["/deck/leads?tab=settings", "/deck/off-plan?new=1", "/deck/agreements?new=1", "/deck/team#tr-sets"]) {
     assert.ok(admin.includes(href), `admin misses ${href}`);

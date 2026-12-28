@@ -20,6 +20,7 @@ export * from "./staff-access.js";
 export * from "./offplan.js";
 export * from "./offplan-search.js";
 export * from "./offplan-sheet.js";
+export * from "./staff-inventory.js";
 export * from "./agency-website.js";
 export * from "./calendar.js";
 export * from "./agreements.js";

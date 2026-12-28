@@ -112,9 +112,8 @@ export function numberCellText(value: string): string {
   return value;
 }
 
-/** The workbook's first sheet's path inside the zip. */
-function firstSheetPath(workbook: string | null, rels: string | null): string {
-  const sheet = workbook?.match(/<sheet\s[^>]*>/)?.[0];
+/** One sheet's path inside the zip, from its tag in the workbook. */
+function sheetPath(sheet: string | undefined, rels: string | null): string {
   const id = sheet ? attribute(sheet, "r:id") : null;
   if (id && rels) {
     for (const rel of rels.match(/<Relationship\s[^>]*>/g) ?? []) {
@@ -132,6 +131,17 @@ function firstSheetPath(workbook: string | null, rels: string | null): string {
  * so row i is line i + 1 in Excel. Trailing empty rows are dropped.
  */
 export async function readXlsxRows(data: ArrayBuffer | Uint8Array): Promise<string[][]> {
+  return (await readSheets(data, false))[0].rows;
+}
+
+/** Every sheet people can see, in order (28 Dec 2026, Staff Inventory: agents keep a tab per building). Hidden ones are left out. */
+export async function readXlsxSheets(data: ArrayBuffer | Uint8Array): Promise<XlsxSheet[]> {
+  return readSheets(data, true);
+}
+
+export type XlsxSheet = { name: string; rows: string[][] };
+
+async function readSheets(data: ArrayBuffer | Uint8Array, all: boolean): Promise<XlsxSheet[]> {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const entries = readDirectory(bytes);
 
@@ -139,13 +149,25 @@ export async function readXlsxRows(data: ArrayBuffer | Uint8Array): Promise<stri
   const sharedXml = await readEntry(bytes, entries, "xl/sharedStrings.xml");
   for (const match of sharedXml?.matchAll(/<si>([\s\S]*?)<\/si>/g) ?? []) shared.push(textRuns(match[1]));
 
-  const path = firstSheetPath(
-    await readEntry(bytes, entries, "xl/workbook.xml"),
-    await readEntry(bytes, entries, "xl/_rels/workbook.xml.rels")
-  );
-  const sheet = await readEntry(bytes, entries, path);
-  if (sheet === null) throw new Error("That Excel file has no sheet in it.");
+  const workbook = await readEntry(bytes, entries, "xl/workbook.xml");
+  const rels = await readEntry(bytes, entries, "xl/_rels/workbook.xml.rels");
+  const tags: (string | undefined)[] = workbook?.match(/<sheet\s[^>]*>/g) ?? [];
+  const wanted = all ? tags.filter((t) => !/^(very)?hidden$/i.test(attribute(t ?? "", "state") ?? "")) : tags.slice(0, 1);
+  const sheets: XlsxSheet[] = [];
+  for (const tag of wanted.length ? wanted : [undefined]) {
+    const sheet = await readEntry(bytes, entries, sheetPath(tag, rels));
+    // A chart's own sheet has no cells; the first sheet missing is a file with nothing in it.
+    if (sheet === null) {
+      if (all && wanted.length > 1) continue;
+      throw new Error("That Excel file has no sheet in it.");
+    }
+    sheets.push({ name: (tag && attribute(tag, "name")) || "Sheet 1", rows: sheetRows(sheet, shared) });
+  }
+  if (sheets.length === 0) throw new Error("That Excel file has no sheet in it.");
+  return sheets;
+}
 
+function sheetRows(sheet: string, shared: string[]): string[][] {
   const rows: string[][] = [];
   for (const rowMatch of sheet.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const rowNumber = Number(attribute(rowMatch[1], "r")) || rows.length + 1;

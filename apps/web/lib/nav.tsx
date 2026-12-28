@@ -518,6 +518,19 @@ export const NAV: NavItem[] = [
     ),
   },
   {
+    href: "/deck/inventory",
+    label: "Staff Inventory",
+    needsWorkflow: true,
+    // Files and units the staff share with each other (28 Dec 2026): everyone in the
+    // business sees all of it and adds to it; nothing here goes to Bayut.
+    icon: (
+      <svg viewBox="0 0 24 24" {...stroke}>
+        <path d="M4 7.5 12 3.5l8 4v9l-8 4-8-4z" />
+        <path d="M4 7.5l8 4 8-4M12 11.5v9" />
+      </svg>
+    ),
+  },
+  {
     href: "/deck/off-plan",
     label: "Off-plan",
     needsWorkflow: true,
@@ -716,7 +729,7 @@ export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
   },
   {
     title: "Real estate management",
-    hrefs: ["/deck/bayut", "/deck/off-plan", "/deck/off-plan?new=1", "/deck/website"],
+    hrefs: ["/deck/bayut", "/deck/inventory", "/deck/off-plan", "/deck/off-plan?new=1", "/deck/website"],
   },
   { title: "Document builder", hrefs: ["/deck/agreements", "/deck/agreements?new=1"] },
   { title: "Reports", hrefs: ["/deck/leads?tab=reports", "/deck/activity", "/deck/forecast", "/deck/quality"] },

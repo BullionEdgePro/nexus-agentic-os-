@@ -9,8 +9,10 @@ export type Release = { date: string; title: string; points: string[] };
 export const RELEASES: Release[] = [
   {
     date: "2026-12-28",
-    title: "Close it in Nexus, and it leaves Bayut",
+    title: "Staff Inventory, and closing takes it off Bayut",
     points: [
+      "New: Staff Inventory, under Real estate management. Add an inventory file (Excel, CSV, PDF or photo) or list a unit by hand, and everyone in the business sees it.",
+      "An Excel or CSV file is read into a list you can search. The file itself is kept too, ready to download.",
       "Closing a property (let, sold or withdrawn) now takes it off Bayut and dubizzle by itself, within a few minutes. Keep the card open if the listing should stay on Bayut.",
       "If Bayut does not take it off, the card says why, and Nexus keeps trying.",
       "A changed property type no longer blocks other changes: the price, title and photos still reach Bayut.",

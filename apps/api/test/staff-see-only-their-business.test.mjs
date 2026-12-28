@@ -128,6 +128,7 @@ const TAB_API = {
   // Off-plan and Website (16 Dec 2026): /api/organizations/:slug/offplan-projects and
   // /:slug/website, admins and staff of a business with a workflow (staff read only).
   "/deck/off-plan": "/api/organizations/",
+  "/deck/inventory": "/api/organizations/",
   "/deck/website": "/api/organizations/",
   "/deck/leads": "/api/organizations/",
   "/deck/calendar": "/api/organizations/",
