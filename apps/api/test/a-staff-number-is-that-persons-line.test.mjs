@@ -80,10 +80,10 @@ test("no phone alert or campaign reaches for a dead line", () => {
 
 test("a customer writing to two colleagues has two threads, one per number", () => {
   const inbound = MESSAGES.slice(MESSAGES.indexOf("export async function recordInboundMessage("));
-  assert.match(inbound, /and \(\$3::text is null or phone_number_id = \$3 or phone_number_id is null\)/);
+  assert.match(inbound, /and \(\$3::text is null or phone_number_id = \$3 or \(phone_number_id is null and not \$4::boolean\)\)/);
   assert.match(inbound, /insert into conversations \(organization_id, contact_id, phone_number_id\) values \(\$1, \$2, \$3\)/);
   const echo = MESSAGES.slice(MESSAGES.indexOf("export async function recordOutboundEcho("));
-  assert.match(echo, /and \(\$3::text is null or phone_number_id = \$3 or phone_number_id is null\)/);
+  assert.match(echo, /and \(\$3::text is null or phone_number_id = \$3 or \(phone_number_id is null and not \$4::boolean\)\)/);
   const staff = PROC.slice(PROC.indexOf("async function handleStaffNumberMessage("));
   assert.match(staff, /onNumber: employee\.whatsappPhoneNumberId,/);
 });

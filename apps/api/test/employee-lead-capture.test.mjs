@@ -74,7 +74,7 @@ test("the serving business can still find a customer it never messaged", () => {
   // them, a law firm's own hand-entered customer would be invisible to it.
   // served_organization_ids is trigger-maintained out of conversations and
   // cannot be set directly, so the conversation IS the mechanism.
-  assert.match(IDENTITY, /insert into conversations \(organization_id, contact_id, routed_organization_id\)/);
+  assert.match(IDENTITY, /insert into conversations \(organization_id, contact_id, routed_organization_id, phone_number_id\)/);
   assert.match(
     IDENTITY,
     /serving\.id === owner\.id \? null : serving\.id/,

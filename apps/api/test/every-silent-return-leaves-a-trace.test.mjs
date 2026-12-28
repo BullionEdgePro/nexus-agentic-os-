@@ -185,7 +185,7 @@ test("both branches that were found still record what they did", () => {
   assert.match(PROCESSOR, /Twin stood down — the employee is handling this conversation/);
   assert.equal(
     (PROCESSOR.match(/replyOutcome: "skipped_handover" as const/g) ?? []).length,
-    2,
-    "both stand-down branches must record the outcome"
+    3,
+    "both stand-down branches, and a reply dropped for a person on the phone, must record the outcome"
   );
 });
