@@ -112,6 +112,14 @@ test("closing takes a listing off Bayut, and the card says so before; one off Ba
   assert.doesNotMatch(render(FromBayutSection, { unit: off, canEdit: false, timezone: TZ, onTakeOff: async () => true, onPutBack: async () => true }), /Put back on Bayut/);
 });
 
+test("a change on its way to Bayut is said, and so is one Bayut did not take", () => {
+  const card = (more) => render(FromBayutSection, { unit: { ...UNIT, bayutImport: { ...BOX, ...more } }, canEdit: true, timezone: TZ, onTakeOff: async () => true });
+  const edits = { fields: ["priceAed", "title"], at: "2026-12-28T10:00:00Z" };
+  assert.match(card({ edits }), /Going to Bayut and dubizzle: price, title\./);
+  assert.match(card({ edits, editProblem: { message: "The price is not valid.", at: "x" } }), /Your last change: The price is not valid\./);
+  assert.doesNotMatch(card({}), /Going to Bayut|Your last change/);
+});
+
 test("the status line: gone, taken off, live, draft", () => {
   assert.equal(bayutStatusLine({ ...BOX, gone: true, portals: { bayut: null, dubizzle: null } }, TZ), "No longer on Bayut · last seen 5 Dec");
   assert.equal(bayutStatusLine({ ...BOX, portals: { bayut: "active", dubizzle: "active" } }, TZ), "Live on Bayut and dubizzle");

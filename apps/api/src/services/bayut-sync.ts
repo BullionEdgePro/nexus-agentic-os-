@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   BAYUT_PORTALS,
+  bayutEditBody,
+  bayutEditLost,
+  bayutEditWords,
   bayutNextSteps,
   bayutPublishRefusal,
   fromBayutListing,
@@ -18,6 +21,7 @@ import {
 import {
   bayutBusinesses,
   bayutBusinessesToCheckAgain,
+  bayutEditsWaiting,
   bayutImportOn,
   bayutListingGone,
   bayutListings,
@@ -27,7 +31,9 @@ import {
   bayutUnitsHeld,
   bayutUnitsToSync,
   recordBayutCheck,
+  recordBayutEdit,
   recordBayutStep,
+  recordBeforeBayutEdit,
   saveBayutImports,
   permitOnBayutElsewhere,
   closedStillOnBayut,
@@ -298,6 +304,7 @@ async function syncBusiness(
       await removals(run, units, wanted);
       await sends(run, units, wanted);
     }
+    await sendEdits(run, onlyUnit);
     if (onlyUnit) return run.done;
     // Read again after the sends: every unit Nexus holds a ref for, as now written.
     const onBayut: Unit[] = (await bayutUnitsHeld(organizationId)).map((u) => ({
@@ -415,6 +422,61 @@ async function takeOffClosed(run: Run, onlyUnit: string | null): Promise<void> {
       }
     } catch (err) {
       logger.warn({ organizationId: run.organizationId, unitId, err: why(err) }, "A card closed in Nexus could not be taken off Bayut — asked again later");
+    }
+  }
+}
+
+/** Each edit is three calls; the rest wait for the next run. */
+const EDITS_PER_RUN = 5;
+
+/**
+ * (2b) What a person changed in Nexus on a listing that came from Bayut goes to
+ * Bayut and dubizzle (28 Dec 2026): Bayut's own copy is read, only the changed
+ * fields are laid over it, and it is read again after to see that all of it is
+ * there. Nothing is published, so no credits are used. Bayut's refusal, or a
+ * detail it did not keep, is said on the card and waits for the next edit; a call
+ * that got no answer is asked again.
+ */
+async function sendEdits(run: Run, onlyUnit: string | null): Promise<void> {
+  for (const edit of await bayutEditsWaiting(run.organizationId, EDITS_PER_RUN, onlyUnit)) {
+    const { unitId, bayutId } = edit;
+    const done = (problem: string | null) => recordBayutEdit(run.organizationId, unitId, edit.at, problem, run.clock());
+    try {
+      const before = await ask(run, (c, t) => c.property(t, bayutId));
+      if (!before.ok) {
+        if (before.kind === "refused") await done(before.message);
+        continue;
+      }
+      const made = bayutEditBody(before.data, edit.fields, edit.values);
+      if ("problem" in made) {
+        await done(made.problem);
+        continue;
+      }
+      const typeWords = edit.fields.includes("propertyType") ? "The property type cannot be changed on Bayut." : null;
+      if (!made.changes) {
+        await done(typeWords);
+        continue;
+      }
+      await recordBeforeBayutEdit(run.organizationId, unitId, before.data);
+      const a = await ask(run, (c, t) => c.update(t, bayutId, made.body));
+      run.done.steps += 1;
+      if (!a.ok) {
+        if (a.kind === "refused") await done(a.message);
+        continue;
+      }
+      const after = await ask(run, (c, t) => c.property(t, bayutId));
+      const lost = after.ok ? bayutEditLost(made.body, after.data) : [];
+      if (lost.length) {
+        logger.error({ organizationId: run.organizationId, unitId, bayutId, lost }, "Bayut did not keep all of an edited listing — its copy from before is on the card");
+        await done(`Bayut took the change but did not keep: ${lost.join(", ")}. Check the listing on Bayut.`);
+        continue;
+      }
+      await done(typeWords ? `${typeWords} Everything else was updated.` : null);
+      logger.info({ organizationId: run.organizationId, unitId, changed: bayutEditWords(edit.fields) }, "An edit made in Nexus is on Bayut");
+    } catch (err) {
+      if (err instanceof TokenRefused || err instanceof Stop) throw err;
+      run.done.failed += 1;
+      logger.warn({ organizationId: run.organizationId, unitId, err: why(err) }, "An edit could not be sent to Bayut — tried again next run");
     }
   }
 }

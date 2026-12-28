@@ -1,4 +1,4 @@
-import { BAYUT_IMPORT_VERSION, bayutImportPortals, type BayutImportCard, type BayutImportView, type BayutPortal as BayutPortalName } from "@nexus/shared";
+import { BAYUT_IMPORT_VERSION, bayutImportPortals, type BayutEditValues, type BayutImportCard, type BayutImportView, type BayutPortal as BayutPortalName } from "@nexus/shared";
 import { getPool, withTenant } from "./client.js";
 import { unitsWhere, type Viewer } from "./workflow-board.js";
 import type { BoardUnit } from "@nexus/shared";
@@ -9,7 +9,7 @@ import type { BoardUnit } from "@nexus/shared";
  * when new, its box refreshed every cycle, its listing fields copied again when
  * Bayut's own last change moves, and marked gone when Bayut's whole list no
  * longer has it. The Bayut id is kept on property_units.bayut_import_id, never on
- * unit_portals, so the Bayut sync never creates, updates, publishes or removes it.
+ * unit_portals, so the Bayut sync never creates or publishes it; a change a person makes is sent by itself (28 Dec 2026).
  * A listing whose id is a ref Nexus holds is one Nexus made: never brought in.
  * Spec: docs/superpowers/specs/2026-12-05-bayut-listings-come-in-design.md §2, §3, §4, §5
  */
@@ -33,6 +33,15 @@ const TAKE_OFF_AGAIN = "interval '30 minutes'";
  */
 const KEPT_WHEN_CLOSED = `jsonb_strip_nulls(jsonb_build_object(
   'closeTakesOff', bayut_import->'closeTakesOff', 'takenOffAt', bayut_import->'takenOffAt', 'takeOffProblem', bayut_import->'takeOffProblem'))`;
+
+/**
+ * An edit made in Nexus and not on Bayut yet (28 Dec 2026) stays on the card
+ * while Bayut's list is saved over it, and so does Bayut's copy from before it.
+ */
+const KEPT_EDITS = `jsonb_strip_nulls(jsonb_build_object('edits', bayut_import->'edits', 'editProblem', bayut_import->'editProblem')) ||
+  case when bayut_import ? 'beforeEdit' then jsonb_build_object('beforeEdit', bayut_import->'beforeEdit') else '{}'::jsonb end`;
+const unlessEdited = (field: string, column: string, value: string) =>
+  `case when coalesce(bayut_import->'edits'->'fields', '[]'::jsonb) ? '${field}' then ${column} else ${value} end`;
 
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
@@ -180,9 +189,13 @@ export async function saveBayutImports(
         // The fields Bayut owns; stage, notes, owner, documents, dates and cheques stay Nexus's own.
         await pool.query(
           `update property_units
-              set reference = $3, price_aed = $4, title = $5, description = $6, bedrooms = $7, bathrooms = $8,
-                  size_sqft = $9, furnishing = $10, property_type = $11, permit_number = $12, city = $13,
-                  community = $14, sub_community = $15, building = $16, bayut_location_id = $17, bayut_location_name = $18,
+              set reference = $3, price_aed = ${unlessEdited("priceAed", "price_aed", "$4")}, title = ${unlessEdited("title", "title", "$5")},
+                  description = ${unlessEdited("description", "description", "$6")}, bedrooms = ${unlessEdited("bedrooms", "bedrooms", "$7")},
+                  bathrooms = ${unlessEdited("bathrooms", "bathrooms", "$8")}, size_sqft = ${unlessEdited("sizeSqft", "size_sqft", "$9")},
+                  furnishing = ${unlessEdited("furnishing", "furnishing", "$10")}, property_type = ${unlessEdited("propertyType", "property_type", "$11")},
+                  permit_number = ${unlessEdited("permitNumber", "permit_number", "$12")}, city = $13,
+                  community = $14, sub_community = $15, building = $16, bayut_location_id = ${unlessEdited("bayutLocationId", "bayut_location_id", "$17::integer")},
+                  bayut_location_name = ${unlessEdited("bayutLocationId", "bayut_location_name", "$18")},
                   updated_at = now()
             where organization_id = $1 and id = $2`,
           [
@@ -200,8 +213,8 @@ export async function saveBayutImports(
       }
       await pool.query(
         `update property_units
-            set bayut_import = $3::jsonb || case when closed_at is not null then ${KEPT_WHEN_CLOSED} else '{}'::jsonb end, live_on = $4,
-                agent_employee_id = case when $5::boolean then $6::uuid else agent_employee_id end,
+            set bayut_import = $3::jsonb || ${KEPT_EDITS} || case when closed_at is not null then ${KEPT_WHEN_CLOSED} else '{}'::jsonb end, live_on = $4,
+                agent_employee_id = case when $5::boolean and not (coalesce(bayut_import->'edits'->'fields', '[]'::jsonb) ? 'agentEmployeeId') then $6::uuid else agent_employee_id end,
                 updated_at = case when $7::boolean then now() else updated_at end
           where organization_id = $1 and id = $2`,
         [organizationId, before.id, JSON.stringify(box), chips, setAgent, agent(card.bayutUserId), chipsChanged || setAgent]
@@ -288,6 +301,64 @@ export async function recordBayutTakeOffProblem(organizationId: string, unitId: 
       `update property_units set bayut_import = bayut_import || jsonb_build_object('takeOffProblem', $4::jsonb), updated_at = now()
         where organization_id = $1 and id = $2 and bayut_import_id = $3 and bayut_import->'closeTakesOff' = 'true'::jsonb`,
       [organizationId, unitId, bayutId, JSON.stringify({ message: message.slice(0, 300), at: at.toISOString() })]
+    );
+  });
+}
+
+export type BayutEditWaiting = { unitId: string; bayutId: string; fields: string[]; at: string; values: BayutEditValues };
+
+/**
+ * Open cards brought in from Bayut with a change Bayut does not have yet, the
+ * longest waiting first. One Bayut refused waits for the next edit.
+ */
+export async function bayutEditsWaiting(organizationId: string, limit: number, onlyUnit: string | null = null): Promise<BayutEditWaiting[]> {
+  return withTenant(organizationId, async () => {
+    const { rows } = await getPool().query<Record<string, unknown> & { edits: { fields: string[]; at: string } }>(
+      `select u.id, u.bayut_import_id, u.bayut_import->'edits' as edits, u.title, u.description, u.title_ar, u.description_ar, u.price_aed, u.bedrooms, u.bathrooms, u.size_sqft,
+              u.furnishing, u.permit_number, u.bayut_location_id, a.bayut_user_id
+         from property_units u left join bayut_agents a on a.organization_id = u.organization_id and a.employee_id = u.agent_employee_id
+        where u.organization_id = $1 and u.bayut_import_id is not null and u.closed_at is null
+          and jsonb_typeof(u.bayut_import->'edits'->'fields') = 'array' and not (u.bayut_import ? 'editProblem')
+          and coalesce((u.bayut_import->>'gone')::boolean, false) = false
+          and (u.bayut_import->'portals'->>'bayut' in ('active', 'draft', 'pending') or u.bayut_import->'portals'->>'dubizzle' in ('active', 'draft', 'pending'))
+          and ($3::uuid is null or u.id = $3::uuid)
+        order by u.bayut_import->'edits'->>'at', u.id
+        limit $2`,
+      [organizationId, limit, onlyUnit]
+    );
+    const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    const s = (v: unknown) => (v as string | null) ?? null;
+    return rows.map((r) => ({
+      unitId: String(r.id),
+      bayutId: String(r.bayut_import_id),
+      fields: r.edits.fields,
+      at: r.edits.at,
+      values: {
+        title: s(r.title), description: s(r.description), titleAr: s(r.title_ar), descriptionAr: s(r.description_ar), priceAed: n(r.price_aed), bedrooms: n(r.bedrooms), bathrooms: n(r.bathrooms),
+        sizeSqft: n(r.size_sqft), furnishing: s(r.furnishing) as BayutEditValues["furnishing"], permitNumber: s(r.permit_number), bayutLocationId: n(r.bayut_location_id), bayutUserId: n(r.bayut_user_id),
+      },
+    }));
+  });
+}
+
+/** Bayut's whole copy, kept just before an edit is sent: what to go back to if it goes wrong. */
+export async function recordBeforeBayutEdit(organizationId: string, unitId: string, raw: unknown): Promise<void> {
+  return withTenant(organizationId, async () => {
+    await getPool().query(`update property_units set bayut_import = bayut_import || jsonb_build_object('beforeEdit', $3::jsonb) where organization_id = $1 and id = $2`, [
+      organizationId, unitId, JSON.stringify(raw),
+    ]);
+  });
+}
+
+/** The edit made at `at` is on Bayut (problem null), or is not and why. One made meanwhile still waits. */
+export async function recordBayutEdit(organizationId: string, unitId: string, at: string, problem: string | null, now: Date): Promise<void> {
+  return withTenant(organizationId, async () => {
+    await getPool().query(
+      `update property_units
+          set bayut_import = case when $4::text is null then bayut_import - 'edits' - 'editProblem'
+                                  else bayut_import || jsonb_build_object('editProblem', jsonb_build_object('message', left($4::text, 300), 'at', $5::text)) end
+        where organization_id = $1 and id = $2 and bayut_import->'edits'->>'at' = $3`,
+      [organizationId, unitId, at, problem, now.toISOString()]
     );
   });
 }

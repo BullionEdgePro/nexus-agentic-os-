@@ -21,6 +21,7 @@ export * from "./portals/bayut-feed.js";
 export * from "./portals/bayut-listing.js";
 export * from "./portals/bayut-sync.js";
 export * from "./portals/bayut-import.js";
+export * from "./portals/bayut-edit.js";
 export * from "./portals/pf-sync.js";
 export * from "./portals/pocket.js";
 export * from "./portals/live-listings.js";

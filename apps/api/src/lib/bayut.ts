@@ -46,7 +46,7 @@ export type BayutClient = {
   amenities(token: string): Promise<BayutAnswer<{ id: string; title: { en: string } }[]>>;
   locations(token: string, q: string, city: string): Promise<BayutAnswer<{ id: number; breadcrumb: string[] }[]>>;
   create(token: string, body: BayutListingBody): Promise<BayutAnswer<{ id: string }>>;
-  update(token: string, id: string, body: BayutListingBody): Promise<BayutAnswer<null>>;
+  update(token: string, id: string, body: BayutListingBody | Record<string, unknown>): Promise<BayutAnswer<null>>;
   /** `add`: the listing is already published elsewhere — one portal, sent as `{portal}` (Bayut takes `portals` only on a first publish). */
   publish(token: string, id: string, portals: BayutPortal[], opts?: { add?: boolean }): Promise<BayutAnswer<null>>;
   remove(token: string, id: string, portals: BayutPortal[]): Promise<BayutAnswer<null>>;
@@ -56,6 +56,8 @@ export type BayutClient = {
   ): Promise<BayutAnswer<{ portals: Portals; permit: { status: string | null; comment: string | null } | null }>>;
   /** The category slug Bayut holds the listing under ("villas"); it cannot change once created. Null when it gives none. */
   category(token: string, id: string): Promise<BayutAnswer<string | null>>;
+  /** The whole listing as Bayut holds it, to send back with a person's change (bayut-edit.ts). */
+  property(token: string, id: string): Promise<BayutAnswer<Record<string, unknown>>>;
   list(
     token: string,
     agencyId: number,
@@ -280,6 +282,7 @@ export function makeBayutClient(fetchFn: typeof fetch = fetch): BayutClient {
           permit: p ? { status: str(p.status), comment: str(p.comment) } : null,
         };
       }),
+    property: (token, id) => ask(token, "GET", `/properties/${q(id)}`, undefined, (j) => (isObj(j.data) ? j.data : null)),
     category: async (token, id) => {
       const a = await ask(token, "GET", `/properties/${q(id)}`, undefined, (j) => ({
         slug: bayutCategorySlug(isObj(j.data) ? j.data.category : null),

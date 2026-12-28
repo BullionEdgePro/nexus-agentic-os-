@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { bayutPermitWords, type BayutImportView, type BoardUnit } from "@nexus/shared";
+import { bayutEditWords, bayutPermitWords, type BayutImportView, type BoardUnit } from "@nexus/shared";
 
 /**
  * A card brought in from Bayut (5 Dec 2026): where Bayut says it is, its Bayut
@@ -84,6 +84,13 @@ export function FromBayutSection({
         <br />
         <span>{facts}</span>
       </p>
+      {box.editProblem ? (
+        <p className="wf-board-portal-warn">Your last change: {box.editProblem.message}</p>
+      ) : box.edits ? (
+        <p className="wf-board-hint" role="status">
+          Going to Bayut and dubizzle: {bayutEditWords(box.edits.fields)}.
+        </p>
+      ) : null}
       {box.photos.length > 0 ? (
         <ul className="wf-from-bayut-photos" aria-label="Bayut's photos">
           {box.photos.slice(0, 6).map((src, i) => (
@@ -97,7 +104,7 @@ export function FromBayutSection({
         </ul>
       ) : null}
       <p className="wf-board-empty">
-        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. The listing itself (title, price, photos) is Bayut&apos;s: a change saved here stays in Nexus and is replaced when the listing changes on Bayut. Closing this card also takes it off Bayut and dubizzle.
+        Brought in from Bayut. Bayut&apos;s details here are refreshed every 2 minutes; your stage, notes and documents stay as you set them. A change you save to the title, description, price, size, beds, baths, furnishing, permit, location or agent goes to Bayut and dubizzle by itself, within a few minutes. The photos stay as they are on Bayut. Closing this card also takes it off Bayut and dubizzle.
       </p>
       {canEdit && on.length > 0 ? (
         asking ? (

@@ -604,3 +604,165 @@ test("17. a card just put back is not closed again while Bayut has not shown it 
   await run();
   assert.ok((await card(9801)).closed_at, "after 30 minutes off Bayut, it is closed as before");
 });
+
+// 28 Dec 2026, the owner: whatever staff do in Nexus goes to Bayut and dubizzle too.
+/** A listing with all Bayut's answer can hold, as its live answers do. */
+const full = (bayutId, over = {}) =>
+  listing(bayutId, {
+    title: { en: `Listing ${bayutId}`, ar: "شقة" },
+    description: { en: "<p>Bright <strong>flat</strong></p><p>Near the metro</p>", ar: "<p>شقة</p>" },
+    category: { id: 3, title: { en: "Villa" }, parent_title: "Residential" },
+    bedrooms: -1, area: 412.47, area_unit: "sqft", maids_rooms: null, completion_status: "under-construction", completion_date: null, offplan_details: { sale_type: "new" },
+    purpose: { en: "For Sale" }, rental_details: undefined, sale_details: { financing_available: "yes", financing_institute: null }, furnishing_status: "furnished",
+    amenities: [{ id: 99, title: { en: "Serviced" }, value: "true" }, { id: 7, title: { en: "Sauna" }, value: "1" }],
+    images: [{ url: "https://assets.bayut.com/listing-images/a", is_main: false }, { url: "https://assets.bayut.com/listing-images/b", is_main: true }],
+    verification_state: "truchecked", videos: [], comment: null, portals: LIVE, ...over,
+  });
+/** Bayut as it stores: an update replaces the whole listing with what was sent. */
+const stored = new Map();
+let updateAnswer = null;
+let forgets = [];
+const sentBodies = [];
+client.property = async (token, bayutId) => (calls.push(`property ${bayutId}`), { ok: true, data: structuredClone(stored.get(String(bayutId))) });
+const plainUpdate = async (token, bayutId, b) => {
+  calls.push(`update ${bayutId}`);
+  sentBodies.push(b);
+  if (updateAnswer) return updateAnswer;
+  const old = stored.get(String(bayutId));
+  const next = {
+    ...old, title: b.title, description: b.description, price: b.price, area: b.area, bedrooms: b.bedrooms ?? null, bathrooms: b.bathrooms ?? null, furnishing_status: b.furnishing_status ?? null,
+    completion_status: b.construction_status, offplan_details: b.offplan_details, sale_details: b.sale_details, rental_details: b.rental_details, user_detail: { id: b.user_id },
+    location: { ...old.location, id: b.location_id }, permit: { ...old.permit, number: b.permit_number }, amenities: b.amenities, images: b.images.map((i) => ({ url: i.path, is_main: i.is_main })),
+    updated_at: new Date(clock.getTime()).toISOString(),
+  };
+  for (const k of forgets) next[k] = [];
+  stored.set(String(bayutId), next);
+  return { ok: true, data: null };
+};
+const edit = async (unit, fields) => lib.updateUnit(SFS, { employeeId: RIDA }, EVERYONE, unit, fields);
+const bringIn = async (...ls) => {
+  client.update = plainUpdate;
+  updateAnswer = null;
+  forgets = [];
+  sentBodies.length = 0;
+  for (const l of ls) stored.set(String(l.id), l);
+  pages = [[listing(9001), ...ls]];
+  reset();
+  later(2);
+  await run();
+  reset();
+  return (await card(ls[0].id)).id;
+};
+const relist = () => (pages = [[listing(9001), ...[...stored.values()].filter((l) => pages[0].some((p) => p.id === l.id))]]);
+
+test("20. a price changed in Nexus reaches Bayut, with everything else of the listing sent back as it was", db, async () => {
+  const unit = await bringIn(full(9901));
+  const was = structuredClone(stored.get("9901"));
+  await edit(unit, { priceAed: 175000, notes: "ask the owner", title: "Listing 9901" });
+  assert.deepEqual((await card(9901)).bayut_import.edits.fields, ["priceAed"], "a note is Nexus's own, and an unchanged title is no change");
+  await sync.runBayutUnit(SFS, unit, { client, redis, now: () => clock });
+  assert.deepEqual(calls.filter((c) => /property|update|publish|create/.test(c)), ["property 9901", "update 9901", "property 9901"], "nothing is published: no credits");
+  assert.deepEqual(sentBodies[0], {
+    reference: "SFS-9901", user_id: 2886753, title: was.title, description: was.description, purpose: "sale", category: "villas", location_id: 14550, price: 175000, area: 412.47, bedrooms: -1, bathrooms: 2,
+    furnishing_status: "furnished", construction_status: "under-construction", permit_number: "71459901", sale_details: { financing_available: "yes", sale_type: "new" }, offplan_details: { sale_type: "new" },
+    amenities: [{ id: "99", value: "true" }, { id: "7", value: "1" }],
+    images: [{ path: "https://assets.bayut.com/listing-images/a", is_main: false }, { path: "https://assets.bayut.com/listing-images/b", is_main: true }],
+  });
+  const after = await card(9901);
+  assert.equal(after.bayut_import.edits, undefined);
+  assert.equal(after.bayut_import.beforeEdit.price, 150000, "Bayut's copy from before is kept");
+  relist();
+  reset();
+  later(2);
+  await run();
+  assert.deepEqual(writes(), [], "sent once");
+  assert.equal(Number((await card(9901)).price_aed), 175000);
+  assert.equal((await card(9901)).notes, "ask the owner");
+});
+
+test("21. words keep their paragraphs and Arabic stays; an unlinked agent, no price, or a detail Nexus cannot send back changes nothing", db, async () => {
+  const unit = await bringIn(full(9902));
+  await edit(unit, { description: "One <b> & two\n\nThree\nFour" });
+  await run();
+  assert.deepEqual(sentBodies[0].description, { en: "<p>One &lt;b&gt; &amp; two</p><p>Three<br>Four</p>", ar: "<p>شقة</p>" });
+  relist();
+  later(2);
+  await run();
+  assert.equal((await card(9902)).description, "One <b> & two\n\nThree\nFour", "read back as it was typed");
+  const says = async (fields, words) => {
+    sentBodies.length = 0;
+    await edit(unit, fields);
+    reset();
+    later(2);
+    await run();
+    assert.equal(sentBodies.length, 0);
+    assert.match((await card(9902)).bayut_import.editProblem.message, words);
+    reset();
+    later(2);
+    await run();
+    assert.ok(!calls.includes("property 9902"), "waits for the next edit");
+  };
+  await says({ priceAed: null }, /needs a price/);
+  stored.set("9902", { ...stored.get("9902"), completion_date: "2028-11-30" });
+  await says({ priceAed: 160000 }, /cannot send back \(completion date\)/);
+  const view = await lib.bayutImportCard(SFS, EVERYONE, unit);
+  assert.match(view.bayutImport.editProblem.message, /completion date/);
+  assert.equal(view.bayutImport.beforeEdit, undefined, "the kept copy stays in the database");
+});
+
+test("22. Bayut's own change does not undo an edit still on its way; a refusal is said; no answer is asked again", db, async () => {
+  const unit = await bringIn(full(9903));
+  updateAnswer = { ok: false, kind: "unreachable", message: "HTTP 502" };
+  await edit(unit, { priceAed: 199000 });
+  stored.set("9903", { ...stored.get("9903"), bathrooms: 4, price: 151000, updated_at: "2026-12-20T10:00:00Z" });
+  relist();
+  await run();
+  let c = await card(9903);
+  assert.deepEqual([Number(c.price_aed), c.bathrooms, c.bayut_import.edits.fields], [199000, 4, ["priceAed"]]);
+  updateAnswer = { ok: false, kind: "refused", message: "The price is not valid." };
+  reset();
+  later(2);
+  await run();
+  assert.equal((await card(9903)).bayut_import.editProblem.message, "The price is not valid.");
+  updateAnswer = null;
+  reset();
+  await edit(unit, { priceAed: 198000, propertyType: "townhouse" });
+  await run();
+  c = await card(9903);
+  assert.equal(stored.get("9903").price, 198000);
+  assert.equal(stored.get("9903").bathrooms, 4, "Bayut's newer change is kept");
+  assert.match(c.bayut_import.editProblem.message, /property type cannot be changed on Bayut\. Everything else was updated/);
+});
+
+test("23. when Bayut loses something of an edited listing it is said, and nothing more is sent", db, async () => {
+  const unit = await bringIn(full(9904));
+  forgets = ["amenities"];
+  await edit(unit, { priceAed: 180000 });
+  await run();
+  const c = await card(9904);
+  assert.match(c.bayut_import.editProblem.message, /did not keep: amenities/);
+  assert.equal(c.bayut_import.beforeEdit.amenities.length, 2);
+  reset();
+  later(60);
+  await run();
+  assert.deepEqual(writes(), []);
+});
+
+test("24. a rental keeps its terms, and a closed card's edit is never sent", db, async () => {
+  const rent = full(9905, {
+    purpose: { en: "For Rent" }, sale_details: undefined, offplan_details: { sale_type: null }, completion_status: "completed",
+    rental_details: { rent_frequency: "yearly", occupancy_status: "vacant", minimum_contract_period: "12", vacating_notice_period: null, number_of_cheques: null },
+  });
+  const unit = await bringIn(rent);
+  await edit(unit, { priceAed: 90000 });
+  await run();
+  assert.deepEqual(sentBodies[0].rental_details, { rent_frequency: "yearly", occupancy_status: "vacant", minimum_contract_period: 12 });
+  assert.equal(sentBodies[0].offplan_details, undefined);
+  assert.equal((await card(9905)).bayut_import.editProblem, undefined);
+  await edit(unit, { priceAed: 91000 });
+  await lib.closeUnit(SFS, { employeeId: RIDA }, EVERYONE, unit, "let", null);
+  sentBodies.length = 0;
+  reset();
+  await sync.runBayutUnit(SFS, unit, { client, redis, now: () => clock });
+  assert.deepEqual([sentBodies.length, writes()], [0, ["remove 9905 bayut,dubizzle"]]);
+});

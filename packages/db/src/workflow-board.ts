@@ -1,4 +1,5 @@
 import {
+  BAYUT_EDIT_FIELDS,
   closeProblem,
   moveProblem,
   PF_LISTING_CALLS_READY,
@@ -322,7 +323,8 @@ function importView(v: unknown): BoardUnit["bayutImport"] {
   const b = v as Record<string, unknown>;
   const portals = (b.portals ?? {}) as Record<string, unknown>;
   const state = (s: unknown) => (typeof s === "string" ? s : null);
-  const problem = b.takeOffProblem && typeof b.takeOffProblem === "object" ? (b.takeOffProblem as Record<string, unknown>) : null;
+  const obj = (x: unknown) => (x && typeof x === "object" ? (x as Record<string, unknown>) : null);
+  const [problem, edits, editProblem] = [obj(b.takeOffProblem), obj(b.edits), obj(b.editProblem)];
   return {
     bayutId: String(b.bayutId),
     bayutReference: str(b.bayutReference),
@@ -335,6 +337,8 @@ function importView(v: unknown): BoardUnit["bayutImport"] {
     // Only when there: what the card says after a take-off or a close (28 Dec 2026).
     ...(typeof b.takenOffAt === "string" ? { takenOffAt: b.takenOffAt } : {}),
     ...(b.closeTakesOff === true ? { closeTakesOff: true } : {}),
+    ...(edits && Array.isArray(edits.fields) ? { edits: { fields: edits.fields.map(String), at: String(edits.at) } } : {}),
+    ...(editProblem && typeof editProblem.message === "string" ? { editProblem: { message: editProblem.message, at: String(editProblem.at) } } : {}),
     ...(problem && typeof problem.message === "string" ? { takeOffProblem: { message: problem.message, at: String(problem.at) } } : {}),
   };
 }
@@ -817,6 +821,8 @@ export async function listUnitNow(
 }
 
 /** Saves the fields given (the Bayut location among them); the step and the purpose change only by moving. */
+const sameValue = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? "").trim();
+
 export async function updateUnit(
   organizationId: string,
   actor: Actor,
@@ -837,6 +843,15 @@ export async function updateUnit(
     if (fields.agentEmployeeId && !(await isStaff(organizationId, fields.agentEmployeeId))) return { refused: NOT_STAFF };
     const { sql, args } = setClause(fields, UPDATE_COLUMNS, 5);
     const [employeeId, adminId] = actorIds(actor);
+    // A card brought in from Bayut (28 Dec 2026): what a person changed of the listing is marked, and the sync sends it.
+    const was = current as unknown as Record<string, unknown>;
+    const now = fields as Record<string, unknown>;
+    const edited = current.bayutImport && !current.bayutImport.gone ? BAYUT_EDIT_FIELDS.filter((k) => now[k] !== undefined && !sameValue(now[k], k === "agentEmployeeId" ? current.agent?.id : k === "bayutLocationId" ? current.bayutLocation?.id : was[k])) : [];
+    if (edited.length) {
+      args.push(edited);
+      sql.push(`bayut_import = (bayut_import - 'editProblem') || jsonb_build_object('edits', jsonb_build_object('at', to_jsonb(clock_timestamp()), 'fields',
+        (select jsonb_agg(distinct x) from (select jsonb_array_elements_text(coalesce(bayut_import->'edits'->'fields', '[]'::jsonb)) as x union select unnest($${4 + args.length}::text[])) f)))`);
+    }
     await getPool().query(
       `update property_units set ${[...sql, "updated_by_employee_id = $3", "updated_by_admin_id = $4", "updated_at = now()"].join(", ")}
         where organization_id = $1 and id = $2`,

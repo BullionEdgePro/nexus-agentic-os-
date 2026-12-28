@@ -57,6 +57,10 @@ export type BayutImportView = BayutImportBox & {
   closeTakesOff?: boolean;
   /** Bayut's refusal of that take-off, and when: asked again later. */
   takeOffProblem?: { message: string; at: string } | null;
+  /** What a person changed in Nexus that Bayut does not have yet (28 Dec 2026), and when. */
+  edits?: { fields: string[]; at: string } | null;
+  /** Why that change is not on Bayut; the next edit asks again. */
+  editProblem?: { message: string; at: string } | null;
 };
 
 export type BayutImportFields = {

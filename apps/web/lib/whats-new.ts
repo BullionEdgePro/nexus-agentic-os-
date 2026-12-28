@@ -25,6 +25,7 @@ export const RELEASES: Release[] = [
       "An Excel or CSV file is read into a list you can search. The file itself is kept too, ready to download.",
       "Closing a property (let, sold or withdrawn) now takes it off Bayut and dubizzle by itself, within a few minutes. Keep the card open if the listing should stay on Bayut.",
       "If Bayut does not take it off, the card says why, and Nexus keeps trying.",
+      "Changing a listing that came from Bayut (price, title, description, size, beds, baths, furnishing, permit, location or agent) now changes it on Bayut and dubizzle too.",
       "A changed property type no longer blocks other changes: the price, title and photos still reach Bayut.",
       "A listing that was deleted on Bayut can be ticked again and is listed as new.",
     ],
