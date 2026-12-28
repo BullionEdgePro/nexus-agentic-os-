@@ -81,10 +81,13 @@ export function bayutEditBody(raw: unknown, fields: readonly string[], v: BayutE
   if (!purpose || !category || !location || !user || !images.length || images.length !== (raw.images as unknown[]).length || !title.en || !description.en || !raw.reference || price === null || area === null) {
     return { problem: "Bayut's copy of the listing is missing something its update needs, so nothing was changed there." };
   }
-  // Bayut's answer gives it under offplan_details; its update takes it under sale_details, so either place is read.
-  const sale = [raw.offplan_details, raw.sale_details].flatMap((d) => (isObj(d) && typeof d.sale_type === "string" && d.sale_type ? [d.sale_type] : []))[0] ?? null;
+  // New or resale is never sent: "Off-plan sale type cannot be set for Dubai properties. Sale type is determined
+  // automatically by the permit validation process." (Bayut's 422, trial of 28 Dec 2026.) It is checked after.
+  const { sale_type: _permits, ...saleDetails } = kept(raw.sale_details);
   const rental = kept(raw.rental_details);
   for (const k of ["minimum_contract_period", "vacating_notice_period", "maintenance_fee"]) if (k in rental && num(rental[k]) !== null) rental[k] = num(rental[k]);
+  // Bayut answers 0 for a period never given, and refuses 0 back ("must be at least 1 month", the same trial).
+  for (const k of ["minimum_contract_period", "vacating_notice_period"]) if (rental[k] === 0) delete rental[k];
   const permit = isObj(raw.permit) ? raw.permit.number : null;
   const body: Json = {
     reference: raw.reference,
@@ -102,9 +105,7 @@ export function bayutEditBody(raw: unknown, fields: readonly string[], v: BayutE
     ...(empty(raw.completion_status) ? {} : { construction_status: raw.completion_status }),
     ...(empty(permit) ? {} : { permit_number: String(permit) }),
     ...(purpose === "rent" ? { rental_details: { rent_frequency: "yearly", ...rental } } : {}),
-    // In Dubai new or resale is a sale detail; Bayut's update also marks offplan_details required.
-    ...(purpose === "sale" && (sale || !empty(raw.sale_details)) ? { sale_details: { ...kept(raw.sale_details), ...(sale ? { sale_type: sale } : {}) } } : {}),
-    ...(sale ? { offplan_details: { sale_type: sale } } : {}),
+    ...(purpose === "sale" && Object.keys(saleDetails).length ? { sale_details: saleDetails } : {}),
     ...(Array.isArray(raw.amenities) && raw.amenities.length ? { amenities: raw.amenities.filter(isObj).map((a) => ({ id: String(a.id), value: String(a.value ?? "true") })) } : {}),
     images,
   };
@@ -158,16 +159,18 @@ export function bayutEditBody(raw: unknown, fields: readonly string[], v: BayutE
 }
 
 /** After an update: what Bayut's copy no longer holds as it was sent, in words. Empty: all of it is there. */
-export function bayutEditLost(sent: Record<string, unknown>, after: unknown): string[] {
+export function bayutEditLost(sent: Record<string, unknown>, after: unknown, before: unknown): string[] {
   const again = bayutEditBody(after, [], { title: null, description: null, titleAr: null, descriptionAr: null, priceAed: null, bedrooms: null, bathrooms: null, sizeSqft: null, furnishing: null, permitNumber: null, bayutLocationId: null, bayutUserId: null });
   if ("problem" in again) return ["the whole listing could not be read back"];
   const got = again.body;
   const words: Record<string, string> = {
     title: "title", description: "description", price: "price", area: "size", bedrooms: "bedrooms", bathrooms: "bathrooms", furnishing_status: "furnishing", construction_status: "ready or off-plan",
-    permit_number: "permit number", location_id: "location", user_id: "agent", category: "property type", purpose: "sale or rent", rental_details: "rental details", sale_details: "sale details", offplan_details: "new or resale",
+    permit_number: "permit number", location_id: "location", user_id: "agent", category: "property type", purpose: "sale or rent", rental_details: "rental details", sale_details: "sale details",
   };
   const text = (x: unknown) => (isObj(x) ? Object.entries(x).map(([k, y]) => `${k}:${plainText(String(y)) ?? ""}`).sort().join("|") : String(x ?? ""));
   const lost = Object.entries(words).flatMap(([k, w]) => (text(sent[k]) === text(got[k]) ? [] : [w]));
+  const saleType = (r: unknown) => (isObj(r) && isObj(r.offplan_details) && r.offplan_details.sale_type) || null;
+  if (saleType(before) !== saleType(after)) lost.push("new or resale");
   // Bayut keeps its own copy of a photo, so its address may change: how many, and the main one, are what matter.
   const photos = (b: Json) => (b.images as Json[]).length;
   if (photos(got) !== photos(sent)) lost.push("photos");

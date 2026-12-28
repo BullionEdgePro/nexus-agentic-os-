@@ -628,10 +628,13 @@ const plainUpdate = async (token, bayutId, b) => {
   calls.push(`update ${bayutId}`);
   sentBodies.push(b);
   if (updateAnswer) return updateAnswer;
+  // As Bayut answered on 28 Dec 2026.
+  if (b.offplan_details || b.sale_details?.sale_type) return { ok: false, kind: "refused", message: "Off-plan sale type cannot be set for Dubai properties." };
+  if (b.rental_details?.vacating_notice_period === 0) return { ok: false, kind: "refused", message: "Vacating notice period must be at least 1 month." };
   const old = stored.get(String(bayutId));
   const next = {
     ...old, title: b.title, description: b.description, price: b.price, area: b.area, bedrooms: b.bedrooms ?? null, bathrooms: b.bathrooms ?? null, furnishing_status: b.furnishing_status ?? null,
-    completion_status: b.construction_status, offplan_details: b.offplan_details, sale_details: b.sale_details, rental_details: b.rental_details, user_detail: { id: b.user_id },
+    completion_status: b.construction_status, sale_details: b.sale_details, rental_details: b.rental_details, user_detail: { id: b.user_id },
     location: { ...old.location, id: b.location_id }, permit: { ...old.permit, number: b.permit_number }, amenities: b.amenities, images: b.images.map((i) => ({ url: i.path, is_main: i.is_main })),
     updated_at: new Date(clock.getTime()).toISOString(),
   };
@@ -664,7 +667,7 @@ test("20. a price changed in Nexus reaches Bayut, with everything else of the li
   assert.deepEqual(calls.filter((c) => /property|update|publish|create/.test(c)), ["property 9901", "update 9901", "property 9901"], "nothing is published: no credits");
   assert.deepEqual(sentBodies[0], {
     reference: "SFS-9901", user_id: 2886753, title: was.title, description: was.description, purpose: "sale", category: "villas", location_id: 14550, price: 175000, area: 412.47, bedrooms: -1, bathrooms: 2,
-    furnishing_status: "furnished", construction_status: "under-construction", permit_number: "71459901", sale_details: { financing_available: "yes", sale_type: "new" }, offplan_details: { sale_type: "new" },
+    furnishing_status: "furnished", construction_status: "under-construction", permit_number: "71459901", sale_details: { financing_available: "yes" },
     amenities: [{ id: "99", value: "true" }, { id: "7", value: "1" }],
     images: [{ path: "https://assets.bayut.com/listing-images/a", is_main: false }, { path: "https://assets.bayut.com/listing-images/b", is_main: true }],
   });
@@ -751,7 +754,7 @@ test("23. when Bayut loses something of an edited listing it is said, and nothin
 test("24. a rental keeps its terms, and a closed card's edit is never sent", db, async () => {
   const rent = full(9905, {
     purpose: { en: "For Rent" }, sale_details: undefined, offplan_details: { sale_type: null }, completion_status: "completed",
-    rental_details: { rent_frequency: "yearly", occupancy_status: "vacant", minimum_contract_period: "12", vacating_notice_period: null, number_of_cheques: null },
+    rental_details: { rent_frequency: "yearly", occupancy_status: "vacant", minimum_contract_period: "12", vacating_notice_period: 0, number_of_cheques: null },
   });
   const unit = await bringIn(rent);
   await edit(unit, { priceAed: 90000 });

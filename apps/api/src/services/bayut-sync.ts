@@ -465,7 +465,7 @@ async function sendEdits(run: Run, onlyUnit: string | null): Promise<void> {
         continue;
       }
       const after = await ask(run, (c, t) => c.property(t, bayutId));
-      const lost = after.ok ? bayutEditLost(made.body, after.data) : [];
+      const lost = after.ok ? bayutEditLost(made.body, after.data, before.data) : [];
       if (lost.length) {
         logger.error({ organizationId: run.organizationId, unitId, bayutId, lost }, "Bayut did not keep all of an edited listing — its copy from before is on the card");
         await done(`Bayut took the change but did not keep: ${lost.join(", ")}. Check the listing on Bayut.`);
