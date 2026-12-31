@@ -472,4 +472,11 @@ test("Bayut switched the account off: each listing says so, wanted or dropped by
   assert.equal(line("bayut", { state: "live" }, off), words);
   assert.equal(line("dubizzle", { wanted: false, state: "unpublished", message: "Bayut took it off on 30 Dec" }, off), words);
   assert.equal(line("bayut", { wanted: false }, off), "Off");
+  // Only what is true: never on Bayut yet, refused, off-market, or not ready.
+  assert.equal(line("bayut", { state: null }, off), "Bayut has switched off the company's account. This is sent when Bayut turns the account on.");
+  assert.match(line("bayut", { state: "refused", message: "Wrong permit" }, off), /^Bayut refused it/);
+  const dropped = { wanted: false, state: "unpublished", message: "Bayut took it off on 30 Dec" };
+  assert.equal(line("bayut", dropped, off, { pocket: { on: true, since: null, shares: [] } }), "Off");
+  assert.equal(line("bayut", dropped, off, { permitNumber: null }), "Off");
+  assert.match(line("bayut", {}, off, { permitNumber: null }), /^Off the portals/);
 });

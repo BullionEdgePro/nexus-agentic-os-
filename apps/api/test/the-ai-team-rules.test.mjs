@@ -336,6 +336,9 @@ test("Bayut sync answers for this business's own key: the job running for others
   assert.deepEqual([key("refused").state, key("unreachable").state], ["trouble", "trouble"]);
   assert.match(key("refused").why, /refused the key/);
   assert.match(key("unreachable").why, /could not reach/i);
+  assert.equal(key("account-off").state, "trouble");
+  assert.match(key("account-off").why, /switched off the company's account/);
+  assert.doesNotMatch(key("account-off").why, /key|new one/, "a new key would not help");
   assert.deepEqual([key("none").state, key("unchecked").state], ["waiting", "waiting"]);
   for (const k of ["refused", "unreachable", "none", "unchecked"]) assert.doesNotMatch(key(k).why, /It checked/, k);
 });

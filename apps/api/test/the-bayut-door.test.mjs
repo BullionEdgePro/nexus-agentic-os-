@@ -943,3 +943,30 @@ test("Portal settings lists the requests; an admin's yes links and brings the le
   assert.deepEqual(called("cancelBayutLinkRequest")[0], [SFS.id, "emp-bilal"]);
   assert.equal((await json(STAFF, "DELETE", "/portal-settings/bayut/requests/emp-bilal")).status, 403);
 });
+
+test("Check again and a new token leave account-off to the sync, which reads the listings first (31 Dec 2026)", async () => {
+  const off = "Bayut has switched off the account: Your account is downgraded or no longer exists.";
+  answers.bayutToken = { token: TOKEN, agencyId: 3 };
+  answers.bayutConnectionView = { ...SAVED, checkError: off };
+  mock.timers.tick(11_000);
+  assert.equal((await json(ADMIN, "POST", "/portal-settings/bayut/check", {})).status, 200);
+  assert.deepEqual(called("recordBayutCheck"), [[SFS.id, { checkError: off, agencyId: 3, agencyName: AGENCY_NAME }]]);
+  assert.equal(called("queueBayutCycle").length, 1, "the sync looks at once");
+
+  calls.length = 0;
+  mock.timers.tick(11_000);
+  assert.equal((await json(ADMIN, "PUT", "/portal-settings/bayut", { token: TOKEN })).status, 200);
+  assert.equal(called("saveBayutConnection")[0][1].checkError, off);
+
+  calls.length = 0;
+  mock.timers.tick(11_000);
+  answers.agencies = { ok: false, kind: "unreachable", message: "timeout" };
+  await json(ADMIN, "POST", "/portal-settings/bayut/check", {});
+  assert.equal(called("recordBayutCheck")[0][1].checkError, off);
+
+  calls.length = 0;
+  mock.timers.tick(11_000);
+  answers.agencies = { ok: false, kind: "token-refused", message: "expired" };
+  await json(ADMIN, "POST", "/portal-settings/bayut/check", {});
+  assert.equal(called("recordBayutCheck")[0][1].checkError, "Bayut refused the token: expired");
+});

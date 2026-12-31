@@ -673,3 +673,44 @@ test("18. a listing staff switched off themselves is still taken off when Bayut 
   assert.deepEqual(made().filter((w) => /^remove/.test(w)), ["remove BY-531 bayut,dubizzle"]);
   assert.equal((await row(unit(31), "bayut")).wanted, false);
 });
+
+test("19. only the listings being readable ends account-off: no other answer turns it into a state nobody asks again, or that writes first", db, async () => {
+  const good = () => ({ ok: true, data: [{ id: 101, parentId: null, name: "SFS Real Estate - Sandbox" }] });
+  await lib.recordBayutCheck(SFS, { checkError: `Bayut has switched off the account: ${OFF_WORDS}`, agencyId: null, agencyName: null });
+  for (const [what, agencies, list] of [
+    ["the list refused in other words", good, () => ({ ok: false, kind: "refused", message: "This package is being renewed." })],
+    ["the list timing out", good, () => ({ ok: false, kind: "unreachable", message: "timeout" })],
+    ["the check timing out", () => ({ ok: false, kind: "unreachable", message: "HTTP 503" }), undefined],
+    ["the check refused, not the token", () => ({ ok: false, kind: "refused", message: "Try later." }), undefined],
+    ["no agency named", () => ({ ok: true, data: [] }), undefined],
+  ]) {
+    reset();
+    script.agencies = agencies;
+    if (list) script.list = list;
+    await run();
+    assert.equal(await board(), "account-off", what);
+    assert.equal(made().some((w) => /^(publish|remove|create|update)/.test(w)), false, what);
+  }
+  reset();
+  script.agencies = () => ({ ok: false, kind: "token-refused", message: "Unauthenticated." });
+  await run();
+  assert.equal(await board(), "token-refused", "a token Bayut really refuses is said as that");
+});
+
+test("20. a listing made a pocket listing while Bayut had it off is not switched back on: it comes off", db, async () => {
+  reset();
+  await lib.recordBayutCheck(SFS, { checkError: null, agencyId: 101, agencyName: "SFS Real Estate - Sandbox" });
+  await live(33, "BY-533");
+  await run();
+  bayutSays("BY-533", { bayut: "inactive", dubizzle: "inactive" });
+  await run();
+  assert.equal((await row(unit(33), "bayut")).remote_state, "unpublished");
+  await owner.query(`update property_units set pocket = true, pocket_since = now() where id = $1`, [unit(33)]);
+  bayutSays("BY-533", { bayut: "active", dubizzle: "active" });
+  calls.length = 0;
+  await run();
+  assert.equal((await row(unit(33), "bayut")).wanted, false);
+  await run();
+  assert.deepEqual(made().filter((w) => /^(remove|publish)/.test(w)), ["remove BY-533 bayut,dubizzle"]);
+  assert.equal((await row(unit(33), "bayut")).wanted, false);
+});

@@ -285,6 +285,7 @@ test("the Bayut key's own state, read without the key", db, async () => {
   assert.equal(await state(true, true, 7, null), "working");
   assert.equal(await state(true, true, 7, "Bayut refused the token: 401"), "refused");
   assert.equal(await state(true, true, 7, "Could not reach Bayut: timeout"), "unreachable");
+  assert.equal(await state(true, true, 7, "Bayut has switched off the account: Your account is downgraded or no longer exists."), "account-off");
   assert.equal(await state(true, false, null, null), "unchecked");
   assert.equal(await state(false, false, 7, null), "none");
 });

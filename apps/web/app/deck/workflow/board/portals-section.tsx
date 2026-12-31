@@ -141,6 +141,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const TAKEN_OFF = "Bayut took it off on ";
 const BAYUT_ACCOUNT_OFF_LINE =
   "Bayut has switched off the company's account, so this is not showing. It comes back by itself when Bayut turns the account on.";
+const BAYUT_ACCOUNT_OFF_WAITING = "Bayut has switched off the company's account. This is sent when Bayut turns the account on.";
 const BAYUT_CONNECTION_REMOVED = "Bayut connection removed — listings already on Bayut stay until removed in Profolio";
 
 /**
@@ -163,8 +164,13 @@ function bayutState(unit: BoardUnit, portal: BayutPortal, board: Board, timezone
   const awaited = bayutPublishAwaited(row);
   const onBayut = row.state === "live" || awaited;
   const bayutTookIt = !row.wanted && row.state === "unpublished" && !!row.message?.startsWith(TAKEN_OFF);
-  // The whole account is off (31 Dec 2026): ticking again would do nothing.
-  if (connection === "account-off" && (row.wanted || bayutTookIt)) return BAYUT_ACCOUNT_OFF_LINE;
+  // The whole account is off (31 Dec 2026): ticking again would do nothing. One that would not
+  // come back (off-market, not ready) is plainly off; a refused one keeps Bayut's reason.
+  if (connection === "account-off" && (row.wanted || bayutTookIt)) {
+    const ready = !unit.pocket?.on && portalReadiness(unit, board, portal).length === 0;
+    if (bayutTookIt) return ready ? BAYUT_ACCOUNT_OFF_LINE : "Off";
+    if (ready && row.state !== "refused") return onBayut ? BAYUT_ACCOUNT_OFF_LINE : BAYUT_ACCOUNT_OFF_WAITING;
+  }
   if (bayutTookIt) {
     return `Off — ${row.message}. Tick to publish again (uses credits).`;
   }

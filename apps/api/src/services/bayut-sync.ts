@@ -259,14 +259,21 @@ async function checkAgain(organizationId: string, opts: Options, accountOff: boo
   if (!held || held.agencyId === null) return;
   const budget = opts.budget ?? bayutBudget({ redis: opts.redis, now: opts.now });
   if ((await budget.paused(organizationId)) || !(await budget.take(organizationId, 1))) return;
-  let answer: Parameters<typeof bayutCheckOf>[0] = await opts.client.agencies(held.token);
-  if (accountOff && answer.ok) {
-    if (!(await budget.take(organizationId, 1))) return;
-    const list = await opts.client.list(held.token, held.agencyId, 1);
-    if (!list.ok) answer = list;
-  }
+  const answer = await opts.client.agencies(held.token);
   if (!answer.ok && answer.kind === "rate-limited") await budget.pause(organizationId, answer.retryAfter ?? DEFAULT_RETRY_AFTER);
   const check = bayutCheckOf(answer, held.token);
+  if (accountOff) {
+    // Still off, or not known: what is recorded stays, so the next cycle asks again and reads first.
+    if (check.checkError !== null && (answer.ok || answer.kind !== "token-refused")) return;
+    if (check.checkError === null) {
+      if (!(await budget.take(organizationId, 1))) return;
+      const list = await opts.client.list(held.token, held.agencyId, 1);
+      if (!list.ok) {
+        if (list.kind === "rate-limited") await budget.pause(organizationId, list.retryAfter ?? DEFAULT_RETRY_AFTER);
+        return;
+      }
+    }
+  }
   const { accountChanged } = await recordBayutCheck(organizationId, check);
   if (accountChanged) {
     try {

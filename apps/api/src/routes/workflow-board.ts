@@ -99,7 +99,7 @@ import {
   PORTAL_PHOTO_TOO_SMALL,
 } from "@nexus/shared";
 import { bayutClient, type BayutAnswer } from "../lib/bayut.js";
-import { bayutCheckOf, bayutUsersKey, type BayutCheck } from "../lib/bayut-check.js";
+import { bayutCheckOf, bayutUsersKey, stillAccountOff, type BayutCheck } from "../lib/bayut-check.js";
 import { bayutPaused, bayutRedis, pauseBayut, takeBayutCalls } from "../lib/bayut-budget.js";
 import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE, readBoardPhoto } from "../lib/board-photo-upload.js";
 import { jpegSize } from "../lib/jpeg-size.js";
@@ -1013,7 +1013,7 @@ async function checkAndRecord(
 ): Promise<boolean> {
   const check = await checkBayut(token);
   const users = check.agencyId === null ? null : await bayutClient.users(token, check.agencyId);
-  const { accountChanged } = await record(check);
+  const { accountChanged } = await record(stillAccountOff((await bayutConnectionView(organizationId)).checkError, check));
   if (users?.ok) {
     await keepBayutUsers(organizationId, users.data);
     await autoLinkBayutAgents(organizationId, users.data);

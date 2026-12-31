@@ -515,8 +515,8 @@ export async function bayutTakenOff(organizationId: string, agencyId: number, un
  * Bayut shows live again a portal it had taken down itself (`bayutTakenOff`) —
  * its account was off for a while, say: the switch goes back on (31 Dec 2026),
  * or the sync's own rule would take the listing off again. Only when nobody
- * touched the switch since, and the card is open: one a person switched off or
- * closed still comes off. False when it is not such a row.
+ * touched the switch since, and the card is open and not a pocket listing: one a
+ * person switched off, closed or made private still comes off. False when it is not such a row.
  */
 export async function bayutBackOn(organizationId: string, agencyId: number, unitId: string, portal: BayutPortal): Promise<boolean> {
   return withTenant(organizationId, async () => {
@@ -524,7 +524,8 @@ export async function bayutBackOn(organizationId: string, agencyId: number, unit
       `update unit_portals up
           set wanted = true, changed_at = now(), remote_state = 'live', remote_message = null, synced_at = now()
          from property_units u
-        where up.organization_id = $1 and up.unit_id = $2 and up.portal = $3 and u.id = up.unit_id and u.closed_at is null
+        where up.organization_id = $1 and up.unit_id = $2 and up.portal = $3 and u.id = up.unit_id
+          and u.closed_at is null and not u.pocket
           and not up.wanted and up.changed_by_employee_id is null and up.changed_by_admin_id is null
           and up.remote_state = 'unpublished' and up.remote_message like 'Bayut took it off on %'
           and ${ON_THE_RUNS_ACCOUNT("$4::integer")}`,

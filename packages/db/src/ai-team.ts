@@ -6,6 +6,7 @@ import {
   checkProblem,
   type AiAgentKey,
   type AiHelper,
+  BAYUT_ACCOUNT_OFF,
   type AiTeamBayutKey,
   type AiTeamBeat,
   type AiTeamCheck,
@@ -268,11 +269,12 @@ export async function aiTeamCounts(organizationId: string, now: Date = new Date(
       await db.query<{ key: AiTeamBayutKey }>(
         `select case when bayut_token_sealed is null then 'none'
                      when bayut_check_error like 'Could not reach Bayut%' then 'unreachable'
+                     when bayut_check_error like $2 || '%' then 'account-off'
                      when bayut_check_error is not null then 'refused'
                      when bayut_checked_at is null or bayut_agency_id is null then 'unchecked'
                      else 'working' end as key
            from portal_settings where organization_id = $1`,
-        [organizationId]
+        [organizationId, BAYUT_ACCOUNT_OFF]
       )
     ).rows[0]?.key ?? "none";
 

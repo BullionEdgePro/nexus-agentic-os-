@@ -60,7 +60,7 @@ export type AiTeamCheck = {
   ms: number | null; until: string | null; score: number | null; problem: string | null;
 };
 /** This business's own Bayut key. The sync runs for every business, so its heartbeat says nothing about one. */
-export type AiTeamBayutKey = "none" | "unchecked" | "working" | "unreachable" | "refused";
+export type AiTeamBayutKey = "none" | "unchecked" | "working" | "unreachable" | "account-off" | "refused";
 
 /** What the database read brings, for ONE business. */
 export type AiTeamCounts = {
@@ -523,6 +523,7 @@ function verdict(key: AiAgentKey, c: AiTeamCounts): Verdict {
     case "bayut": {
       if (c.bayutKey === "none") return { state: "waiting", why: "No Bayut key is saved, so nothing comes in. Add it in Portal settings on the Workflow board." };
       if (c.bayutKey === "unchecked") return { state: "waiting", why: "The Bayut key has not been checked yet. Check it in Portal settings on the Workflow board." };
+      if (c.bayutKey === "account-off") return { state: "trouble", why: "Bayut has switched off the company's account, so nothing comes in. An admin needs to contact Bayut. It tries again by itself." };
       if (c.bayutKey === "refused") return { state: "trouble", why: "Bayut refused the key, so nothing comes in. Put in a new one in Portal settings on the Workflow board." };
       const stopped = clock("bayut-sync", c);
       if (stopped) return stopped;
