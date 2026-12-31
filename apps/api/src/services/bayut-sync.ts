@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  BAYUT_ACCOUNT_OFF,
+  saysBayutAccountOff,
   BAYUT_PORTALS,
   bayutEditBody,
   bayutEditLost,
@@ -26,6 +28,7 @@ import {
   bayutListingGone,
   bayutListings,
   bayutPublishAsked,
+  bayutBackOn,
   bayutTakenOff,
   bayutToken,
   bayutUnitsHeld,
@@ -194,6 +197,8 @@ const why = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** Bayut refused the token: the business stops, and its settings say so. */
 class TokenRefused extends Error {}
+/** Bayut switched the whole account off (31 Dec 2026): the business stops the same way, and is asked again each cycle. */
+class AccountOff extends TokenRefused {}
 /** The call budget is spent, or Bayut asked Nexus to wait: the business stops for this run. */
 class Stop extends Error {}
 /** A write landed nowhere: the business is no longer on the run's Bayut account. The run stops, writing nothing more. */
@@ -209,9 +214,11 @@ class Stale extends Stop {
  */
 export async function runBayutCycle(opts: Options): Promise<{ businesses: number; steps: number; failed: number }> {
   const result = { businesses: 0, steps: 0, failed: 0 };
-  for (const { organizationId } of await bayutBusinessesToCheckAgain()) {
+  const wasOff = new Set<string>();
+  for (const { organizationId, accountOff } of await bayutBusinessesToCheckAgain()) {
+    if (accountOff) wasOff.add(organizationId);
     try {
-      await checkAgain(organizationId, opts);
+      await checkAgain(organizationId, opts, accountOff);
     } catch (err) {
       logger.warn({ organizationId, err: why(err) }, "Could not check the Bayut token again — tried again next cycle");
     }
@@ -219,7 +226,7 @@ export async function runBayutCycle(opts: Options): Promise<{ businesses: number
   for (const business of await bayutBusinesses()) {
     result.businesses += 1;
     try {
-      const done = await syncBusiness(business, opts, null);
+      const done = await syncBusiness(business, opts, null, wasOff.has(business.organizationId));
       result.steps += done.steps;
       result.failed += done.failed;
     } catch (err) {
@@ -244,14 +251,20 @@ export async function runBayutUnit(organizationId: string, unitId: string, opts:
  * A token whose last check could not reach Bayut, checked again by the sync:
  * one `GET /agencies`, inside the call budget, recorded as Check again records
  * it (another account turns the switches off). The Bayut users are not read
- * again; another account forgets the old account's, as Check again does.
+ * again; another account forgets the old account's, as Check again does. An
+ * account Bayut had switched off is back only when its listings can be read.
  */
-async function checkAgain(organizationId: string, opts: Options): Promise<void> {
+async function checkAgain(organizationId: string, opts: Options, accountOff: boolean): Promise<void> {
   const held = await bayutToken(organizationId);
   if (!held || held.agencyId === null) return;
   const budget = opts.budget ?? bayutBudget({ redis: opts.redis, now: opts.now });
   if ((await budget.paused(organizationId)) || !(await budget.take(organizationId, 1))) return;
-  const answer = await opts.client.agencies(held.token);
+  let answer: Parameters<typeof bayutCheckOf>[0] = await opts.client.agencies(held.token);
+  if (accountOff && answer.ok) {
+    if (!(await budget.take(organizationId, 1))) return;
+    const list = await opts.client.list(held.token, held.agencyId, 1);
+    if (!list.ok) answer = list;
+  }
   if (!answer.ok && answer.kind === "rate-limited") await budget.pause(organizationId, answer.retryAfter ?? DEFAULT_RETRY_AFTER);
   const check = bayutCheckOf(answer, held.token);
   const { accountChanged } = await recordBayutCheck(organizationId, check);
@@ -268,7 +281,9 @@ async function checkAgain(organizationId: string, opts: Options): Promise<void> 
 async function syncBusiness(
   business: { organizationId: string; timezone: string },
   opts: Options,
-  onlyUnit: string | null
+  onlyUnit: string | null,
+  /** The account is just back on: what Bayut holds is read before anything is sent or taken off. */
+  readFirst = false
 ): Promise<{ steps: number; failed: number }> {
   const { organizationId, timezone } = business;
   const held = await bayutToken(organizationId);
@@ -293,7 +308,7 @@ async function syncBusiness(
     done: { steps: 0, failed: 0 },
   };
   try {
-    await takeOffClosed(run, onlyUnit);
+    if (!readFirst) await takeOffClosed(run, onlyUnit);
     const units: Unit[] = (await bayutUnitsToSync(organizationId))
       .filter((u) => !onlyUnit || u.unitId === onlyUnit)
       .map((u) => ({ unitId: u.unitId, held: structuredClone(u.remote), stopped: false }));
@@ -301,10 +316,12 @@ async function syncBusiness(
     let wanted = new Map<string, Wanted>();
     if (units.length > 0) {
       wanted = new Map((await bayutListings(organizationId, todayIn(timezone, now), photoUrl)).map((w) => [w.listing.reference, w]));
-      await removals(run, units, wanted);
-      await sends(run, units, wanted);
+      if (!readFirst) {
+        await removals(run, units, wanted);
+        await sends(run, units, wanted);
+      }
     }
-    await sendEdits(run, onlyUnit);
+    if (!readFirst) await sendEdits(run, onlyUnit);
     if (onlyUnit) return run.done;
     // Read again after the sends: every unit Nexus holds a ref for, as now written.
     const onBayut: Unit[] = (await bayutUnitsHeld(organizationId)).map((u) => ({
@@ -325,10 +342,16 @@ async function syncBusiness(
   } catch (err) {
     if (err instanceof TokenRefused) {
       // Only on the token the run used: one an admin saved meanwhile has its own check.
+      const off = err instanceof AccountOff;
       if ((await bayutToken(organizationId))?.token === held.token) {
-        await recordBayutCheck(organizationId, { checkError: `Bayut refused the token: ${err.message}`, agencyId: null, agencyName: null });
+        await recordBayutCheck(organizationId, {
+          checkError: `${off ? BAYUT_ACCOUNT_OFF : "Bayut refused the token"}: ${err.message}`,
+          agencyId: null,
+          agencyName: null,
+        });
       }
-      logger.warn({ organizationId }, "Bayut refused the token — this business's sync stops until an admin checks it");
+      if (off) logger.error({ organizationId, message: err.message }, "Bayut has switched off this business's account — nothing reaches Bayut; asked again each cycle");
+      else logger.warn({ organizationId }, "Bayut refused the token — this business's sync stops until an admin checks it");
     } else if (err instanceof Stop) {
       logger.info({ organizationId, why: err.message }, "Bayut sync stopped for this business — the next run goes on");
     } else {
@@ -352,6 +375,7 @@ async function ask<T>(
   await sending?.();
   const answer = await call(run.client, run.token);
   if (answer.ok) return answer;
+  if (saysBayutAccountOff(answer.message)) throw new AccountOff(answer.message);
   if (answer.kind === "token-refused") throw new TokenRefused(answer.message);
   if (answer.kind === "rate-limited") {
     await run.budget.pause(run.organizationId, answer.retryAfter ?? DEFAULT_RETRY_AFTER);
@@ -766,6 +790,11 @@ async function readState(run: Run, unit: Unit, p: BayutPortal, theirs: string, s
   const words = state === "live" || state === "pending" ? {} : { message: null };
   if (theirs === "active") {
     run.active.add(at(unit, p));
+    // Bayut had taken it down itself and shows it again: the switch goes back on (31 Dec 2026).
+    if (state === "unpublished" && (await bayutBackOn(run.organizationId, run.agencyId, unit.unitId, p))) {
+      unit.held.portals[p] = { state: "live", publishedAt };
+      return;
+    }
     await record(run, unit, p, { state: "live", ...words });
     return;
   }

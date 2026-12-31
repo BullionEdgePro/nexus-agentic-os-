@@ -371,3 +371,11 @@ test("the connection line shows the last time Bayut answered: a later good read 
   const failed = { ...SETTINGS, bayut: { ...SETTINGS.bayut, checkError: "Bayut said the token is not valid." } };
   assert.match(connectionLine(failed, TZ), /last check did not pass/, "a failed check is still said, whatever was read before");
 });
+
+test("Bayut switched the account off: staff and admin get the same plain words, not Bayut's or the token's (31 Dec 2026)", () => {
+  const off = { ...SETTINGS, bayut: { ...SETTINGS.bayut, checkError: "Bayut has switched off the account: Your account is downgraded or no longer exists." } };
+  for (const admin of [true, false]) {
+    assert.match(connectionLine(off, TZ, admin), /^Bayut has switched off the company's account, so nothing is showing/);
+    assert.doesNotMatch(connectionLine(off, TZ, admin), /token|downgraded/);
+  }
+});

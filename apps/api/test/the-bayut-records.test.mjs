@@ -595,7 +595,9 @@ test("19. the businesses to check again: Bayut could not be reached, the account
   await lib.recordBayutCheck(ASLEEP, failed("Could not reach Bayut: HTTP 503"));
   assert.deepEqual((await ids()).filter((x) => [SFS, OTHER, ASLEEP].includes(x)), [SFS], "an inactive business is not checked");
   const sfs = (await lib.bayutBusinessesToCheckAgain()).find((b) => b.organizationId === SFS);
-  assert.deepEqual(sfs, { organizationId: SFS, timezone: TZ });
+  assert.deepEqual(sfs, { organizationId: SFS, timezone: TZ, accountOff: false });
+  await lib.recordBayutCheck(SFS, failed("Bayut has switched off the account: Your account is downgraded or no longer exists."));
+  assert.equal((await lib.bayutBusinessesToCheckAgain()).find((b) => b.organizationId === SFS)?.accountOff, true, "an account Bayut switched off is asked again by itself");
   await lib.recordBayutCheck(SFS, failed("Bayut refused the token: Unauthenticated."));
   assert.ok(!(await ids()).includes(SFS), "a refused token is never checked again by itself");
   await lib.recordBayutCheck(SFS, failed("Could not reach Bayut: HTTP 503"));

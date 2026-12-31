@@ -1,4 +1,4 @@
-import { BAYUT_PORTALS, bayutProblems, type BayutPortal, type BayutRemote, type BayutState, type PortalListing } from "@nexus/shared";
+import { BAYUT_ACCOUNT_OFF, BAYUT_PORTALS, bayutProblems, type BayutPortal, type BayutRemote, type BayutState, type PortalListing } from "@nexus/shared";
 import { getPool, withAllTenants, withTenant } from "./client.js";
 import { publishedListings } from "./portal-listings.js";
 import { openToken, sealToken } from "./token-crypto.js";
@@ -200,22 +200,24 @@ export async function bayutBusinesses(): Promise<{ organizationId: string; timez
 
 /**
  * Active businesses whose last check could not reach Bayut — the API's own
- * words, "Could not reach Bayut: …", as the board's check-failed — and whose
+ * words, "Could not reach Bayut: …", as the board's check-failed — or found the
+ * account switched off by Bayut (`accountOff`, 31 Dec 2026), and whose
  * Bayut agency is known (final review, 24 Nov 2026): the sync checks each again
  * at the start of a cycle, so a Bayut outage during Check again does not stop
  * every take-down until an admin checks once more. A refused token is never
  * checked again by itself.
  */
-export async function bayutBusinessesToCheckAgain(): Promise<{ organizationId: string; timezone: string }[]> {
+export async function bayutBusinessesToCheckAgain(): Promise<{ organizationId: string; timezone: string; accountOff: boolean }[]> {
   return withAllTenants("bayut sync: which businesses' tokens to check again", async () => {
-    const { rows } = await getPool().query<{ organization_id: string; timezone: string }>(
-      `select ps.organization_id, o.timezone
+    const { rows } = await getPool().query<{ organization_id: string; timezone: string; account_off: boolean }>(
+      `select ps.organization_id, o.timezone, ps.bayut_check_error like $1 || '%' as account_off
          from portal_settings ps join organizations o on o.id = ps.organization_id
         where o.is_active and ps.bayut_token_sealed is not null and ps.bayut_agency_id is not null
-          and ps.bayut_check_error like 'Could not reach Bayut%'
-        order by ps.organization_id`
+          and (ps.bayut_check_error like 'Could not reach Bayut%' or ps.bayut_check_error like $1 || '%')
+        order by ps.organization_id`,
+      [BAYUT_ACCOUNT_OFF]
     );
-    return rows.map((r) => ({ organizationId: String(r.organization_id), timezone: r.timezone }));
+    return rows.map((r) => ({ organizationId: String(r.organization_id), timezone: r.timezone, accountOff: r.account_off }));
   });
 }
 
@@ -504,6 +506,29 @@ export async function bayutTakenOff(organizationId: string, agencyId: number, un
               remote_state = 'unpublished', remote_message = $4, synced_at = now()
         where organization_id = $1 and unit_id = $2 and portal = $3 and ${ON_THE_RUNS_ACCOUNT("$5::integer")}`,
       [organizationId, unitId, portal, `Bayut took it off on ${on}`, agencyId]
+    );
+    return (rowCount ?? 0) > 0;
+  });
+}
+
+/**
+ * Bayut shows live again a portal it had taken down itself (`bayutTakenOff`) —
+ * its account was off for a while, say: the switch goes back on (31 Dec 2026),
+ * or the sync's own rule would take the listing off again. Only when nobody
+ * touched the switch since, and the card is open: one a person switched off or
+ * closed still comes off. False when it is not such a row.
+ */
+export async function bayutBackOn(organizationId: string, agencyId: number, unitId: string, portal: BayutPortal): Promise<boolean> {
+  return withTenant(organizationId, async () => {
+    const { rowCount } = await getPool().query(
+      `update unit_portals up
+          set wanted = true, changed_at = now(), remote_state = 'live', remote_message = null, synced_at = now()
+         from property_units u
+        where up.organization_id = $1 and up.unit_id = $2 and up.portal = $3 and u.id = up.unit_id and u.closed_at is null
+          and not up.wanted and up.changed_by_employee_id is null and up.changed_by_admin_id is null
+          and up.remote_state = 'unpublished' and up.remote_message like 'Bayut took it off on %'
+          and ${ON_THE_RUNS_ACCOUNT("$4::integer")}`,
+      [organizationId, unitId, portal, agencyId]
     );
     return (rowCount ?? 0) > 0;
   });

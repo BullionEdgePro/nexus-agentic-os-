@@ -139,6 +139,8 @@ function propertyFinderState(row: BoardUnit["portals"]["property_finder"], board
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The sync's words when Bayut took a portal down and its switch was turned off (spec §9 rule 9). */
 const TAKEN_OFF = "Bayut took it off on ";
+const BAYUT_ACCOUNT_OFF_LINE =
+  "Bayut has switched off the company's account, so this is not showing. It comes back by itself when Bayut turns the account on.";
 const BAYUT_CONNECTION_REMOVED = "Bayut connection removed — listings already on Bayut stay until removed in Profolio";
 
 /**
@@ -160,7 +162,10 @@ function bayutState(unit: BoardUnit, portal: BayutPortal, board: Board, timezone
   const connection = board.bayutConnection ?? "none";
   const awaited = bayutPublishAwaited(row);
   const onBayut = row.state === "live" || awaited;
-  if (!row.wanted && row.state === "unpublished" && row.message?.startsWith(TAKEN_OFF)) {
+  const bayutTookIt = !row.wanted && row.state === "unpublished" && !!row.message?.startsWith(TAKEN_OFF);
+  // The whole account is off (31 Dec 2026): ticking again would do nothing.
+  if (connection === "account-off" && (row.wanted || bayutTookIt)) return BAYUT_ACCOUNT_OFF_LINE;
+  if (bayutTookIt) {
     return `Off — ${row.message}. Tick to publish again (uses credits).`;
   }
   if (!row.wanted && !onBayut && row.state !== "draft") return "Off";

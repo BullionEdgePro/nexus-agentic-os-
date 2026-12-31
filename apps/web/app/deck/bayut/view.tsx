@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Board, BusinessSlug, LiveListing } from "@nexus/shared";
+import { BAYUT_ACCOUNT_OFF, BAYUT_ACCOUNT_OFF_WARNING, type Board, type BusinessSlug, type LiveListing } from "@nexus/shared";
 import type { BayutStatusData } from "@/lib/api";
 import { bayutCounts, bayutRows, notLiveRows, type PropertiesTab } from "@/lib/workflow/bayut-listings";
 import { LiveListingsSection } from "./live-listings";
@@ -27,6 +27,7 @@ export function connectionLine(s: BayutStatusData, timezone: string, admin = tru
   if (!b.saved) {
     return admin ? "Bayut is not connected. Paste the API token in Portal settings on the Workflow board." : "Bayut is not connected yet. Ask an admin to connect Bayut.";
   }
+  if (b.checkError?.startsWith(BAYUT_ACCOUNT_OFF)) return BAYUT_ACCOUNT_OFF_WARNING;
   if (b.checkError) return `Bayut token saved, but the last check did not pass: ${b.checkError}`;
   const ending = admin ? `, token ending ${b.tokenEnding ?? "····"}` : "";
   // The last time Bayut answered (6 Dec 2026): the token check, or a later good read of the listings.

@@ -603,3 +603,73 @@ test("15. a token replaced by another account's in the middle of a run: nothing 
   assert.deepEqual(writes("sfs-real"), []);
   assert.deepEqual(writes("sfs"), []);
 });
+
+// --- 31 Dec 2026: Bayut switches the whole account off, and on again --------------------
+
+const OFF_WORDS = "Your account is downgraded or no longer exists.";
+const accountOff = () => ({ ok: false, kind: "refused", message: OFF_WORDS });
+const board = async () => (await lib.getBoard({ organizationId: SFS, timezone: "Asia/Dubai", viewer: { employeeId: null, seesAll: true } })).bayutConnection;
+const live = async (n, bayutId) => {
+  await ready(unit(n));
+  for (const p of ["bayut", "dubizzle"]) await heldOnBayut(SFS, unit(n), p, bayutId, "live", true);
+  store.set(bayutId, { who: "sfs", portals: { bayut: "active", dubizzle: "active" } });
+};
+
+test("16. Bayut switches the account off: it is recorded and said, nothing is written, and it is asked again by itself", db, async () => {
+  await owner.query(`delete from property_units where organization_id = $1`, [SFS]);
+  store.clear();
+  await lib.saveBayutConnection(SFS, { token: SFS_TOKEN, checkError: null, agencyId: 101, agencyName: "SFS Real Estate - Sandbox" });
+  await lib.linkBayutAgent(SFS, AISHA, { bayutUserId: 7, bayutUserName: "Aisha K" });
+  await live(31, "BY-531");
+  await live(32, "BY-532");
+  await run();
+  reset();
+  // Bayut drops every listing, then refuses the account (SFS, 30 Dec 2026).
+  for (const b of ["BY-531", "BY-532"]) bayutSays(b, { bayut: "inactive", dubizzle: "inactive" });
+  await run();
+  assert.equal((await row(unit(31), "bayut")).wanted, false, "rule 9: the switch goes off");
+  script.list = accountOff;
+  await run();
+  assert.equal((await lib.bayutConnectionView(SFS)).checkError, `Bayut has switched off the account: ${OFF_WORDS}`);
+  assert.equal(await board(), "account-off");
+  // The token itself still passes: the list is what says the account is off.
+  script.agencies = () => ({ ok: true, data: [{ id: 101, parentId: null, name: "SFS Real Estate - Sandbox" }] });
+  calls.length = 0;
+  await run();
+  assert.deepEqual(made(), ["agencies", "list 101 1"], "asked again, and nothing else");
+  assert.equal(await board(), "account-off");
+  // A token check refused with the same words is the account too, not the token.
+  script.agencies = () => ({ ok: false, kind: "token-refused", message: OFF_WORDS });
+  await run();
+  assert.equal(await board(), "account-off");
+  assert.equal(logged.some((l) => JSON.stringify(l).includes(SFS_TOKEN)), false);
+});
+
+test("17. the account is back: listings Bayut had dropped are switched on again, one closed meanwhile comes off, nothing is published", db, async () => {
+  await owner.query(`update property_units set closed_at = now(), closed_reason = 'let' where id = $1`, [unit(32)]);
+  reset();
+  script.agencies = () => ({ ok: true, data: [{ id: 101, parentId: null, name: "SFS Real Estate - Sandbox" }] });
+  for (const b of ["BY-531", "BY-532"]) bayutSays(b, { bayut: "active", dubizzle: "active" });
+  await run();
+  assert.equal(await board(), "connected");
+  for (const p of ["bayut", "dubizzle"]) {
+    const r = await row(unit(31), p);
+    assert.deepEqual([r.wanted, r.remote_state, r.remote_message], [true, "live", null], p);
+  }
+  hoursLater(1);
+  await run();
+  assert.equal(made().some((w) => /^publish/.test(w)), false, "no credits are used");
+  assert.deepEqual(made().filter((w) => /^remove/.test(w)), ["remove BY-532 bayut,dubizzle"], "only the closed one comes off");
+  assert.equal((await row(unit(31), "bayut")).remote_state, "live");
+  assert.equal((await row(unit(32), "bayut")).remote_state, "unpublished");
+});
+
+test("18. a listing staff switched off themselves is still taken off when Bayut shows it live", db, async () => {
+  reset();
+  await owner.query(`update unit_portals set wanted = false, remote_state = 'unpublished', remote_message = null, changed_by_employee_id = $2 where unit_id = $1`, [unit(31), AISHA]);
+  bayutSays("BY-531", { bayut: "active", dubizzle: "active" });
+  await run();
+  await run();
+  assert.deepEqual(made().filter((w) => /^remove/.test(w)), ["remove BY-531 bayut,dubizzle"]);
+  assert.equal((await row(unit(31), "bayut")).wanted, false);
+});

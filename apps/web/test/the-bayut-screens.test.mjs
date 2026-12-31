@@ -465,3 +465,11 @@ test("the five callers reach the API's Bayut routes, in its shapes", async () =>
   assert.match(last().url, /\/api\/organizations\/sfs\/workflow-board\/bayut\/locations\?q=Bay%20Square%20%26%204&city=Dubai$/);
   assert.equal(last().method, "GET");
 });
+
+test("Bayut switched the account off: each listing says so, wanted or dropped by Bayut, and never asks to publish again", () => {
+  const off = { bayutConnection: "account-off" };
+  const words = "Bayut has switched off the company's account, so this is not showing. It comes back by itself when Bayut turns the account on.";
+  assert.equal(line("bayut", { state: "live" }, off), words);
+  assert.equal(line("dubizzle", { wanted: false, state: "unpublished", message: "Bayut took it off on 30 Dec" }, off), words);
+  assert.equal(line("bayut", { wanted: false }, off), "Off");
+});

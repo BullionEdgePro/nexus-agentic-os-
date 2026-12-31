@@ -2,6 +2,7 @@
 
 import { Fragment, useId, useState } from "react";
 import {
+  BAYUT_ACCOUNT_OFF_WARNING,
   automaticSteps,
   boardColumns,
   columnAed,
@@ -106,6 +107,11 @@ export function WorkflowBoardView({
 
   return (
     <div className="wf-board">
+      {board.bayutConnection === "account-off" ? (
+        <p className="wf-board-portal-warn" role="alert">
+          {BAYUT_ACCOUNT_OFF_WARNING}
+        </p>
+      ) : null}
       {searching ? (
         <p className="wf-board-found" role="status">
           {cards.length === 0

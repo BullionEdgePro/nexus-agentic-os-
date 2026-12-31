@@ -1,4 +1,5 @@
 import {
+  BAYUT_ACCOUNT_OFF,
   BAYUT_EDIT_FIELDS,
   closeProblem,
   moveProblem,
@@ -649,7 +650,9 @@ export async function getBoard(input: { organizationId: string; timezone: string
         : s.bayut_check_error
           ? s.bayut_check_error.startsWith("Could not reach Bayut")
             ? "check-failed"
-            : "token-refused"
+            : s.bayut_check_error.startsWith(BAYUT_ACCOUNT_OFF)
+              ? "account-off"
+              : "token-refused"
           : "connected",
       bayutLinked: Object.fromEntries(brns.rows.map((r) => [String(r.id), r.bayut_linked])),
       stageLimits: await stageLimits(organizationId),

@@ -31,8 +31,24 @@ export type BayutStep =
   | { kind: "publish"; portals: BayutPortal[]; add?: true }
   | { kind: "remove"; portals: BayutPortal[] };
 
-/** Where a business stands with Bayut, for the board. "check-failed": Bayut could not be reached, not a refusal. */
-export type BayutConnection = "none" | "token-refused" | "check-failed" | "connected";
+/**
+ * Where a business stands with Bayut, for the board. "check-failed": Bayut could not be reached,
+ * not a refusal. "account-off": Bayut itself switched the company's account off (31 Dec 2026).
+ */
+export type BayutConnection = "none" | "token-refused" | "check-failed" | "account-off" | "connected";
+
+/** How the settings' check error starts when Bayut switched the account off; Bayut's words follow. */
+export const BAYUT_ACCOUNT_OFF = "Bayut has switched off the account";
+
+/** Shown to everyone, on the board and on My properties, while Bayut keeps the company's account off (31 Dec 2026). */
+export const BAYUT_ACCOUNT_OFF_WARNING =
+  "Bayut has switched off the company's account, so nothing is showing on Bayut or dubizzle, and changes made here cannot reach them. An admin needs to contact Bayut. Nexus tries again every 2 minutes, and the listings come back by themselves.";
+
+/**
+ * Bayut's answer to every call while an account is off (SFS, 30 Dec 2026: "Your account is
+ * downgraded or no longer exists."). It is about the account, not the listing or the token.
+ */
+export const saysBayutAccountOff = (message: string): boolean => /\baccount is downgraded\b/i.test(message);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

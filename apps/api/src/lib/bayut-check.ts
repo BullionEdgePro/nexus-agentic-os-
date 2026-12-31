@@ -1,3 +1,4 @@
+import { BAYUT_ACCOUNT_OFF, saysBayutAccountOff } from "@nexus/shared";
 import type { BayutAnswer } from "./bayut.js";
 
 /**
@@ -25,6 +26,7 @@ const blanked = (message: string, token: string) => (token ? message.split(token
 export function bayutCheckOf(answer: BayutAnswer<{ id: number; parentId: number | null; name: string }[]>, token: string): BayutCheck {
   if (!answer.ok) {
     const message = blanked(answer.message, token);
+    if (saysBayutAccountOff(message)) return { checkError: `${BAYUT_ACCOUNT_OFF}: ${message}`, agencyId: null, agencyName: null };
     const checkError =
       answer.kind === "token-refused" || answer.kind === "refused" ? `Bayut refused the token: ${message}` : `Could not reach Bayut: ${message}`;
     return { checkError, agencyId: null, agencyName: null };
