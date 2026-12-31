@@ -95,9 +95,8 @@ async function answer(fn, token, what, args, fallback) {
 const portalsOf = (bayutId) => Object.entries(store.get(bayutId)?.portals ?? {}).map(([name, state]) => ({ name, state }));
 const client = {
   agencies: (token) => answer("agencies", token, "agencies", [], () => ({ ok: true, data: [{ id: 202, parentId: null, name: "Other - Sandbox" }] })),
-  users: async () => {
-    throw new Error("the sync never reads Bayut's users");
-  },
+  // Read only when an account comes back (31 Dec 2026): the staff links are made again.
+  users: (token, agencyId) => answer("users", token, `users ${agencyId}`, [agencyId], () => ({ ok: true, data: [] })),
   locations: async () => {
     throw new Error("not a sync call");
   },
@@ -713,4 +712,49 @@ test("20. a listing made a pocket listing while Bayut had it off is not switched
   await run();
   assert.deepEqual(made().filter((w) => /^(remove|publish)/.test(w)), ["remove BY-533 bayut,dubizzle"]);
   assert.equal((await row(unit(33), "bayut")).wanted, false);
+});
+
+test("21. the key was disconnected and saved again while the account was off: the staff links are back before anything is taken off", db, async () => {
+  reset();
+  await owner.query(`delete from property_units where organization_id = $1`, [SFS]);
+  store.clear();
+  await owner.query(`update employees set email = 'aisha@sfs.example' where id = $1`, [AISHA]);
+  await live(34, "BY-534");
+  await lib.recordBayutCheck(SFS, { checkError: null, agencyId: 101, agencyName: "SFS Real Estate - Sandbox" });
+  await lib.autoLinkBayutAgents(SFS, [{ id: 7, name: "Aisha K", email: "aisha@sfs.example" }]);
+  await run();
+  bayutSays("BY-534", { bayut: "inactive", dubizzle: "inactive" });
+  await run();
+  await lib.clearBayutConnection(SFS);
+  await lib.saveBayutConnection(SFS, { token: SFS_TOKEN, checkError: `Bayut has switched off the account: ${OFF_WORDS}`, agencyId: null, agencyName: null });
+  assert.equal((await lib.bayutAgentLinks(SFS)).length, 0);
+  script.agencies = () => ({ ok: true, data: [{ id: 101, parentId: null, name: "SFS Real Estate - Sandbox" }] });
+  script.users = () => ({ ok: true, data: [{ id: 7, name: "Aisha K", email: "aisha@sfs.example" }] });
+  bayutSays("BY-534", { bayut: "active", dubizzle: "active" });
+  calls.length = 0;
+  await run();
+  await run();
+  assert.equal((await lib.bayutAgentLinks(SFS)).length, 1);
+  assert.deepEqual(made().filter((w) => /^(remove|publish)/.test(w)), []);
+  assert.deepEqual([(await row(unit(34), "bayut")).wanted, (await row(unit(34), "bayut")).remote_state], [true, "live"]);
+});
+
+test("22. a person who changes a switch Bayut had turned off owns it: Bayut's words go, and it does not come back by itself", db, async () => {
+  reset();
+  bayutSays("BY-534", { bayut: "inactive", dubizzle: "inactive" });
+  await run();
+  assert.match((await row(unit(34), "bayut")).remote_message, /^Bayut took it off/);
+  await lib.setUnitPortal(SFS, unit(34), "bayut", false, { employeeId: AISHA }, { employeeId: null, seesAll: true }, "2026-12-31");
+  assert.equal((await row(unit(34), "bayut")).remote_message, null);
+  assert.match((await row(unit(34), "dubizzle")).remote_message, /^Bayut took it off/, "the other switch is left alone");
+});
+
+test("23. the company comes back under another Bayut account: its own listings are read, not the old account's", db, async () => {
+  reset();
+  await lib.recordBayutCheck(SFS, { checkError: `Bayut has switched off the account: ${OFF_WORDS}`, agencyId: null, agencyName: null });
+  script.agencies = () => ({ ok: true, data: [{ id: 909, parentId: null, name: "SFS renewed" }] });
+  script.list = (agencyId) => (agencyId === 909 ? undefined : { ok: false, kind: "refused", message: "Not your agency." });
+  await run();
+  assert.equal(await board(), "connected");
+  assert.equal((await lib.bayutConnectionView(SFS)).agencyName, "SFS renewed");
 });

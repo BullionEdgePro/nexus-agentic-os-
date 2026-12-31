@@ -994,11 +994,6 @@ async function bayutSettings(organizationId: string) {
   return { ...view, users, links, requests };
 }
 
-/** Asks Bayut which agency the token belongs to; good only when Bayut names one (the words: `bayut-check.ts`). */
-async function checkBayut(token: string): Promise<BayutCheck> {
-  return bayutCheckOf(await bayutClient.agencies(token), token);
-}
-
 /**
  * A check, then `record` (a save or a check again): a good check also reads the
  * account's Bayut users — kept, and matched to staff by email after the record,
@@ -1011,9 +1006,11 @@ async function checkAndRecord(
   token: string,
   record: (check: BayutCheck) => Promise<{ accountChanged: boolean }>
 ): Promise<boolean> {
-  const check = await checkBayut(token);
+  // Which agency the token belongs to; good only when Bayut names one (the words: `bayut-check.ts`).
+  const answer = await bayutClient.agencies(token);
+  const check = bayutCheckOf(answer, token);
   const users = check.agencyId === null ? null : await bayutClient.users(token, check.agencyId);
-  const { accountChanged } = await record(stillAccountOff((await bayutConnectionView(organizationId)).checkError, check));
+  const { accountChanged } = await record(stillAccountOff((await bayutConnectionView(organizationId)).checkError, answer, check));
   if (users?.ok) {
     await keepBayutUsers(organizationId, users.data);
     await autoLinkBayutAgents(organizationId, users.data);

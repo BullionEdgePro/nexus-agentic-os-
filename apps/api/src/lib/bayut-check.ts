@@ -24,14 +24,18 @@ const blanked = (message: string, token: string) => (token ? message.split(token
 
 /**
  * What an admin's check records while Bayut has the account off (31 Dec 2026):
- * the token passing, or Bayut not being reached, does not say the account is
- * back. Only the sync clears it, once it can read the listings, so that it
+ * the token passing, or any answer but a refused token, does not say the account
+ * is back. Only the sync clears it, once it can read the listings, so that it
  * reads what Bayut holds before it sends or takes off anything.
  */
-export function stillAccountOff(before: string | null, check: BayutCheck): BayutCheck {
-  const open = check.checkError === null || check.checkError.startsWith("Could not reach Bayut");
-  return open && before?.startsWith(BAYUT_ACCOUNT_OFF) ? { ...check, checkError: before } : check;
+export function stillAccountOff(before: string | null, answer: BayutAnswer<unknown>, check: BayutCheck): BayutCheck {
+  if (!before?.startsWith(BAYUT_ACCOUNT_OFF) || refusesTheToken(answer)) return check;
+  return { ...check, checkError: before };
 }
+
+/** The token itself is refused: the one answer that is not about the account being off. */
+export const refusesTheToken = (answer: BayutAnswer<unknown>): boolean =>
+  !answer.ok && answer.kind === "token-refused" && !saysBayutAccountOff(answer.message);
 
 /** What Bayut's answer to `GET /agencies` says of the token. */
 export function bayutCheckOf(answer: BayutAnswer<{ id: number; parentId: number | null; name: string }[]>, token: string): BayutCheck {

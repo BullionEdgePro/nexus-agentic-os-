@@ -210,7 +210,9 @@ export async function setUnitPortal(
          values ($1, $2, $3, $4, $5, $6)
          on conflict (unit_id, portal) do update
            set wanted = excluded.wanted, changed_at = now(),
-               changed_by_employee_id = excluded.changed_by_employee_id, changed_by_admin_id = excluded.changed_by_admin_id`,
+               changed_by_employee_id = excluded.changed_by_employee_id, changed_by_admin_id = excluded.changed_by_admin_id,
+               -- A person's switch now, not one Bayut turned off (31 Dec 2026).
+               remote_message = case when unit_portals.remote_message like 'Bayut took it off on %' then null else unit_portals.remote_message end`,
         [organizationId, unitId, p, wanted, employeeId, adminId]
       );
     }

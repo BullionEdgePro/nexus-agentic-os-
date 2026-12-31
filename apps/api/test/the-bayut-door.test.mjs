@@ -964,6 +964,14 @@ test("Check again and a new token leave account-off to the sync, which reads the
   await json(ADMIN, "POST", "/portal-settings/bayut/check", {});
   assert.equal(called("recordBayutCheck")[0][1].checkError, off);
 
+  for (const other of [{ ok: false, kind: "refused", message: "This package is being renewed." }, { ok: true, data: [] }]) {
+    calls.length = 0;
+    mock.timers.tick(11_000);
+    answers.agencies = other;
+    await json(ADMIN, "POST", "/portal-settings/bayut/check", {});
+    assert.equal(called("recordBayutCheck")[0][1].checkError, off, "neither says the account is back, nor that the key is bad");
+  }
+
   calls.length = 0;
   mock.timers.tick(11_000);
   answers.agencies = { ok: false, kind: "token-refused", message: "expired" };

@@ -28,6 +28,7 @@ import {
   bayutListingGone,
   bayutListings,
   bayutPublishAsked,
+  autoLinkBayutAgents,
   bayutBackOn,
   bayutTakenOff,
   bayutToken,
@@ -43,7 +44,7 @@ import {
 } from "@nexus/db";
 import type { BayutAnswer, BayutClient } from "../lib/bayut.js";
 import { bayutBudget, bayutRedis, type BayutRedis, type Budget } from "../lib/bayut-budget.js";
-import { bayutCheckOf, bayutUsersKey } from "../lib/bayut-check.js";
+import { bayutCheckOf, bayutUsersKey, refusesTheToken } from "../lib/bayut-check.js";
 import { apiBaseUrl } from "../lib/public-urls.js";
 import { logger } from "../lib/logger.js";
 import { takeOffBayut } from "./bayut-take-off.js";
@@ -262,16 +263,18 @@ async function checkAgain(organizationId: string, opts: Options, accountOff: boo
   const answer = await opts.client.agencies(held.token);
   if (!answer.ok && answer.kind === "rate-limited") await budget.pause(organizationId, answer.retryAfter ?? DEFAULT_RETRY_AFTER);
   const check = bayutCheckOf(answer, held.token);
+  let back: number | null = null;
   if (accountOff) {
     // Still off, or not known: what is recorded stays, so the next cycle asks again and reads first.
-    if (check.checkError !== null && (answer.ok || answer.kind !== "token-refused")) return;
-    if (check.checkError === null) {
-      if (!(await budget.take(organizationId, 1))) return;
-      const list = await opts.client.list(held.token, held.agencyId, 1);
+    if (check.checkError !== null && !refusesTheToken(answer)) return;
+    if (check.agencyId !== null) {
+      if (!(await budget.take(organizationId, 2))) return;
+      const list = await opts.client.list(held.token, check.agencyId, 1);
       if (!list.ok) {
         if (list.kind === "rate-limited") await budget.pause(organizationId, list.retryAfter ?? DEFAULT_RETRY_AFTER);
         return;
       }
+      back = check.agencyId;
     }
   }
   const { accountChanged } = await recordBayutCheck(organizationId, check);
@@ -281,6 +284,13 @@ async function checkAgain(organizationId: string, opts: Options, accountOff: boo
     } catch (err) {
       logger.warn({ organizationId, err: why(err) }, "Could not forget the old Bayut account's users in Redis");
     }
+  }
+  if (back !== null) {
+    // A key taken out and saved again meanwhile lost its staff links, and a listing without one is
+    // taken off: they are made again, by email, before the listings come back.
+    const users = await opts.client.users(held.token, back);
+    if (users.ok) await autoLinkBayutAgents(organizationId, users.data);
+    else logger.warn({ organizationId, status: users.kind }, "Could not read Bayut's users as the account came back — the staff links stay as they are");
   }
   logger.info({ organizationId, passed: check.checkError === null, accountChanged }, "The Bayut sync checked the token again");
 }
